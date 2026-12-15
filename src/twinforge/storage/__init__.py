@@ -1,5 +1,5 @@
 """TwinForgeAI data storage package."""
 
-from .db import SnapshotStore
+from .db import SnapshotStore, Store
 
-__all__ = ["SnapshotStore"]
+__all__ = ["SnapshotStore", "Store"]

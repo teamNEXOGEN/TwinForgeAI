@@ -151,3 +151,101 @@ class SnapshotStore:
             )
 
             return cursor.rowcount
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS state_history(ts TEXT PRIMARY KEY, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, ts TEXT, kind TEXT, body TEXT NOT NULL);
+"""
+
+
+class Store:
+    """Persist twin state snapshots and events in SQLite (Blueprint Section 10.12)."""
+
+    def __init__(self, path: str | Path = ":memory:"):
+        target = str(path)
+        if target != ":memory:":
+            Path(target).parent.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(target, check_same_thread=False)
+        self.db.executescript(SCHEMA)
+
+    def save_state(self, snap: dict) -> None:
+        """Save or replace a snapshot keyed by its data timestamp."""
+        with self.db:
+            self.db.execute(
+                "INSERT OR REPLACE INTO state_history VALUES (?, ?)",
+                (snap["timestamp"], json.dumps(snap, default=str)),
+            )
+
+    def log(self, ts: str, kind: str, body: dict) -> None:
+        """Append an event record (alert, scenario, or maintenance)."""
+        with self.db:
+            self.db.execute(
+                "INSERT INTO events(ts, kind, body) VALUES (?, ?, ?)",
+                (ts, kind, json.dumps(body, default=str)),
+            )
+
+    def events(self, limit: int = 50) -> list[dict]:
+        """Return newest events first."""
+        rows = self.db.execute(
+            "SELECT ts, kind, body FROM events ORDER BY id DESC LIMIT ?",
+            (int(limit),),
+        ).fetchall()
+        return [{"ts": t, "kind": k, **json.loads(b)} for t, k, b in rows]
+
+    def history(self, limit: int = 500) -> list[dict]:
+        """Return recent state snapshots ordered oldest-to-newest."""
+        rows = self.db.execute(
+            "SELECT body FROM state_history ORDER BY ts DESC LIMIT ?",
+            (int(limit),),
+        ).fetchall()
+        return [json.loads(r[0]) for r in reversed(rows)]
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS state_history(ts TEXT PRIMARY KEY, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, ts TEXT, kind TEXT, body TEXT NOT NULL);
+"""
+
+
+class Store:
+    """Persist twin state snapshots and events in SQLite (Blueprint Section 10.12)."""
+
+    def __init__(self, path: str | Path = ":memory:"):
+        target = str(path)
+        if target != ":memory:":
+            Path(target).parent.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(target, check_same_thread=False)
+        self.db.executescript(SCHEMA)
+
+    def save_state(self, snap: dict) -> None:
+        """Save or replace a snapshot keyed by its data timestamp."""
+        with self.db:
+            self.db.execute(
+                "INSERT OR REPLACE INTO state_history VALUES (?, ?)",
+                (snap["timestamp"], json.dumps(snap, default=str)),
+            )
+
+    def log(self, ts: str, kind: str, body: dict) -> None:
+        """Append an event record (alert, scenario, or maintenance)."""
+        with self.db:
+            self.db.execute(
+                "INSERT INTO events(ts, kind, body) VALUES (?, ?, ?)",
+                (ts, kind, json.dumps(body, default=str)),
+            )
+
+    def events(self, limit: int = 50) -> list[dict]:
+        """Return newest events first."""
+        rows = self.db.execute(
+            "SELECT ts, kind, body FROM events ORDER BY id DESC LIMIT ?",
+            (int(limit),),
+        ).fetchall()
+        return [{"ts": t, "kind": k, **json.loads(b)} for t, k, b in rows]
+
+    def history(self, limit: int = 500) -> list[dict]:
+        """Return recent state snapshots ordered oldest-to-newest."""
+        rows = self.db.execute(
+            "SELECT body FROM state_history ORDER BY ts DESC LIMIT ?",
+            (int(limit),),
+        ).fetchall()
+        return [json.loads(r[0]) for r in reversed(rows)]
