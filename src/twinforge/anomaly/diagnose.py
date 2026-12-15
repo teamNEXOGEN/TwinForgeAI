@@ -45,15 +45,7 @@ def diagnose_fault(
     spike_flags: Mapping[str, bool] | None = None,
     signatures: tuple[FailureSignature, ...] = PUMP_FAILURE_SIGNATURES,
 ) -> dict[str, Any]:
-    """Produce an explainable fault diagnosis (always framed as 'likely', never 'proven').
-
-    Integrates:
-    1. Sensor-fault vs asset-fault discrimination.
-    2. Upstream-first causal component tracing over the dependency graph.
-    3. Signal-pattern matching for pump failure modes (bearing wear, cavitation,
-       overheating, seal leakage).
-    4. Top deviating signals by |z|.
-    """
+    """Produce an explainable fault diagnosis (always framed as 'likely', never 'proven')."""
     sensor_check = classify_sensor_vs_asset(
         signed_z=signed_z,
         quality_flags=quality_flags,
@@ -80,13 +72,18 @@ def diagnose_fault(
 
     candidates = match_failure_modes(signed_z, signatures=signatures)
     likely_source = causal["likely_source"]
-    if likely_source is None and candidates:
-        likely_source = candidates[0]["likely_component"]
+    if candidates:
+        best_cand = candidates[0]
+        if likely_source is None or (
+            best_cand["likely_component"] in active_components
+            and len(best_cand["matched_signals"]) >= 2
+        ):
+            likely_source = best_cand["likely_component"]
 
     likely_mode = candidates[0]["failure_mode"] if candidates else None
     reasons: list[str] = []
     if likely_source is not None:
-        reasons.append(causal["explanation"])
+        reasons.append(f"likely affected component is '{likely_source}'")
     if candidates:
         top = candidates[0]
         reasons.append(

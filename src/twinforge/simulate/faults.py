@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Any
-
 import numpy as np
 import pandas as pd
 
@@ -14,6 +11,11 @@ PUMP_FAULT_MODES: tuple[str, ...] = (
     "cavitation",
     "overheating",
     "seal_leakage",
+    "suction_blockage",
+    "shaft_misalignment",
+    "coupling_looseness",
+    "volute_erosion",
+    "wear_ring_clearance",
 )
 
 
@@ -85,25 +87,39 @@ def apply_pump_fault_effects(
     scale = rng.uniform(0.85, 1.15, 4)
 
     if fault_mode == "bearing_wear":
-        # Vibration rises, bearing_temp rises, RPM remains steady.
         out["vibration"] += 3.2 * scale[0] * d
         out["bearing_temp"] += 16.0 * scale[1] * d
     elif fault_mode == "cavitation":
-        # Suction pressure falls, vibration rises + becomes unstable, flow & discharge drop.
         out["suction_pressure"] -= 1.1 * scale[0] * d
         instability = rng.normal(0.0, 0.45, len(d)) * d
         out["vibration"] += 3.6 * scale[1] * d + np.abs(instability)
         out["flow_rate"] -= 22.0 * scale[2] * d + 4.0 * instability
         out["discharge_pressure"] -= 1.8 * scale[3] * d + 0.35 * instability
     elif fault_mode == "overheating":
-        # Motor temperature and current rise beyond load/ambient expectation.
         out["motor_temp"] += 22.0 * scale[0] * d
         out["motor_current"] += 6.5 * scale[1] * d
     elif fault_mode == "seal_leakage":
-        # Seal leakage rises with modest drop in discharge pressure and flow rate.
         out["seal_leakage"] += 18.0 * scale[0] * d
         out["discharge_pressure"] -= 1.3 * scale[1] * d
         out["flow_rate"] -= 14.0 * scale[2] * d
+    elif fault_mode == "suction_blockage":
+        # Strainer/suction blockage drops suction pressure and flow, triggering cavitation at higher damage.
+        out["suction_pressure"] -= 1.35 * scale[0] * d
+        out["flow_rate"] -= 25.0 * scale[1] * d
+        cav_trigger = np.maximum(0.0, d - 0.35)
+        out["vibration"] += 2.4 * scale[2] * cav_trigger
+    elif fault_mode == "shaft_misalignment":
+        out["vibration"] += 3.8 * scale[0] * d
+        out["rpm"] -= 45.0 * scale[1] * d + rng.normal(0.0, 8.0, len(d)) * d
+    elif fault_mode == "coupling_looseness":
+        out["vibration"] += 3.4 * scale[0] * d + np.abs(rng.normal(0.0, 0.5, len(d))) * d
+        out["rpm"] += rng.normal(0.0, 22.0, len(d)) * d
+    elif fault_mode == "volute_erosion":
+        out["discharge_pressure"] -= 2.1 * scale[0] * d
+        out["flow_rate"] -= 18.0 * scale[1] * d
+    elif fault_mode == "wear_ring_clearance":
+        out["flow_rate"] -= 24.0 * scale[0] * d
+        out["discharge_pressure"] -= 1.9 * scale[1] * d
     else:
         raise ValueError(f"Unknown pump fault mode '{fault_mode}'")
 

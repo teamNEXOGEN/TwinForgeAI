@@ -14,12 +14,12 @@ SCENARIO_DEFINITIONS: dict[str, dict[str, Any]] = {
     "normal_operation": {
         "description": "A1 baseline with normal daily load and ambient temperature cycles.",
         "fault": None,
-        "load_mean": 0.7,
+        "load_mean": 0.75,
     },
     "high_load_normal": {
-        "description": "Heavy operating load (1.15 pu mean) without any component degradation.",
+        "description": "Heavy operating load (1.20 pu mean) without any component degradation.",
         "fault": None,
-        "load_mean": 1.15,
+        "load_mean": 1.20,
         "load_amp": 0.15,
     },
     "bearing_wear": {
@@ -40,6 +40,31 @@ SCENARIO_DEFINITIONS: dict[str, dict[str, Any]] = {
     "seal_leakage": {
         "description": "A2 mechanical seal leakage: seal leakage rises, discharge pressure and flow drop.",
         "fault": "seal_leakage",
+        "shape": "linear",
+    },
+    "suction_blockage": {
+        "description": "Suction line/strainer blockage causing suction pressure drop and secondary cavitation.",
+        "fault": "suction_blockage",
+        "shape": "power",
+    },
+    "shaft_misalignment": {
+        "description": "Pump shaft misalignment raising vibration and disturbing RPM.",
+        "fault": "shaft_misalignment",
+        "shape": "power",
+    },
+    "coupling_looseness": {
+        "description": "Coupling looseness raising vibration with RPM jitter.",
+        "fault": "coupling_looseness",
+        "shape": "power",
+    },
+    "volute_erosion": {
+        "description": "Volute casing erosion reducing discharge pressure and flow rate.",
+        "fault": "volute_erosion",
+        "shape": "linear",
+    },
+    "wear_ring_clearance": {
+        "description": "Wear ring clearance loss reducing flow and discharge pressure at steady RPM.",
+        "fault": "wear_ring_clearance",
         "shape": "linear",
     },
     "sudden_fault": {
@@ -79,6 +104,14 @@ SCENARIO_DEFINITIONS: dict[str, dict[str, Any]] = {
     },
 }
 
+WHATIF_PRESETS: dict[str, dict[str, Any]] = {
+    "whatif_load_increase": {"load_factor": 1.3},
+    "whatif_temperature_rise": {"ambient_delta": 12.0},
+    "whatif_component_degradation": {"extra_damage": 0.25},
+    "whatif_combined": {"load_factor": 1.3, "ambient_delta": 10.0, "extra_damage": 0.2},
+    "whatif_delayed_maintenance": {"ambient_delta": 8.0, "repair_at_h": 36},
+}
+
 
 def list_scenarios() -> list[dict[str, str]]:
     """Return available scenario names and descriptions."""
@@ -108,8 +141,8 @@ def run_scenario(
         fault=spec.get("fault"),
         onset_h=onset_h,
         fail_h=fail_h,
-        load_mean=float(spec.get("load_mean", 0.7)),
-        load_amp=float(spec.get("load_amp", 0.25)),
+        load_mean=float(spec.get("load_mean", 0.75)),
+        load_amp=float(spec.get("load_amp", 0.30)),
         ambient_mean=float(spec.get("ambient_mean", 28.0)),
         shape=str(spec.get("shape", "power")),
     )

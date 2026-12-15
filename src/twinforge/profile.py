@@ -1,4 +1,4 @@
-"""Asset profile loading, validation, and default demo/pump profile definitions."""
+"""Asset profile loading, validation, and default centrifugal water pump profile."""
 
 from __future__ import annotations
 
@@ -12,6 +12,42 @@ import yaml
 
 DEFAULT = Path(__file__).resolve().parents[2] / "config" / "asset_profile.yaml"
 
+DEFAULT_PUMP_PROFILE: dict[str, Any] = {
+    "asset_id": "centrifugal_pump_01",
+    "asset_type": "centrifugal_water_pump",
+    "sample_seconds": 60,
+    "context": ["load", "ambient_temp"],
+    "signals": {
+        "load": {"unit": "pu", "min": 0.0, "max": 1.5},
+        "ambient_temp": {"unit": "degC", "min": -10, "max": 55},
+        "vibration": {"unit": "mm/s", "min": 0, "max": 40, "limit_delta": 3.0, "limit_direction": "high"},
+        "bearing_temp": {"unit": "degC", "min": 0, "max": 150, "limit_delta": 15.0, "limit_direction": "high"},
+        "motor_temp": {"unit": "degC", "min": 0, "max": 180, "limit_delta": 20.0, "limit_direction": "high"},
+        "suction_pressure": {"unit": "bar", "min": 0, "max": 10, "limit_delta": 1.0, "limit_direction": "low"},
+        "discharge_pressure": {"unit": "bar", "min": 0, "max": 25, "limit_delta": 1.8, "limit_direction": "low"},
+        "flow_rate": {"unit": "m3/h", "min": 0, "max": 250, "limit_delta": 20.0, "limit_direction": "low"},
+        "rpm": {"unit": "rev/min", "min": 0, "max": 3000, "limit_delta": 150.0},
+        "motor_current": {"unit": "A", "min": 0, "max": 60, "limit_delta": 6.0, "limit_direction": "high"},
+        "seal_leakage": {"unit": "mL/min", "min": 0, "max": 100, "limit_delta": 15.0, "limit_direction": "high"},
+    },
+    "components": {
+        "motor": {"signals": ["motor_temp", "motor_current", "rpm"], "feeds": ["coupling"]},
+        "coupling": {"signals": ["vibration", "rpm"], "feeds": ["shaft"]},
+        "shaft": {"signals": ["vibration", "rpm"], "feeds": ["bearing", "impeller", "mechanical_seal"]},
+        "bearing": {"signals": ["vibration", "bearing_temp"], "feeds": []},
+        "impeller": {"signals": ["suction_pressure", "discharge_pressure", "flow_rate", "vibration"], "feeds": ["volute_casing", "wear_rings"]},
+        "volute_casing": {"signals": ["discharge_pressure", "flow_rate"], "feeds": []},
+        "wear_rings": {"signals": ["flow_rate", "discharge_pressure", "rpm"], "feeds": []},
+        "mechanical_seal": {"signals": ["discharge_pressure", "flow_rate", "seal_leakage"], "feeds": []},
+        "suction_line": {"signals": ["suction_pressure", "flow_rate"], "feeds": ["impeller"]},
+    },
+    "anomaly": {"z_alert": 4.0, "persist": 10, "smooth": 15, "stuck_count": 8},
+    "predict": {"window": 240, "min_index": 0.15, "horizon_h": 24},
+    "whatif": {"load_exponent": 3.0, "ambient_rate_per_degC": 0.02},
+    "maintenance": {"lead_time_h": 12, "inspect_cost": 1, "repair_cost": 5, "failure_cost": 50},
+}
+
+# Retained for blueprint Section 10.2 compatibility tests.
 DEFAULT_DEMO_PROFILE: dict[str, Any] = {
     "asset_id": "demo-asset",
     "sample_seconds": 60,
@@ -27,40 +63,6 @@ DEFAULT_DEMO_PROFILE: dict[str, Any] = {
     "components": {
         "comp_a": {"signals": ["a_temp", "a_vib"], "feeds": ["comp_b"]},
         "comp_b": {"signals": ["b_pressure", "b_temp"], "feeds": []},
-    },
-    "anomaly": {"z_alert": 4.0, "persist": 10, "smooth": 15, "stuck_count": 8},
-    "predict": {"window": 240, "min_index": 0.15, "horizon_h": 24},
-    "whatif": {"load_exponent": 3.0, "ambient_rate_per_degC": 0.02},
-    "maintenance": {"lead_time_h": 12, "inspect_cost": 1, "repair_cost": 5, "failure_cost": 50},
-}
-
-DEFAULT_PUMP_PROFILE: dict[str, Any] = {
-    "asset_id": "centrifugal_pump_01",
-    "sample_seconds": 60,
-    "context": ["load", "ambient_temp"],
-    "signals": {
-        "load": {"unit": "pu", "min": 0.0, "max": 1.5},
-        "ambient_temp": {"unit": "degC", "min": -10, "max": 55},
-        "vibration": {"unit": "mm/s", "min": 0, "max": 40, "limit_delta": 3.0},
-        "bearing_temp": {"unit": "degC", "min": 0, "max": 150, "limit_delta": 15.0},
-        "motor_temp": {"unit": "degC", "min": 0, "max": 180, "limit_delta": 20.0},
-        "suction_pressure": {"unit": "bar", "min": 0, "max": 10, "limit_delta": 1.0},
-        "discharge_pressure": {"unit": "bar", "min": 0, "max": 25, "limit_delta": 1.8},
-        "flow_rate": {"unit": "m3/h", "min": 0, "max": 250, "limit_delta": 20.0},
-        "rpm": {"unit": "rev/min", "min": 0, "max": 3000, "limit_delta": 150.0},
-        "motor_current": {"unit": "A", "min": 0, "max": 60, "limit_delta": 6.0},
-        "seal_leakage": {"unit": "mL/min", "min": 0, "max": 100, "limit_delta": 15.0},
-    },
-    "components": {
-        "motor": {"signals": ["motor_temp", "motor_current", "rpm"], "feeds": ["coupling"]},
-        "coupling": {"signals": ["vibration", "rpm"], "feeds": ["shaft"]},
-        "shaft": {"signals": ["vibration", "rpm"], "feeds": ["bearing", "impeller", "mechanical_seal"]},
-        "bearing": {"signals": ["vibration", "bearing_temp"], "feeds": []},
-        "impeller": {"signals": ["suction_pressure", "discharge_pressure", "flow_rate", "vibration"], "feeds": ["volute_casing", "wear_rings"]},
-        "volute_casing": {"signals": ["discharge_pressure", "flow_rate"], "feeds": []},
-        "wear_rings": {"signals": ["flow_rate", "discharge_pressure", "rpm"], "feeds": []},
-        "mechanical_seal": {"signals": ["discharge_pressure", "flow_rate", "seal_leakage"], "feeds": []},
-        "suction_line": {"signals": ["suction_pressure", "flow_rate"], "feeds": ["impeller"]},
     },
     "anomaly": {"z_alert": 4.0, "persist": 10, "smooth": 15, "stuck_count": 8},
     "predict": {"window": 240, "min_index": 0.15, "horizon_h": 24},
@@ -90,12 +92,12 @@ def validate_profile(profile: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def load_profile(path: Path | str = DEFAULT) -> dict[str, Any]:
-    """Load and validate an asset profile YAML (falling back to demo profile if default is empty)."""
+    """Load and validate an asset profile YAML (defaulting to centrifugal water pump)."""
     cfg_path = Path(path)
     text = cfg_path.read_text(encoding="utf-8") if cfg_path.exists() else ""
     if not text.strip():
         if cfg_path.resolve() == DEFAULT.resolve():
-            return deepcopy(DEFAULT_DEMO_PROFILE)
+            return deepcopy(DEFAULT_PUMP_PROFILE)
         raise ValueError(f"Asset profile file '{cfg_path}' is empty or missing")
 
     loaded = yaml.safe_load(text)

@@ -1,4 +1,4 @@
-"""Unified TwinForgeAI pipeline orchestrator used by API, tests, and evaluation."""
+"""Unified TwinForgeAI pipeline orchestrator for the centrifugal water pump digital twin."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from typing import Any
 import pandas as pd
 
 from .anomaly import detector
+from .anomaly.diagnose import diagnose_fault
 from .decide.recommend import recommend
 from .ingest.schema import strip_truth_columns
 from .predict import trend
@@ -33,9 +34,17 @@ class Engine:
         self.profile: dict[str, Any] = dict(profile) if profile is not None else load_profile()
         if healthy is None:
             if "vibration" in self.profile.get("signals", {}):
-                healthy, _ = generate_pump(hours=96, seed=100)
+                # Cover full load and ambient operating envelope during healthy training.
+                healthy, _ = generate_pump(
+                    hours=96,
+                    seed=100,
+                    load_mean=0.80,
+                    load_amp=0.45,
+                    ambient_mean=28.0,
+                    ambient_amp=12.0,
+                )
             else:
-                healthy, _ = generate(hours=96, seed=100)
+                healthy, _ = generate(hours=96, seed=100, asset="demo")
 
         healthy_clean, _ = validate(strip_truth_columns(healthy), self.profile)
         self.baseline = Baseline().fit(healthy_clean, self.profile)
@@ -48,6 +57,9 @@ class Engine:
         """Clear live rolling buffer and reset twin state."""
         self.buffer = pd.DataFrame()
         self.index = pd.DataFrame()
+        self.latest_signed_z: dict[str, float] = {}
+        self.latest_flags: dict[str, str] = {}
+        self.latest_diagnosis: dict[str, Any] = {}
         self.state = TwinState(self.profile["asset_id"])
         self.state_history.clear()
 
@@ -69,9 +81,18 @@ class Engine:
 
         clean, flags = validate(self.buffer, self.profile)
         resid = self.baseline.residuals(clean)
+        smooth = int(self.profile["anomaly"].get("smooth", 15))
+        signed_z_df = detector.signed_z_scores(resid, self.baseline.sigma, smooth=smooth)
         scores = detector.score(resid, self.baseline.sigma, self.profile)
         alarm = detector.alerts(scores, self.profile)
         self.index = trend.degradation_index(resid, self.profile)
+
+        self.latest_signed_z = {
+            k: float(v) for k, v in signed_z_df.iloc[-1].to_dict().items()
+        }
+        self.latest_flags = {
+            k: str(v) for k, v in flags.iloc[-1].to_dict().items()
+        }
 
         was = {c for c, s in self.state.components.items() if s.alert}
         update(
@@ -90,14 +111,29 @@ class Engine:
         self.state_history.append(snap)
 
         active = [c for c, s in snap["components"].items() if s["alert"]]
+        self.latest_diagnosis = diagnose_fault(
+            active_components=active,
+            signed_z=self.latest_signed_z,
+            profile=self.profile,
+            quality_flags=self.latest_flags,
+        )
+
         for comp in set(active) - was:
             self.store.log(
                 snap["timestamp"],
                 "alert",
-                {"component": comp, "likely_source": detector.diagnose(active, self.profile)},
+                {
+                    "component": comp,
+                    "likely_source": detector.diagnose(active, self.profile, signed_z=self.latest_signed_z),
+                    "likely_failure_mode": self.latest_diagnosis.get("likely_failure_mode"),
+                },
             )
 
         return snap
+
+    def diagnose(self) -> dict[str, Any]:
+        """Return latest fault diagnosis combining causal graph, failure modes, and sensor checks."""
+        return dict(self.latest_diagnosis)
 
     def forecast(self, component: str) -> dict[str, Any]:
         """Compute RUL range and horizon risk for `component` from past residuals only."""
@@ -107,13 +143,20 @@ class Engine:
 
     def advise(self, component: str, failure_mode: str | None = None) -> dict[str, Any]:
         """Generate an explainable maintenance recommendation for `component`."""
+        mode = failure_mode
+        if mode is None and self.latest_diagnosis:
+            if self.latest_diagnosis.get("status") == "sensor_fault":
+                mode = "sensor_fault"
+            elif self.latest_diagnosis.get("likely_source") == component:
+                mode = self.latest_diagnosis.get("likely_failure_mode")
+
         return recommend(
             component,
             self.state.snapshot(),
             self.forecast(component),
             self.profile,
             self.history,
-            failure_mode=failure_mode,
+            failure_mode=mode,
         )
 
     def what_if(self, component: str, **changes: Any) -> dict[str, Any]:

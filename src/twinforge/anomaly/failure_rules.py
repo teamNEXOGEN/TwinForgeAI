@@ -17,13 +17,13 @@ class FailureSignature:
     description: str
 
 
-# Recommended pump domain rules (PDF page 3): report as likely source, never proven cause.
+# Centrifugal water pump failure signatures (PDF pages 2-3): report as likely source only.
 PUMP_FAILURE_SIGNATURES: tuple[FailureSignature, ...] = (
     FailureSignature(
         name="bearing_wear",
         component="bearing",
-        expected_directions={"vibration": 1, "bearing_temp": 1, "rpm": 0},
-        description="Vibration and bearing temperature rise while RPM stays steady.",
+        expected_directions={"vibration": 1, "bearing_temp": 1, "rpm": 0, "suction_pressure": 0},
+        description="Vibration and bearing temperature rise while RPM and suction pressure stay steady.",
     ),
     FailureSignature(
         name="cavitation",
@@ -48,9 +48,26 @@ PUMP_FAILURE_SIGNATURES: tuple[FailureSignature, ...] = (
         expected_directions={"seal_leakage": 1, "discharge_pressure": -1, "flow_rate": -1},
         description="Seal leakage rises with a drop in discharge pressure and flow rate.",
     ),
+    FailureSignature(
+        name="suction_blockage",
+        component="suction_line",
+        expected_directions={"suction_pressure": -1, "flow_rate": -1},
+        description="Suction pressure and flow rate fall due to suction line/strainer blockage.",
+    ),
+    FailureSignature(
+        name="shaft_misalignment",
+        component="shaft",
+        expected_directions={"vibration": 1, "rpm": -1, "bearing_temp": 0},
+        description="Shaft vibration rises with RPM drop while bearing temperature stays near normal.",
+    ),
+    FailureSignature(
+        name="wear_ring_clearance",
+        component="wear_rings",
+        expected_directions={"flow_rate": -1, "discharge_pressure": -1, "rpm": 0, "seal_leakage": 0},
+        description="Flow and discharge pressure fall at steady RPM without seal leakage.",
+    ),
 )
 
-# Alias mapping for flexibility across profile naming styles.
 _SIGNAL_ALIASES: dict[str, tuple[str, ...]] = {
     "vibration": ("vibration", "a_vib"),
     "bearing_temp": ("bearing_temp", "a_temp"),
@@ -79,11 +96,7 @@ def match_failure_modes(
     steady_threshold: float = 1.5,
     signatures: tuple[FailureSignature, ...] = PUMP_FAILURE_SIGNATURES,
 ) -> list[dict[str, Any]]:
-    """Score signed signal z-values against pump failure mode signatures.
-
-    Returns candidates sorted from highest confidence to lowest. Only reports
-    directional matches where at least one active fault signal exceeds z_threshold.
-    """
+    """Score signed signal z-values against pump failure mode signatures."""
     candidates: list[dict[str, Any]] = []
 
     for sig in signatures:
@@ -97,7 +110,7 @@ def match_failure_modes(
 
         for sig_name, direction in active_specs.items():
             val = _lookup_signal_z(signed_z, sig_name)
-            if val is None or val != val:  # None or NaN
+            if val is None or val != val:
                 continue
             observed_active += 1
             signed_match = val * direction
@@ -118,10 +131,11 @@ def match_failure_modes(
                 if abs(val) <= steady_threshold:
                     steady_bonus += 0.25
                 else:
-                    steady_bonus -= 0.25
+                    steady_bonus -= 0.35
 
-        max_possible = float(len(active_specs)) * 1.5 + 0.25 * len(steady_specs)
-        raw_confidence = (score_sum + steady_bonus) / max(max_possible, 1.0)
+        coverage_ratio = len(matched_signals) / max(len(active_specs), 1)
+        max_possible = float(len(active_specs)) * 3.0 + 0.25 * len(steady_specs)
+        raw_confidence = ((score_sum + steady_bonus) / max(max_possible, 1.0)) * coverage_ratio
         confidence = float(max(0.0, min(1.0, raw_confidence)))
 
         candidates.append(
@@ -135,5 +149,8 @@ def match_failure_modes(
             }
         )
 
-    candidates.sort(key=lambda item: (item["confidence"], len(item["matched_signals"])), reverse=True)
+    candidates.sort(
+        key=lambda item: (item["confidence"], len(item["matched_signals"])),
+        reverse=True,
+    )
     return candidates

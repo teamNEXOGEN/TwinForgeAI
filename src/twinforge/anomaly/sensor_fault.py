@@ -9,9 +9,10 @@ import numpy as np
 import pandas as pd
 
 
-# Signals that physically corroborate one another on a centrifugal pump (and demo profile).
+# Signals that physically corroborate one another on the centrifugal water pump.
 DEFAULT_COUPLED_GROUPS: tuple[tuple[str, ...], ...] = (
     ("vibration", "bearing_temp"),
+    ("vibration", "rpm"),
     ("suction_pressure", "discharge_pressure", "flow_rate", "vibration"),
     ("motor_temp", "motor_current"),
     ("seal_leakage", "discharge_pressure", "flow_rate"),
@@ -27,14 +28,7 @@ def classify_sensor_vs_asset(
     z_threshold: float = 3.0,
     coupled_groups: tuple[tuple[str, ...], ...] = DEFAULT_COUPLED_GROUPS,
 ) -> dict[str, Any]:
-    """Separate likely sensor malfunction from physically consistent asset degradation.
-
-    Classification outcomes:
-    - 'sensor_fault': missing/stuck/out_of_range flags, rate-of-change spike, or
-      isolated single-signal extreme drift with zero corroboration in coupled signals.
-    - 'asset_fault': multiple coupled signals deviate consistently.
-    - 'normal': no significant fault or sensor issue detected.
-    """
+    """Separate likely sensor malfunction from physically consistent asset degradation."""
     quality_flags = dict(quality_flags or {})
     spike_flags = dict(spike_flags or {})
 
@@ -76,8 +70,6 @@ def classify_sensor_vs_asset(
             "reason": "all signals within expected bounds",
         }
 
-    # Cross-signal consistency check: does any deviating signal have a coupled peer
-    # that is also elevated (>= 1.5 sigma) or is the signal isolated?
     corroborated: set[str] = set()
     isolated: set[str] = set()
 

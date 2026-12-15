@@ -8,6 +8,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from .failure_rules import match_failure_modes
+
 
 def score(
     residuals: pd.DataFrame,
@@ -91,11 +93,22 @@ def detect_spikes(
     return flags
 
 
-def diagnose(active: Sequence[str], profile: Mapping[str, Any]) -> str | None:
-    """Return the most upstream alarming component (heuristic, never proven cause)."""
+def diagnose(
+    active: Sequence[str],
+    profile: Mapping[str, Any],
+    signed_z: Mapping[str, float] | None = None,
+) -> str | None:
+    """Return the most likely source component (signature-aware + upstream-first heuristic)."""
     active_list = list(active)
     if not active_list:
         return None
+
+    if signed_z is not None:
+        candidates = match_failure_modes(signed_z)
+        for cand in candidates:
+            if cand["likely_component"] in active_list and len(cand["matched_signals"]) >= 2:
+                return str(cand["likely_component"])
+
     components = profile.get("components", {})
     downstream = {
         dest
