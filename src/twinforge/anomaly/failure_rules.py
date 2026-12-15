@@ -1,0 +1,139 @@
+"""Signal-pattern rules mapping signed deviations to centrifugal pump failure modes."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+
+@dataclass(frozen=True)
+class FailureSignature:
+    """Expected signed signal pattern for a failure mode (domain heuristic)."""
+
+    name: str
+    component: str
+    expected_directions: dict[str, int]  # +1 = rise, -1 = fall, 0 = steady
+    description: str
+
+
+# Recommended pump domain rules (PDF page 3): report as likely source, never proven cause.
+PUMP_FAILURE_SIGNATURES: tuple[FailureSignature, ...] = (
+    FailureSignature(
+        name="bearing_wear",
+        component="bearing",
+        expected_directions={"vibration": 1, "bearing_temp": 1, "rpm": 0},
+        description="Vibration and bearing temperature rise while RPM stays steady.",
+    ),
+    FailureSignature(
+        name="cavitation",
+        component="impeller",
+        expected_directions={
+            "suction_pressure": -1,
+            "vibration": 1,
+            "flow_rate": -1,
+            "discharge_pressure": -1,
+        },
+        description="Suction pressure falls, vibration rises, and flow/discharge pressure drop.",
+    ),
+    FailureSignature(
+        name="overheating",
+        component="motor",
+        expected_directions={"motor_temp": 1, "motor_current": 1},
+        description="Motor temperature and current rise beyond load/ambient expectation.",
+    ),
+    FailureSignature(
+        name="seal_leakage",
+        component="mechanical_seal",
+        expected_directions={"seal_leakage": 1, "discharge_pressure": -1, "flow_rate": -1},
+        description="Seal leakage rises with a drop in discharge pressure and flow rate.",
+    ),
+)
+
+# Alias mapping for flexibility across profile naming styles.
+_SIGNAL_ALIASES: dict[str, tuple[str, ...]] = {
+    "vibration": ("vibration", "a_vib"),
+    "bearing_temp": ("bearing_temp", "a_temp"),
+    "motor_temp": ("motor_temp", "b_temp"),
+    "motor_current": ("motor_current",),
+    "suction_pressure": ("suction_pressure",),
+    "discharge_pressure": ("discharge_pressure", "b_pressure"),
+    "flow_rate": ("flow_rate",),
+    "rpm": ("rpm",),
+    "seal_leakage": ("seal_leakage",),
+}
+
+
+def _lookup_signal_z(z_values: Mapping[str, float], canonical: str) -> float | None:
+    if canonical in z_values and z_values[canonical] is not None:
+        return float(z_values[canonical])
+    for alias in _SIGNAL_ALIASES.get(canonical, ()):
+        if alias in z_values and z_values[alias] is not None:
+            return float(z_values[alias])
+    return None
+
+
+def match_failure_modes(
+    signed_z: Mapping[str, float],
+    z_threshold: float = 2.0,
+    steady_threshold: float = 1.5,
+    signatures: tuple[FailureSignature, ...] = PUMP_FAILURE_SIGNATURES,
+) -> list[dict[str, Any]]:
+    """Score signed signal z-values against pump failure mode signatures.
+
+    Returns candidates sorted from highest confidence to lowest. Only reports
+    directional matches where at least one active fault signal exceeds z_threshold.
+    """
+    candidates: list[dict[str, Any]] = []
+
+    for sig in signatures:
+        active_specs = {k: v for k, v in sig.expected_directions.items() if v != 0}
+        steady_specs = {k: v for k, v in sig.expected_directions.items() if v == 0}
+
+        matched_signals: list[str] = []
+        contradicting_signals: list[str] = []
+        observed_active = 0
+        score_sum = 0.0
+
+        for sig_name, direction in active_specs.items():
+            val = _lookup_signal_z(signed_z, sig_name)
+            if val is None or val != val:  # None or NaN
+                continue
+            observed_active += 1
+            signed_match = val * direction
+            if signed_match >= z_threshold:
+                matched_signals.append(sig_name)
+                score_sum += min(signed_match / z_threshold, 3.0)
+            elif signed_match <= -z_threshold:
+                contradicting_signals.append(sig_name)
+                score_sum -= 1.0
+
+        if not matched_signals or observed_active == 0:
+            continue
+
+        steady_bonus = 0.0
+        for sig_name in steady_specs:
+            val = _lookup_signal_z(signed_z, sig_name)
+            if val is not None and val == val:
+                if abs(val) <= steady_threshold:
+                    steady_bonus += 0.25
+                else:
+                    steady_bonus -= 0.25
+
+        max_possible = float(len(active_specs)) * 1.5 + 0.25 * len(steady_specs)
+        raw_confidence = (score_sum + steady_bonus) / max(max_possible, 1.0)
+        confidence = float(max(0.0, min(1.0, raw_confidence)))
+
+        candidates.append(
+            {
+                "failure_mode": sig.name,
+                "likely_component": sig.component,
+                "confidence": round(confidence, 4),
+                "matched_signals": matched_signals,
+                "contradicting_signals": contradicting_signals,
+                "description": sig.description,
+            }
+        )
+
+    candidates.sort(key=lambda item: (item["confidence"], len(item["matched_signals"])), reverse=True)
+    return candidates
