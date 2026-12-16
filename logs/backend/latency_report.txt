@@ -1,0 +1,23 @@
+Mock Server HTTP Latency Benchmark (http://127.0.0.1:18205, requests=25)
+{
+  "state": {
+    "count": 25,
+    "min_ms": 0.5604940006378456,
+    "median_ms": 0.77514000076917,
+    "mean_ms": 1.6732476399920415,
+    "p95_ms": 1.2170885998784797,
+    "worst_ms": 22.608946999753243,
+    "target_ms": 1000.0,
+    "within_target": true
+  },
+  "whatif": {
+    "count": 25,
+    "min_ms": 0.7451920000676182,
+    "median_ms": 1.0425010004837532,
+    "mean_ms": 1.0333607999200467,
+    "p95_ms": 1.285623200055852,
+    "worst_ms": 1.7285670001001563,
+    "target_ms": 2000.0,
+    "within_target": true
+  }
+}

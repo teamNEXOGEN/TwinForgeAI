@@ -1,0 +1,10 @@
+2026-12-16T05:27:01.084180+00:00 | GET /health -> status=200 latency_ms=1.96 bytes=62
+2026-12-16T05:27:01.085105+00:00 | GET /api/state -> status=200 latency_ms=0.83 bytes=2069
+2026-12-16T05:27:01.086115+00:00 | GET /api/events -> status=200 latency_ms=0.91 bytes=157
+2026-12-16T05:27:01.086908+00:00 | GET /api/metrics -> status=200 latency_ms=0.72 bytes=634
+2026-12-16T05:27:01.087932+00:00 | POST /api/whatif -> status=200 latency_ms=0.93 bytes=1540
+2026-12-16T05:27:01.089027+00:00 | POST /api/whatif -> status=422 latency_ms=1.01 bytes=53
+2026-12-16T05:27:01.090056+00:00 | POST /api/reset -> status=200 latency_ms=0.95 bytes=11
+2026-12-16T05:27:01.092196+00:00 | POST /api/telemetry -> status=200 latency_ms=1.00
+2026-12-16T05:27:01.092219+00:00 | POST /api/telemetry (dup) -> status=409 latency_ms=0.97
+2026-12-16T05:27:01.093176+00:00 | POST /api/scenario (sensor_fault) -> status=404 latency_ms=0.88

@@ -1,7 +1,7 @@
 {
   "asset_id": "centrifugal_pump_01",
   "model_type": "Ridge(alpha=1e-3) + Theil-Sen trend forecaster",
-  "generated_at_utc": "2026-12-16T04:26:08.373819+00:00",
+  "generated_at_utc": "2026-12-16T05:20:13.455207+00:00",
   "data_split": {
     "train_seeds": [
       1,
