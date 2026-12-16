@@ -1,0 +1,1 @@
+2026-12-16 10:13:52,331 | INFO | twinforge | seed=201 fault=healthy det={'precision': None, 'recall': None, 'f1': None, 'delay_min': None, 'false_alarms_per_day': 0.0}
