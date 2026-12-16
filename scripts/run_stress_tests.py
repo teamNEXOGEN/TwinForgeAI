@@ -44,13 +44,21 @@ def main() -> None:
         "details": f"bearing alert={snap_s1['components']['bearing']['alert']}",
     }
 
-    # S2: Gradual degradation sequence
+    # S2: Gradual degradation sequence -> index & risk rise, RUL falls before failure
     df_s2, _ = generate_pump(hours=60, seed=302, fault="bearing_wear", onset_h=12, fail_h=58)
-    snap_s2 = _feed(eng, df_s2)
-    fc_s2 = eng.forecast("bearing")
+    _feed(eng, df_s2.iloc[:2400])  # hour 40
+    fc_early = eng.forecast("bearing")
+    for i in range(2400, 3000, 30):  # advance to hour 50
+        snap_s2 = eng.ingest(df_s2.iloc[i : i + 30].to_dict("records"))
+    fc_late = eng.forecast("bearing")
     results["S2"] = {
-        "passed": snap_s2["components"]["bearing"]["index"] > 0.15 and fc_s2["status"] == "degrading",
-        "details": f"index={snap_s2['components']['bearing']['index']}, status={fc_s2['status']}",
+        "passed": (
+            snap_s2["components"]["bearing"]["index"] > 0.15
+            and fc_early["status"] == "degrading"
+            and fc_late["status"] == "degrading"
+            and fc_late["rul_h"] < fc_early["rul_h"]
+        ),
+        "details": f"rul_40h={fc_early['rul_h']:.1f}h, rul_50h={fc_late['rul_h']:.1f}h, index={snap_s2['components']['bearing']['index']}",
     }
 
     # S3: Sensor lost -> unknown and CHECK_SENSORS
@@ -91,12 +99,13 @@ def main() -> None:
         rejected = True
     results["S6"] = {"passed": rejected, "details": f"old_timestamp_rejected={rejected}"}
 
-    # S7: Extreme ambient & load what-if
-    _feed(eng, df_s2.iloc[:2400])
+    # S7: Extreme ambient & load what-if (load_factor=1.5 from high load pushes beyond training range)
+    df_s7, _ = generate_pump(hours=40, seed=307, fault="bearing_wear", onset_h=10, fail_h=60, load_mean=1.15, load_amp=0.10)
+    _feed(eng, df_s7)
     res_s7 = eng.what_if("bearing", load_factor=1.5, ambient_delta=15.0)
     results["S7"] = {
         "passed": res_s7["modified"]["extrapolating"] and res_s7["modified"]["peak_index"] >= res_s7["baseline"]["peak_index"],
-        "details": f"extrapolating={res_s7['modified']['extrapolating']}, peak={res_s7['modified']['peak_index']}",
+        "details": f"load={res_s7['modified']['load']}, extrapolating={res_s7['modified']['extrapolating']}, peak={res_s7['modified']['peak_index']}",
     }
 
     summary = evaluate_stress_tests(results)
