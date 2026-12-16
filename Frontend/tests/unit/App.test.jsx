@@ -11,6 +11,7 @@ beforeEach(() => {
   vi.spyOn(api, 'getRecommendation').mockResolvedValue(null);
   vi.spyOn(api, 'getFailureModes').mockResolvedValue({});
   vi.spyOn(api, 'getEvents').mockResolvedValue([]);
+  vi.spyOn(api, 'getGraph').mockResolvedValue({ nodes: [], edges: [] });
 });
 afterEach(() => vi.restoreAllMocks());
 
