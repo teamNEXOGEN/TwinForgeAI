@@ -24,6 +24,8 @@ const COMPONENTS = [
 
 const sim = { scenario: 'normal_operation', tick: 0, playing: true, speed: 1, approval: null, events: [], pendingFaultStart: 0 };
 const history = [];
+// Ground truth lives in a SEPARATE store (never in twin state): evaluation-only, mirrors data/truth/.
+const evalSeries = [];
 
 const rnd = (s) => (Math.random() - 0.5) * 2 * s;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -94,6 +96,9 @@ function step() {
   };
   history.push(state);
   if (history.length > 600) history.shift();
+  const truthRul = fault ? 1200 * (1 - p) ** 1.5 : 1200;
+  evalSeries.push({ tick: t, scenario: sc, truth_rul: +Math.max(2, truthRul).toFixed(1), predicted_p50: state.rul_hours.p50, predicted_p10: state.rul_hours.p10, predicted_p90: state.rul_hours.p90 });
+  if (evalSeries.length > 600) evalSeries.shift();
   return state;
 }
 
@@ -121,8 +126,9 @@ function whatIf(b) {
   const wear = 1 + Math.max(0, load) * 0.012 + Math.max(0, amb) * 0.008;
   const rul = Math.max(1, base.rul_hours / wear - delay * 24 * 0.35);
   const risk = clamp(base.risk * wear + delay * 0.025, 0, 1);
-  const downtime = base.downtime_hours * (1 + risk * 2.5);
-  const cost = base.cost_usd * (1 + risk * 3);
+  // Scale from the baseline by the CHANGE in risk, so zero-lever runs equal the baseline exactly.
+  const downtime = base.downtime_hours * (1 + (risk - base.risk) * 2.5);
+  const cost = base.cost_usd * (1 + (risk - base.risk) * 3);
   const rec = risk > 0.6 ? 'Schedule bearing replacement immediately' : risk > 0.35 ? 'Schedule maintenance within 72 hours' : 'Continue monitoring';
   return {
     inputs: { load_delta_pct: load, ambient_delta_c: amb, delay_maintenance_days: delay },
@@ -157,6 +163,16 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/telemetry') return send(res, 200, history.slice(-Number(url.searchParams.get('limit') || 120)));
     if (p === '/api/forecast') return send(res, 200, { rul_hours: current.rul_hours, risk: current.risk, series: history.slice(-120).map((h) => ({ tick: h.tick, risk: h.risk, rul_p50: h.rul_hours.p50, rul_p10: h.rul_hours.p10, rul_p90: h.rul_hours.p90 })) });
     if (p === '/api/recommendation') return send(res, 200, recommendation());
+    if (p === '/api/evaluation/rul-vs-truth') {
+      const rows = evalSeries.slice(-300);
+      const err = rows.map((r) => Math.abs(r.predicted_p50 - r.truth_rul));
+      const inBand = rows.filter((r) => r.truth_rul >= r.predicted_p10 && r.truth_rul <= r.predicted_p90).length;
+      return send(res, 200, { series: rows, summary: { mae_h: rows.length ? +(err.reduce((a, b) => a + b, 0) / rows.length).toFixed(1) : null, coverage: rows.length ? +(inBand / rows.length).toFixed(3) : null, n: rows.length }, note: 'Ground truth is used for evaluation only, never fed to the predictor.' });
+    }
+    if (p === '/api/graph') return send(res, 200, {
+      nodes: [{ id: 'motor', label: 'Motor' }, { id: 'bearings', label: 'Bearings' }, { id: 'impeller', label: 'Impeller' }, { id: 'seal', label: 'Mech. seal' }, { id: 'casing', label: 'Casing / volute' }],
+      edges: [{ from: 'motor', to: 'bearings', label: 'torque' }, { from: 'bearings', to: 'impeller', label: 'shaft' }, { from: 'impeller', to: 'casing', label: 'flow' }, { from: 'seal', to: 'casing', label: 'sealing' }, { from: 'bearings', to: 'seal', label: 'alignment' }],
+    });
     if (p === '/api/failure-modes') return send(res, 200, FAILURE_MODES);
     if (p === '/api/events') return send(res, 200, sim.events);
     if (p === '/api/scenarios' && req.method === 'GET') return send(res, 200, SCENARIOS);
@@ -176,7 +192,7 @@ const server = http.createServer(async (req, res) => {
       if (a === 'play') sim.playing = true;
       else if (a === 'pause') sim.playing = false;
       else if (a === 'speed') { sim.speed = clamp(Number(b.speed) || 1, 0.25, 10); schedule(); }
-      else if (a === 'reset') { sim.tick = 0; sim.scenario = 'normal_operation'; sim.pendingFaultStart = 0; history.length = 0; current = step(); }
+      else if (a === 'reset') { sim.tick = 0; sim.scenario = 'normal_operation'; sim.pendingFaultStart = 0; history.length = 0; evalSeries.length = 0; current = step(); }
       else return send(res, 404, { error: 'unknown replay action' });
       return send(res, 200, { ok: true, playing: sim.playing, speed: sim.speed });
     }
