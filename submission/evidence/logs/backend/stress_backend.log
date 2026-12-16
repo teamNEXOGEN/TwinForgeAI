@@ -1,0 +1,7 @@
+2026-12-16 10:12:22,997 | INFO | twinforge | Scenario normal_operation   -> alerts=[]
+2026-12-16 10:12:22,999 | INFO | twinforge | Scenario high_load_normal   -> alerts=[]
+2026-12-16 10:12:23,001 | INFO | twinforge | Scenario bearing_wear       -> alerts=['bearing']
+2026-12-16 10:12:23,003 | INFO | twinforge | Scenario cavitation         -> alerts=['impeller']
+2026-12-16 10:12:23,004 | INFO | twinforge | Scenario overheating        -> alerts=['motor']
+2026-12-16 10:12:23,006 | INFO | twinforge | Scenario seal_leakage       -> alerts=['mechanical_seal']
+2026-12-16 10:12:23,007 | INFO | twinforge | Scenario sensor_fault       -> alerts=[]

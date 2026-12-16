@@ -1,0 +1,14 @@
+2026-12-16 10:33:28,011 | INFO | twinforge | Wrote data/synthetic/healthy_train_seed001.csv (4320 rows)
+2026-12-16 10:33:28,063 | INFO | twinforge | Wrote data/synthetic/healthy_train_seed002.csv (4320 rows)
+2026-12-16 10:33:28,112 | INFO | twinforge | Wrote data/synthetic/healthy_train_seed003.csv (4320 rows)
+2026-12-16 10:33:28,244 | INFO | twinforge | Generated scenario 'normal_operation' -> scenario_normal.csv
+2026-12-16 10:33:28,293 | INFO | twinforge | Generated scenario 'high_load_normal' -> scenario_high_load_normal.csv
+2026-12-16 10:33:28,355 | INFO | twinforge | Generated scenario 'bearing_wear' -> scenario_bearing_wear.csv
+2026-12-16 10:33:28,416 | INFO | twinforge | Generated scenario 'cavitation' -> scenario_cavitation.csv
+2026-12-16 10:33:28,477 | INFO | twinforge | Generated scenario 'overheating' -> scenario_overheating.csv
+2026-12-16 10:33:28,537 | INFO | twinforge | Generated scenario 'seal_leakage' -> scenario_seal_leakage.csv
+2026-12-16 10:33:28,586 | INFO | twinforge | Generated scenario 'sudden_fault' -> scenario_sudden_fault.csv
+2026-12-16 10:33:28,634 | INFO | twinforge | Generated scenario 'sensor_dropout' -> scenario_sensor_fault.csv
+2026-12-16 10:33:28,694 | INFO | twinforge | Generated scenario 'historical_failure_replay' -> scenario_historical_failure.csv
+2026-12-16 10:33:28,742 | INFO | twinforge | Generated scenario 'extreme_weather' -> scenario_extreme_weather.csv
+2026-12-16 10:33:28,743 | INFO | twinforge | Dataset generation complete.
