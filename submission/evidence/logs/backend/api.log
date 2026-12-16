@@ -1,0 +1,8 @@
+smoke_test.py exit=0: Smoke test passed against http://127.0.0.1:18205.
+GET /health -> HTTP 200 (1.41 ms)
+GET /api/state -> HTTP 200 (0.99 ms)
+GET /api/events -> HTTP 200 (0.81 ms)
+GET /api/metrics -> HTTP 200 (0.98 ms)
+POST /api/whatif -> HTTP 200 (0.93 ms)
+POST /api/whatif -> HTTP 422 (0.89 ms)
+POST /api/reset -> HTTP 200 (0.81 ms)

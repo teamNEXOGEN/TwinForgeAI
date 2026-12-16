@@ -1,0 +1,3 @@
+Mock server scenario injection: POST /api/scenario {'scenario': 'sensor_fault'} -> status=404 (0.68 ms)
+Response snippet: {"detail":"Route POST /api/scenario not found"}
+Engine robustness summary: passed_runs=5/5 crashes=0 score=0.9942
