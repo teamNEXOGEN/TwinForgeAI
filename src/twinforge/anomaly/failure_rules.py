@@ -51,7 +51,7 @@ PUMP_FAILURE_SIGNATURES: tuple[FailureSignature, ...] = (
     FailureSignature(
         name="suction_blockage",
         component="suction_line",
-        expected_directions={"suction_pressure": -1, "flow_rate": -1},
+        expected_directions={"suction_pressure": -1, "flow_rate": -1, "vibration": 0},
         description="Suction pressure and flow rate fall due to suction line/strainer blockage.",
     ),
     FailureSignature(
@@ -150,7 +150,10 @@ def match_failure_modes(
         )
 
     candidates.sort(
-        key=lambda item: (item["confidence"], len(item["matched_signals"])),
+        key=lambda item: (
+            round(item["confidence"], 4),
+            len(item["matched_signals"]),
+        ),
         reverse=True,
     )
     return candidates

@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from .causal import trace_causal_fault
 from .failure_rules import match_failure_modes
 
 
@@ -109,11 +110,4 @@ def diagnose(
             if cand["likely_component"] in active_list and len(cand["matched_signals"]) >= 2:
                 return str(cand["likely_component"])
 
-    components = profile.get("components", {})
-    downstream = {
-        dest
-        for comp in active_list
-        for dest in components.get(comp, {}).get("feeds", [])
-    }
-    roots = [comp for comp in active_list if comp not in downstream]
-    return (roots or active_list or [None])[0]
+    return trace_causal_fault(active_list, profile=profile)["likely_source"]
