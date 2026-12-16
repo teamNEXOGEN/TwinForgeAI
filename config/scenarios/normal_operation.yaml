@@ -1,0 +1,13 @@
+name: normal_operation
+challenge: A1
+description: "Normal daily load and ambient temperature cycles with zero component damage."
+hours: 72
+seed: 10
+fault: null
+load_mean: 0.75
+load_amp: 0.30
+ambient_mean: 28.0
+ambient_amp: 8.0
+expected_outcome:
+  alerts_raised: false
+  max_false_alarms_per_day: 0.0
