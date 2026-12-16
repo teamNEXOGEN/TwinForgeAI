@@ -1,10 +1,14 @@
+import { useState } from 'react';
 import { useWhatIf } from '../hooks/useWhatIf.js';
 import WhatIfPanel from '../components/WhatIfPanel.jsx';
 import WhatIfChart from '../components/WhatIfChart.jsx';
+import ScenarioCompare from '../components/ScenarioCompare.jsx';
 import { formatHours, formatPercent } from '../utils/format.js';
 
 export default function WhatIf() {
   const { result, loading, error, responseMs, run } = useWhatIf();
+  const [pinned, setPinned] = useState([]);
+  const pin = () => setPinned((p) => [...p, { ...result, id: `run-${Date.now()}-${p.length}` }].slice(-4));
   const r = result?.result;
   const b = result?.baseline;
   return (
@@ -23,6 +27,7 @@ export default function WhatIf() {
                 <div className="kpi"><div className="label">Downtime</div><div className="value">{r.downtime_hours} h</div><div className="sub">baseline {b.downtime_hours} h</div></div>
                 <div className="kpi"><div className="label">Cost</div><div className="value">${r.cost_usd.toLocaleString()}</div><div className="sub">baseline ${b.cost_usd.toLocaleString()}</div></div>
               </div>
+              <div className="btn-row" style={{ marginTop: 12 }}><button className="btn" onClick={pin}>Pin to compare</button></div>
               <div style={{ marginTop: 12 }}><strong>Recommendation:</strong> {result.recommendation}</div>
               <div className="muted" style={{ marginTop: 8 }}>Main factors: {result.factors.map((f) => `${f.name} (+${f.weight})`).join(' · ')}</div>
             </div>
@@ -30,6 +35,7 @@ export default function WhatIf() {
         </div>
       </div>
       {result && <WhatIfChart trajectory={result.trajectory} />}
+      <ScenarioCompare runs={pinned} onRemove={(id) => setPinned((p) => p.filter((r) => r.id !== id))} onClear={() => setPinned([])} />
     </main>
   );
 }

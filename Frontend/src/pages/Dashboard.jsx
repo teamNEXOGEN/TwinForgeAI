@@ -16,13 +16,19 @@ import ScenarioInjector from '../components/ScenarioInjector.jsx';
 import ReplayControls from '../components/ReplayControls.jsx';
 import EventLog from '../components/EventLog.jsx';
 import FailureModePanel from '../components/FailureModePanel.jsx';
+import ComponentGraphView from '../components/ComponentGraphView.jsx';
+import ExportReportButton from '../components/ExportReportButton.jsx';
 import { formatNumber, formatPercent } from '../utils/format.js';
 
 export default function Dashboard() {
   const { state, history, stale, ageMs } = useTwin();
   const { recommendation, decide, pending, decision } = useRecommendation();
   const [modes, setModes] = useState({});
-  useEffect(() => { api.getFailureModes().then(setModes).catch(() => {}); }, []);
+  const [graph, setGraph] = useState(null);
+  useEffect(() => {
+    api.getFailureModes().then(setModes).catch(() => {});
+    api.getGraph().then(setGraph).catch(() => {});
+  }, []);
 
   if (!state) return <LoadingSpinner label="Connecting to twin…" />;
   const t = state.telemetry;
@@ -31,6 +37,7 @@ export default function Dashboard() {
       <StaleDataBanner stale={stale} ageMs={ageMs} />
       <main className="page">
         <section className="card">
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}><ExportReportButton state={state} recommendation={recommendation} /></div>
           <div className="kpis">
             <div className="kpi"><div className="label">Health score</div><div className="value" data-testid="kpi-health">{formatPercent(state.health_score)}</div><div className="sub">component-weighted</div></div>
             <div className="kpi"><div className="label">Anomaly score</div><div className="value" data-testid="kpi-anomaly">{formatNumber(state.anomaly_score, 2)}</div><div className="sub">residual vs expected</div></div>
@@ -60,6 +67,7 @@ export default function Dashboard() {
             <ReplayControls playing={state.playing} speed={state.speed} />
           </div>
           <div className="grid">
+            <ComponentGraphView graph={graph} components={state.components} rootCause={state.diagnosis?.component} />
             <FailureModePanel modes={modes} active={state.diagnosis?.failure_mode} />
             <EventLog />
           </div>

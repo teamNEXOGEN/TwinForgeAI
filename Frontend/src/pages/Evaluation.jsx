@@ -1,11 +1,18 @@
 import { api } from '../api.js';
 import { usePolling } from '../hooks/usePolling.js';
 import MetricsPanel from '../components/MetricsPanel.jsx';
+import TruthComparisonChart from '../components/TruthComparisonChart.jsx';
 import LoadingSpinner from '../components/LoadingSpinner.jsx';
 
 export default function Evaluation() {
   const { data, error } = usePolling(api.getMetrics, 10000);
+  const { data: truth } = usePolling(api.getRulVsTruth, 3000);
   if (error && !data) return <main className="page"><div className="alert critical" role="alert">{error.message}</div></main>;
   if (!data) return <LoadingSpinner />;
-  return <main className="page"><MetricsPanel metrics={data} /></main>;
+  return (
+    <main className="page">
+      <MetricsPanel metrics={data} />
+      <TruthComparisonChart series={truth?.series} summary={truth?.summary} />
+    </main>
+  );
 }
