@@ -1,0 +1,35 @@
+name: Frontend CI
+
+on:
+  push:
+    branches: [main, Frontend]
+  pull_request:
+    branches: [main, Frontend]
+
+jobs:
+  test-frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate mock fixtures and server syntax
+        run: |
+          node --check mock/mock_server.js
+          node -e "for (const f of ['mock/mock_state.json','mock/mock_whatif.json','mock/mock_failure_modes.json']) JSON.parse(require('fs').readFileSync(f,'utf8'));"
+
+      - name: Build and test frontend if present
+        run: |
+          if [ -s frontend/package.json ]; then
+            cd frontend
+            npm ci
+            npm test -- --run
+            npm run build
+          else
+            echo "frontend/ not present in this layout; mock API validated."
+          fi
