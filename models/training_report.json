@@ -1,0 +1,77 @@
+{
+  "asset_id": "centrifugal_pump_01",
+  "model_type": "Ridge(alpha=1e-3) + Theil-Sen trend forecaster",
+  "generated_at_utc": "2026-12-16T04:26:08.373819+00:00",
+  "data_split": {
+    "train_seeds": [
+      1,
+      2,
+      3
+    ],
+    "train_rows": 17280,
+    "validation_seed": 101,
+    "validation_rows": 2880,
+    "heldout_test_used": false,
+    "truth_used_in_training": false
+  },
+  "load_range_pu": [
+    0.2647,
+    1.3533
+  ],
+  "validation_metrics_per_signal": {
+    "vibration": {
+      "val_mae": 0.0644,
+      "val_rmse": 0.0808,
+      "val_r2": 0.9277,
+      "residual_sigma": 0.0808
+    },
+    "bearing_temp": {
+      "val_mae": 0.3564,
+      "val_rmse": 0.4458,
+      "val_r2": 0.999,
+      "residual_sigma": 0.4458
+    },
+    "motor_temp": {
+      "val_mae": 0.5994,
+      "val_rmse": 0.7584,
+      "val_r2": 0.998,
+      "residual_sigma": 0.7583
+    },
+    "suction_pressure": {
+      "val_mae": 0.0242,
+      "val_rmse": 0.0301,
+      "val_r2": 0.5256,
+      "residual_sigma": 0.0301
+    },
+    "discharge_pressure": {
+      "val_mae": 0.0621,
+      "val_rmse": 0.0775,
+      "val_r2": 0.9336,
+      "residual_sigma": 0.0775
+    },
+    "flow_rate": {
+      "val_mae": 0.6714,
+      "val_rmse": 0.8362,
+      "val_r2": 0.9994,
+      "residual_sigma": 0.8364
+    },
+    "rpm": {
+      "val_mae": 3.181,
+      "val_rmse": 4.0086,
+      "val_r2": 0.9889,
+      "residual_sigma": 4.0093
+    },
+    "motor_current": {
+      "val_mae": 0.2094,
+      "val_rmse": 0.2639,
+      "val_r2": 0.9974,
+      "residual_sigma": 0.2639
+    },
+    "seal_leakage": {
+      "val_mae": 0.04,
+      "val_rmse": 0.0499,
+      "val_r2": 0.4783,
+      "residual_sigma": 0.0499
+    }
+  }
+}
