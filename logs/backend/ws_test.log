@@ -1,2 +1,2 @@
-WS handshake 101 Switching Protocols OK (Sec-WebSocket-Accept=djceJ1VsE35ob+qUcmXoABfCm/8=)
+WS handshake 101 Switching Protocols OK (Sec-WebSocket-Accept=uDofGNtIElygx5wXnb8xqbMmqHE=)
 Initial frame opcode=0x1, payload_bytes=1870, asset_id=centrifugal_pump_01, overall_health=98.5
