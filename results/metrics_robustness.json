@@ -1,11 +1,11 @@
 {
   "summary": {
-    "total_runs": 5,
-    "passed_runs": 5,
+    "total_runs": 6,
+    "passed_runs": 6,
     "total_crashes": 0,
-    "mean_flag_recall": 0.9883333333333333,
+    "mean_flag_recall": 0.9902777777777777,
     "total_disruption_alarms": 0,
-    "score": 0.9941666666666666,
+    "score": 0.9951388888888888,
     "all_passed": true
   },
   "scenarios": {
@@ -47,6 +47,17 @@
       "injected_samples": 1,
       "flagged_samples": 1,
       "flagged_injected": 1,
+      "flag_recall": 1.0,
+      "alarms_caused_by_disruption": 0,
+      "unknown_on_dead_rate": null,
+      "never_shows_healthy_when_dead": null,
+      "passed": true
+    },
+    "sensor_drift": {
+      "crashed": false,
+      "injected_samples": 120,
+      "flagged_samples": 120,
+      "flagged_injected": 120,
       "flag_recall": 1.0,
       "alarms_caused_by_disruption": 0,
       "unknown_on_dead_rate": null,

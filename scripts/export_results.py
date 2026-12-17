@@ -20,7 +20,7 @@ from twinforge.evaluate import (
     whatif_decision_metrics,
 )
 from twinforge.simulate import generate_pump
-from twinforge.utils import timed_ms
+from twinforge.utils import Timer
 from twinforge.whatif import compare_scenarios
 
 
@@ -34,7 +34,7 @@ def main() -> None:
         eng.ingest(df.iloc[i : i + 30].to_dict("records"))
 
     fc = eng.forecast("bearing")
-    with timed_ms() as elapsed:
+    with Timer() as elapsed:
         cmp = compare_scenarios(
             eng.state.snapshot(),
             component="bearing",
@@ -47,7 +47,7 @@ def main() -> None:
                 "whatif_delayed_maintenance": {"ambient_delta": 8.0, "repair_at_h": 36},
             },
         )
-    response_ms = elapsed()
+    response_ms = elapsed.elapsed_ms
 
     # Independent counterfactual ground-truth run continuing from hour 42 to 66 for outcome_mae
     df_full, truth_full = generate_pump(

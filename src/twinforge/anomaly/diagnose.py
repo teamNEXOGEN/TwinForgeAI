@@ -53,6 +53,7 @@ def diagnose_fault(
         signed_z=signed_z,
         quality_flags=quality_flags,
         spike_flags=spike_flags,
+        z_std=z_std,
     )
     causal = trace_causal_fault(active_components, profile=profile)
     top_signals = top_deviating_signals(signed_z)

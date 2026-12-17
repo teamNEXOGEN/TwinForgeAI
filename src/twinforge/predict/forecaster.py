@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+import math
 from pathlib import Path
 from typing import Any
 
 import joblib
 import numpy as np
-from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
+from sklearn.ensemble import HistGradientBoostingRegressor
 
 from .calibration import RiskCalibrator
 
@@ -55,6 +56,9 @@ def extract_rul_features(
 
     y_now = float(arr[-1])
     y_max = float(np.max(arr[-w24:]))
+    y_2h_ago = float(arr[-min(n, w2)])
+    y_4h_ago = float(arr[-min(n, w4)])
+    y_8h_ago = float(arr[-min(n, w8)])
     y_mean_2h = float(np.mean(arr[-w2:]))
     y_mean_4h = float(np.mean(arr[-w4:]))
     y_mean_8h = float(np.mean(arr[-w8:]))
@@ -69,13 +73,11 @@ def extract_rul_features(
     accel_4v12 = s4 - s12
     rel_rate = s4 / max(y_now, 0.05)
 
-    # Elapsed hours since crossing early onset thresholds (strictly causal in buffer)
     above_005 = np.flatnonzero(arr >= 0.05)
     above_010 = np.flatnonzero(arr >= 0.10)
     elapsed_005_h = (n - 1 - int(above_005[0])) / sp_h if len(above_005) else 0.0
     elapsed_010_h = (n - 1 - int(above_010[0])) / sp_h if len(above_010) else 0.0
 
-    # Volatility around recent linear trend (smoothness indicator)
     tail4 = arr[-min(n, w4):]
     if len(tail4) >= 4:
         x_t = np.arange(len(tail4), dtype=float) / sp_h
@@ -91,6 +93,9 @@ def extract_rul_features(
         [
             y_now,
             y_max,
+            y_2h_ago,
+            y_4h_ago,
+            y_8h_ago,
             y_mean_2h,
             y_mean_4h,
             y_mean_8h,
@@ -112,6 +117,11 @@ def extract_rul_features(
     )
 
 
+def _normal_cdf(z: np.ndarray) -> np.ndarray:
+    """Vectorized standard normal CDF using math.erf."""
+    return np.asarray([0.5 * (1.0 + math.erf(float(v) / math.sqrt(2.0))) for v in z], dtype=float)
+
+
 class RULForecaster:
     """Conformalized Quantile Regression (CQR) + calibrated horizon-risk RUL predictor."""
 
@@ -121,25 +131,29 @@ class RULForecaster:
         self.random_state = int(random_state)
 
         common = dict(
-            max_iter=200,
-            max_depth=5,
-            learning_rate=0.06,
-            min_samples_leaf=25,
+            max_iter=250,
+            max_depth=6,
+            learning_rate=0.05,
+            min_samples_leaf=20,
             random_state=self.random_state,
         )
         self.model_med = HistGradientBoostingRegressor(loss="quantile", quantile=0.50, **common)
         self.model_low = HistGradientBoostingRegressor(loss="quantile", quantile=0.05, **common)
         self.model_high = HistGradientBoostingRegressor(loss="quantile", quantile=0.95, **common)
-        self.risk_clf = HistGradientBoostingClassifier(
-            max_iter=150,
-            max_depth=4,
-            learning_rate=0.06,
-            min_samples_leaf=25,
-            random_state=self.random_state,
-        )
-        self.risk_calibrator = RiskCalibrator(method="isotonic")
+        self.risk_calibrator = RiskCalibrator(method="platt")
         self.cqr_scale: float = 1.0
         self.is_fitted = False
+
+    def _raw_horizon_prob(
+        self,
+        rul_med: np.ndarray,
+        rul_low: np.ndarray,
+        rul_high: np.ndarray,
+    ) -> np.ndarray:
+        """Compute uncalibrated P(RUL <= horizon_h) from CQR predictive interval."""
+        sigma_eff = np.maximum((rul_high - rul_low) / 3.29, 1.0)
+        z = (self.horizon_h - rul_med) / sigma_eff
+        return np.clip(_normal_cdf(z), 1e-4, 1.0 - 1e-4)
 
     def fit(
         self,
@@ -156,11 +170,6 @@ class RULForecaster:
         self.model_low.fit(X_tr, y_tr)
         self.model_high.fit(X_tr, y_tr)
 
-        # Fit base risk classifier on training horizon labels (RUL <= horizon_h)
-        y_bin_tr = (y_tr <= self.horizon_h).astype(int)
-        self.risk_clf.fit(self._risk_features(X_tr), y_bin_tr)
-
-        # Calibrate CQR interval multiplier & isotonic risk strictly on validation runs
         X_cal = np.asarray(X_val, dtype=float) if X_val is not None else X_tr
         y_cal = np.maximum(0.0, np.asarray(y_rul_val, dtype=float)) if y_rul_val is not None else y_tr
 
@@ -175,24 +184,23 @@ class RULForecaster:
         level = min(0.99, self.confidence * (1.0 + 1.0 / max(n, 1)))
         self.cqr_scale = float(max(0.0, np.quantile(nonconf, level)))
 
-        raw_risk_val = self.risk_clf.predict_proba(self._risk_features(X_cal))[:, 1]
+        pad = self.cqr_scale * scale_denom
+        rul_lo = np.maximum(0.0, q_lo - pad)
+        rul_hi = np.maximum(q_med, q_hi + pad)
+
+        raw_risk_val = self._raw_horizon_prob(q_med, rul_lo, rul_hi)
         y_bin_cal = (y_cal <= self.horizon_h).astype(int)
         if len(np.unique(y_bin_cal)) >= 2:
             self.risk_calibrator.fit(raw_risk_val, y_bin_cal)
         else:
-            # Fallback fit if validation has single class
-            raw_risk_tr = self.risk_clf.predict_proba(self._risk_features(X_tr))[:, 1]
-            self.risk_calibrator.fit(raw_risk_tr, y_bin_tr)
+            q_lo_tr = np.maximum(0.0, self.model_low.predict(X_tr))
+            q_med_tr = np.maximum(0.0, self.model_med.predict(X_tr))
+            q_hi_tr = np.maximum(q_med_tr, self.model_high.predict(X_tr))
+            raw_tr = self._raw_horizon_prob(q_med_tr, q_lo_tr, q_hi_tr)
+            self.risk_calibrator.fit(raw_tr, (y_tr <= self.horizon_h).astype(int))
 
         self.is_fitted = True
         return self
-
-    def _risk_features(self, X: np.ndarray) -> np.ndarray:
-        """Augment base features with quantile RUL predictions for horizon risk estimation."""
-        q_med = np.maximum(0.0, self.model_med.predict(X))
-        q_lo = np.maximum(0.0, np.minimum(q_med, self.model_low.predict(X)))
-        q_hi = np.maximum(q_med, self.model_high.predict(X))
-        return np.hstack([X, q_med.reshape(-1, 1), q_lo.reshape(-1, 1), q_hi.reshape(-1, 1)])
 
     def predict(
         self,
@@ -213,11 +221,14 @@ class RULForecaster:
         rul_low = float(max(0.0, q_lo - pad))
         rul_high = float(max(q_med, q_hi + pad))
 
-        raw_risk = float(self.risk_clf.predict_proba(self._risk_features(feats))[0, 1])
+        raw_risk = float(
+            self._raw_horizon_prob(
+                np.array([q_med]), np.array([rul_low]), np.array([rul_high])
+            )[0]
+        )
         risk = float(self.risk_calibrator.calibrate(raw_risk))
         risk = float(np.clip(risk, 0.0, 1.0))
 
-        # Monotonic safeguard: if current index already exceeded failure threshold, clamp to 0 / 1.0
         y_now = float(feats[0, 0])
         if y_now >= 1.25:
             q_med = 0.0
@@ -243,7 +254,6 @@ class RULForecaster:
                 "model_med": self.model_med,
                 "model_low": self.model_low,
                 "model_high": self.model_high,
-                "risk_clf": self.risk_clf,
                 "risk_calibrator": self.risk_calibrator,
                 "cqr_scale": self.cqr_scale,
             },
@@ -266,7 +276,6 @@ class RULForecaster:
         obj.model_med = payload["model_med"]
         obj.model_low = payload["model_low"]
         obj.model_high = payload["model_high"]
-        obj.risk_clf = payload["risk_clf"]
         obj.risk_calibrator = payload["risk_calibrator"]
         obj.cqr_scale = float(payload["cqr_scale"])
         obj.is_fitted = True

@@ -15,8 +15,8 @@
     "index_min_periods": 10,
     "min_trend_samples": 60,
     "cqr_confidence": 0.9,
-    "cqr_scale": 0.379,
-    "risk_calibration": "isotonic"
+    "cqr_scale": 0.7567,
+    "risk_calibration": "platt"
   },
   "whatif": {
     "load_exponent": 3.0,

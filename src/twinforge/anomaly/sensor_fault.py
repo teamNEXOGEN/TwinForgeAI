@@ -27,6 +27,7 @@ def classify_sensor_vs_asset(
     spike_flags: Mapping[str, bool] | None = None,
     z_threshold: float = 3.0,
     coupled_groups: tuple[tuple[str, ...], ...] = DEFAULT_COUPLED_GROUPS,
+    z_std: Mapping[str, float] | None = None,
 ) -> dict[str, Any]:
     """Separate likely sensor malfunction from physically consistent asset degradation."""
     quality_flags = dict(quality_flags or {})
@@ -88,8 +89,19 @@ def classify_sensor_vs_asset(
             for p in peers
             if signed_z[p] is not None and not np.isnan(signed_z[p])
         ]
-        peer_moved = any(v >= 1.5 for v in peer_z_abs) or (
-            len(peer_z_abs) >= 2 and sum(peer_z_abs) >= 1.8
+        peer_vol_moved = bool(
+            z_std is not None
+            and any(
+                z_std.get(p) is not None
+                and not np.isnan(float(z_std[p]))
+                and float(z_std[p]) >= 1.8
+                for p in peers
+            )
+        )
+        peer_moved = (
+            any(v >= 1.5 for v in peer_z_abs)
+            or (len(peer_z_abs) >= 2 and sum(peer_z_abs) >= 1.8)
+            or peer_vol_moved
         )
         if peer_moved:
             corroborated.add(sig)

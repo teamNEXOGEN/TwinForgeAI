@@ -158,11 +158,11 @@ def main() -> None:
 
     # 3. Train CQR RULForecaster + isotonic RiskCalibrator (train seeds 30..65, calibrated on val seeds 111..128)
     train_rul_specs: list[tuple[int, str, float, float, str]] = []
-    shapes = ("power", "linear", "load_driven", "power")
-    durations = ((48.0, 44.0), (72.0, 66.0), (60.0, 54.0), (36.0, 32.0))
+    shapes = ("power", "linear", "load_driven", "power", "linear", "load_driven")
+    durations = ((48.0, 44.0), (72.0, 66.0), (60.0, 54.0), (36.0, 32.0), (80.0, 72.0), (54.0, 48.0))
     seed_cursor = 30
     for mode in PUMP_FAULT_MODES:
-        for k in range(4):
+        for k in range(6):
             hrs, fh = durations[k % len(durations)]
             train_rul_specs.append((seed_cursor, mode, hrs, fh, shapes[k % len(shapes)]))
             seed_cursor += 1
@@ -223,7 +223,7 @@ def main() -> None:
             "min_trend_samples": 60,
             "cqr_confidence": 0.90,
             "cqr_scale": round(forecaster.cqr_scale, 4),
-            "risk_calibration": "isotonic",
+            "risk_calibration": "platt",
         },
         "whatif": profile["whatif"],
         "maintenance": profile["maintenance"],
