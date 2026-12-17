@@ -7,6 +7,11 @@ from .causal import (
     trace_propagation,
     upstream_components,
 )
+from .classifier import (
+    PumpFaultClassifier,
+    extract_fault_features,
+    trailing_z_std,
+)
 from .diagnose import (
     diagnose_fault,
     top_deviating_signals,
@@ -35,6 +40,7 @@ __all__ = [
     "DEFAULT_PUMP_GRAPH",
     "FailureSignature",
     "PUMP_FAILURE_SIGNATURES",
+    "PumpFaultClassifier",
     "alerts",
     "build_dependency_graph",
     "classify_sensor_vs_asset",
@@ -42,11 +48,13 @@ __all__ = [
     "detect_spikes",
     "diagnose",
     "diagnose_fault",
+    "extract_fault_features",
     "match_failure_modes",
     "score",
     "signed_z_scores",
     "top_deviating_signals",
     "trace_causal_fault",
     "trace_propagation",
+    "trailing_z_std",
     "upstream_components",
 ]

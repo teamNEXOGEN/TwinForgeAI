@@ -83,11 +83,13 @@ def classify_sensor_vs_asset(
             corroborated.add(sig)
             continue
 
-        peer_moved = any(
-            signed_z[p] is not None
-            and not np.isnan(signed_z[p])
-            and abs(float(signed_z[p])) >= 1.5
+        peer_z_abs = [
+            abs(float(signed_z[p]))
             for p in peers
+            if signed_z[p] is not None and not np.isnan(signed_z[p])
+        ]
+        peer_moved = any(v >= 1.5 for v in peer_z_abs) or (
+            len(peer_z_abs) >= 2 and sum(peer_z_abs) >= 1.8
         )
         if peer_moved:
             corroborated.add(sig)

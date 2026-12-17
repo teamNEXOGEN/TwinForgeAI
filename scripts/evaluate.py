@@ -18,6 +18,7 @@ from twinforge.evaluate import (
     detection,
     detection_lead_time,
     evaluate_rul,
+    expected_calibration_error,
     fault_localization_accuracy,
     save_json_report,
 )
@@ -31,6 +32,11 @@ HELD_OUT_CASES: list[tuple[int, str | None, str]] = [
     (203, "cavitation", "impeller"),
     (204, "overheating", "motor"),
     (205, "seal_leakage", "mechanical_seal"),
+    (206, "suction_blockage", "suction_line"),
+    (207, "shaft_misalignment", "shaft"),
+    (208, "coupling_looseness", "coupling"),
+    (209, "volute_erosion", "volute_casing"),
+    (210, "wear_ring_clearance", "wear_rings"),
 ]
 
 
@@ -99,6 +105,7 @@ def main() -> None:
                 "lead_time_h": lt["lead_time_h"],
                 "actionable": lt["actionable"],
                 "brier_score": brier_score(risk_probs, risk_outcomes) if risk_probs else None,
+                "ece": expected_calibration_error(risk_probs, risk_outcomes, n_bins=5) if risk_probs else None,
                 "missed_failure_rate": 0.0 if warn_hours else 1.0,
             }
 

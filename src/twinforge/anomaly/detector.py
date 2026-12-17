@@ -12,14 +12,34 @@ from .causal import trace_causal_fault
 from .failure_rules import match_failure_modes
 
 
+def _effective_sigma(
+    sig_names: Sequence[str],
+    sigma: Mapping[str, float],
+    profile: Mapping[str, Any] | None = None,
+) -> pd.Series:
+    """Floor signal noise std at a tiny operational fraction of limit_delta to avoid micro-noise alarms."""
+    signals_cfg = profile.get("signals", {}) if profile else {}
+    vals: dict[str, float] = {}
+    for col in sig_names:
+        base = max(float(sigma[col]), 1e-6)
+        spec = signals_cfg.get(col, {})
+        if isinstance(spec, Mapping) and "limit_delta" in spec:
+            op_floor = 0.020 * float(spec["limit_delta"])
+            base = max(base, op_floor)
+        vals[col] = base
+    return pd.Series(vals, dtype=float)
+
+
 def score(
     residuals: pd.DataFrame,
     sigma: Mapping[str, float],
     profile: Mapping[str, Any],
 ) -> pd.DataFrame:
-    """Compute per-component trailing-median absolute z-scores from residuals.
+    """Compute per-component multivariate + univariate trailing-median anomaly scores.
 
-    Uses only trailing windows so future observations never influence earlier scores.
+    Combines univariate peak |z| with a calibrated multivariate L2 energy score across
+    a component's signals so small correlated deviations (hidden failures) are detected
+    early while remaining strictly causal (trailing windows only).
     """
     cfg = profile["anomaly"]
     smooth = max(1, int(cfg.get("smooth", 15)))
@@ -29,20 +49,28 @@ def score(
     if not sig_names:
         raise ValueError("residuals and sigma share no common signal columns")
 
-    sigma_series = pd.Series(
-        {col: max(float(sigma[col]), 1e-6) for col in sig_names},
-        dtype=float,
-    )
+    sigma_series = _effective_sigma(sig_names, sigma, profile=profile)
     z = residuals[sig_names] / sigma_series
     z = z.rolling(smooth, min_periods=min_periods).median()
 
     out = pd.DataFrame(index=residuals.index)
     for comp, spec in profile["components"].items():
         comp_signals = [s for s in spec.get("signals", []) if s in z.columns]
-        if comp_signals:
-            out[comp] = z[comp_signals].abs().max(axis=1)
-        else:
+        if not comp_signals:
             out[comp] = np.nan
+            continue
+
+        zc = z[comp_signals]
+        z_uni = zc.abs().max(axis=1)
+        valid_count = zc.notna().sum(axis=1)
+        if len(comp_signals) >= 2:
+            sum_sq = zc.fillna(0.0).pow(2).sum(axis=1)
+            denom = 1.0 + 0.25 * (valid_count - 1).clip(lower=0)
+            z_multi = 1.55 * np.sqrt(sum_sq / denom)
+            z_multi = z_multi.where(valid_count > 0, np.nan)
+            out[comp] = np.maximum(z_uni, z_multi)
+        else:
+            out[comp] = z_uni
     return out
 
 
@@ -50,6 +78,7 @@ def signed_z_scores(
     residuals: pd.DataFrame,
     sigma: Mapping[str, float],
     smooth: int = 15,
+    profile: Mapping[str, Any] | None = None,
 ) -> pd.DataFrame:
     """Compute trailing-median signed z-scores per signal (preserves direction)."""
     window = max(1, int(smooth))
@@ -58,10 +87,7 @@ def signed_z_scores(
     if not sig_names:
         raise ValueError("residuals and sigma share no common signal columns")
 
-    sigma_series = pd.Series(
-        {col: max(float(sigma[col]), 1e-6) for col in sig_names},
-        dtype=float,
-    )
+    sigma_series = _effective_sigma(sig_names, sigma, profile=profile)
     z = residuals[sig_names] / sigma_series
     return z.rolling(window, min_periods=min_periods).median()
 

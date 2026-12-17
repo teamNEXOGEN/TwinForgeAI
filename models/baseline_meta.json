@@ -1,5 +1,6 @@
 {
   "alpha": 0.001,
+  "auto_tune": true,
   "signals": [
     "vibration",
     "bearing_temp",
@@ -14,7 +15,12 @@
   "feature_names": [
     "load",
     "load2",
-    "ambient_temp"
+    "load3",
+    "load_pow13",
+    "load_hinge_07",
+    "load_hinge_09",
+    "ambient_temp",
+    "load_x_ambient"
   ],
   "load_range": [
     0.26470763449372264,
@@ -31,5 +37,5 @@
   "validation_seed": 101,
   "train_rows": 17280,
   "validation_rows": 2880,
-  "trained_at_utc": "2026-12-16T05:20:13.434934+00:00"
+  "trained_at_utc": "2026-12-17T09:53:33.797252+00:00"
 }

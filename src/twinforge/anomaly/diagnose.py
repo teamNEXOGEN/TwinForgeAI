@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 
 from .causal import trace_causal_fault
+from .classifier import CLASSIFIER_SIGNALS, FAULT_TO_COMPONENT, PumpFaultClassifier
 from .failure_rules import PUMP_FAILURE_SIGNATURES, FailureSignature, match_failure_modes
 from .sensor_fault import classify_sensor_vs_asset
 
@@ -44,6 +45,8 @@ def diagnose_fault(
     quality_flags: Mapping[str, str] | None = None,
     spike_flags: Mapping[str, bool] | None = None,
     signatures: tuple[FailureSignature, ...] = PUMP_FAILURE_SIGNATURES,
+    classifier: PumpFaultClassifier | None = None,
+    z_std: Mapping[str, float] | None = None,
 ) -> dict[str, Any]:
     """Produce an explainable fault diagnosis (always framed as 'likely', never 'proven')."""
     sensor_check = classify_sensor_vs_asset(
@@ -71,12 +74,53 @@ def diagnose_fault(
         }
 
     candidates = match_failure_modes(signed_z, signatures=signatures)
+
+    # Fuse ML fault-mode classifier probabilities when full pump telemetry is present.
+    present_cls_sigs = sum(
+        1 for s in CLASSIFIER_SIGNALS if s in signed_z and signed_z[s] is not None and not np.isnan(float(signed_z[s]))
+    )
+    ml_probs: dict[str, float] = {}
+    if (
+        classifier is not None
+        and classifier.is_fitted
+        and present_cls_sigs >= 6
+        and (active_components or top_signals)
+    ):
+        ml_probs = classifier.predict_proba_dict(signed_z, z_std=z_std)
+        by_mode = {c["failure_mode"]: dict(c) for c in candidates}
+        for mode, prob in ml_probs.items():
+            if mode == "normal":
+                continue
+            if mode in by_mode:
+                rule_c = float(by_mode[mode]["confidence"])
+                by_mode[mode]["rule_confidence"] = round(rule_c, 4)
+                by_mode[mode]["ml_probability"] = round(prob, 4)
+                by_mode[mode]["confidence"] = round(0.40 * rule_c + 0.60 * prob, 4)
+            elif prob >= 0.25:
+                comp = FAULT_TO_COMPONENT.get(mode)
+                if comp is not None:
+                    by_mode[mode] = {
+                        "failure_mode": mode,
+                        "likely_component": comp,
+                        "confidence": round(0.60 * prob, 4),
+                        "rule_confidence": 0.0,
+                        "ml_probability": round(prob, 4),
+                        "matched_signals": [s["signal"] for s in top_signals],
+                        "contradicting_signals": [],
+                        "description": f"ML pattern match for {mode} ({prob:.0%} probability).",
+                    }
+        candidates = sorted(
+            by_mode.values(),
+            key=lambda item: (round(float(item["confidence"]), 4), len(item.get("matched_signals", []))),
+            reverse=True,
+        )
+
     likely_source = causal["likely_source"]
     if candidates:
         best_cand = candidates[0]
         if likely_source is None or (
             best_cand["likely_component"] in active_components
-            and len(best_cand["matched_signals"]) >= 2
+            and (len(best_cand["matched_signals"]) >= 2 or float(best_cand.get("ml_probability", 0.0)) >= 0.60)
         ):
             likely_source = best_cand["likely_component"]
 
@@ -106,5 +150,6 @@ def diagnose_fault(
         "propagation_chains": causal["propagation_chains"],
         "top_signals": top_signals,
         "failure_candidates": candidates,
+        "ml_probabilities": ml_probs,
         "reasons": reasons,
     }

@@ -34,7 +34,9 @@ def validate(
         # Apply stuck-value check only to analogue signals (Blueprint Section 8 Phase 4).
         is_digital = bool(spec.get("digital", False)) or spec.get("type") == "digital"
         if not is_digital:
-            stuck = x.rolling(n).apply(lambda w: w.max() == w.min(), raw=True) == 1
+            roll_max = x.rolling(n, min_periods=n).max()
+            roll_min = x.rolling(n, min_periods=n).min()
+            stuck = x.notna() & (roll_max == roll_min)
             flags.loc[stuck, name] = FLAG_STUCK
 
         clean[name] = x.where(flags[name] == FLAG_OK)

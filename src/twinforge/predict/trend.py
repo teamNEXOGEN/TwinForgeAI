@@ -3,12 +3,30 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
 
+from .forecaster import RULForecaster
 from .risk import failure_risk_in_horizon
 from .rul import estimate_rul, fit_theilsen_trend
+
+_DEFAULT_MODELS_DIR = Path(__file__).resolve().parents[3] / "models"
+_CACHED_FORECASTER: dict[str, RULForecaster | None] = {}
+
+
+def get_default_forecaster(models_dir: Path | None = None) -> RULForecaster | None:
+    """Lazily load and cache the trained CQR RULForecaster from `models/`."""
+    target = str((models_dir or _DEFAULT_MODELS_DIR).resolve())
+    if target not in _CACHED_FORECASTER:
+        _CACHED_FORECASTER[target] = RULForecaster.load(target)
+    return _CACHED_FORECASTER[target]
+
+
+def clear_forecaster_cache() -> None:
+    """Clear cached forecaster (used after retraining)."""
+    _CACHED_FORECASTER.clear()
 
 
 def degradation_index(
@@ -53,10 +71,13 @@ def forecast(
     profile: Mapping[str, Any],
     draws: int = 2000,
     seed: int = 0,
+    forecaster: RULForecaster | None = None,
+    use_pretrained: bool = True,
 ) -> dict[str, Any]:
-    """Forecast RUL (hours + heuristic range) and horizon risk from recent trend."""
+    """Forecast RUL (hours + calibrated CQR range) and horizon risk from causal past trend."""
     cfg = profile["predict"]
-    y = index.dropna().iloc[-int(cfg["window"]):]
+    y_full = index.dropna()
+    y = y_full.iloc[-int(cfg["window"]):]
     none_result: dict[str, Any] = {
         "status": "no_trend",
         "rul_h": None,
@@ -76,10 +97,29 @@ def forecast(
     slope = trend["slope"]
     lo = trend["slope_low"]
     hi = trend["slope_high"]
-    if lo <= 0:
+    now = float(y.iloc[-1])
+    if slope <= 0.0 or (lo <= 0.0 and now < 0.25):
         return none_result
 
-    now = float(y.iloc[-1])
+    active_fc = forecaster
+    if (
+        active_fc is None
+        and use_pretrained
+        and profile.get("asset_id") == "centrifugal_pump_01"
+    ):
+        active_fc = get_default_forecaster()
+
+    if active_fc is not None and active_fc.is_fitted:
+        pred = active_fc.predict(y_full.values, sample_seconds=float(profile["sample_seconds"]))
+        return {
+            "status": "degrading",
+            "rul_h": pred["rul_h"],
+            "rul_low_h": pred["rul_low_h"],
+            "rul_high_h": pred["rul_high_h"],
+            "risk_in_horizon": pred["risk_in_horizon"],
+            "rate_per_h": float(slope),
+        }
+
     rul = estimate_rul(now, slope, lo, hi, limit=1.0)
     risk = failure_risk_in_horizon(
         now,

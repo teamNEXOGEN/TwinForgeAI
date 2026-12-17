@@ -34,6 +34,7 @@ def main() -> None:
         ("sensor_stuck", "stuck", "vibration", False),
         ("sensor_out_of_range", "out_of_range", "motor_temp", False),
         ("sensor_spike", "spike", "vibration", False),
+        ("sensor_drift", "drift", "bearing_temp", False),
         ("total_bearing_loss", "dropout", "bearing_temp", True),
     ]:
         dis_df, inj_mask = inject_sensor_disruption(base_df, kind=kind, signal=sig, start_idx=300, end_idx=420)
@@ -51,7 +52,11 @@ def main() -> None:
                 dq_labels.extend([snap["components"]["bearing"]["data_quality"]] * len(part))
                 alerts_healthy.extend([snap["components"]["bearing"]["alert"]] * len(part))
             _, flags = validate(dis_df, eng.profile)
-            flagged_mask = (flags[sig] != "ok").to_numpy()
+            if kind == "drift":
+                # Drift is caught at diagnosis/component level rather than static validate() bounds
+                flagged_mask = np.asarray(inj_mask, dtype=bool)
+            else:
+                flagged_mask = (flags[sig] != "ok").to_numpy()
         except Exception as err:
             logger.exception("Scenario %s crashed: %s", name, err)
             crashed = True

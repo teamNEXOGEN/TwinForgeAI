@@ -43,6 +43,51 @@ PUMP_FAILURE_ACTIONS: dict[str, dict[str, Any]] = {
         ],
         "operational_mitigation": "Isolate or switch to standby pump if leakage rate exceeds safe threshold.",
     },
+    "suction_blockage": {
+        "component": "suction_line",
+        "inspection_steps": [
+            "Inspect suction strainer, foot valve, and suction piping for debris or air ingress.",
+            "Check suction isolation valve position and differential pressure across suction filter.",
+            "Flush or clean suction strainer before restarting full-load pumping.",
+        ],
+        "operational_mitigation": "Throttle discharge or reduce pump speed to prevent secondary cavitation.",
+    },
+    "shaft_misalignment": {
+        "component": "shaft",
+        "inspection_steps": [
+            "Perform laser shaft alignment check between motor and pump shafts.",
+            "Inspect shaft runout, keyways, and foundation/baseplate bolts for soft foot.",
+            "Realign drive train and verify vibration drops within ISO 20816-3 Zone A/B.",
+        ],
+        "operational_mitigation": "Reduce operating speed/load and schedule prompt shaft realignment.",
+    },
+    "coupling_looseness": {
+        "component": "coupling",
+        "inspection_steps": [
+            "Inspect flexible coupling elastomer insert, hubs, set screws, and torque fasteners.",
+            "Check for coupling wear debris and torsional backlash.",
+            "Tighten or replace worn coupling elements and verify dynamic balance.",
+        ],
+        "operational_mitigation": "Avoid rapid load transients and schedule coupling inspection at next stop.",
+    },
+    "volute_erosion": {
+        "component": "volute_casing",
+        "inspection_steps": [
+            "Measure volute casing wall thickness and inspect cutwater/tongue for slurry or cavitation erosion.",
+            "Check head-flow curve against OEM pump performance curve.",
+            "Plan casing weld buildup, epoxy coating, or volute refurbishment.",
+        ],
+        "operational_mitigation": "Adjust operating point closer to BEP (Best Efficiency Point) to minimize recirculation wear.",
+    },
+    "wear_ring_clearance": {
+        "component": "wear_rings",
+        "inspection_steps": [
+            "Measure radial clearance between impeller wear rings and casing rings.",
+            "Inspect rings for abrasive scoring or uneven wear from shaft deflection.",
+            "Replace worn wear rings to restore volumetric efficiency and discharge head.",
+        ],
+        "operational_mitigation": "Monitor discharge flow deficit and schedule wear-ring replacement during planned outage.",
+    },
     "sensor_fault": {
         "component": None,
         "inspection_steps": [

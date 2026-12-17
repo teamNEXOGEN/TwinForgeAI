@@ -66,6 +66,18 @@ PUMP_FAILURE_SIGNATURES: tuple[FailureSignature, ...] = (
         expected_directions={"flow_rate": -1, "discharge_pressure": -1, "rpm": 0, "seal_leakage": 0},
         description="Flow and discharge pressure fall at steady RPM without seal leakage.",
     ),
+    FailureSignature(
+        name="coupling_looseness",
+        component="coupling",
+        expected_directions={"vibration": 1, "bearing_temp": 0, "suction_pressure": 0},
+        description="Coupling vibration rises with RPM jitter while bearing temperature and suction stay normal.",
+    ),
+    FailureSignature(
+        name="volute_erosion",
+        component="volute_casing",
+        expected_directions={"discharge_pressure": -1, "flow_rate": -1, "vibration": 0, "seal_leakage": 0},
+        description="Volute casing erosion reduces discharge head and flow rate without seal leakage or high vibration.",
+    ),
 )
 
 _SIGNAL_ALIASES: dict[str, tuple[str, ...]] = {
