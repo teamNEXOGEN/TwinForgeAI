@@ -1,0 +1,2172 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "TwinForgeAI API",
+    "description": "Digital twin API for a centrifugal water pump: live state, diagnosis, RUL forecast, what-if and maintenance decisions.",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/state": {
+      "get": {
+        "tags": [
+          "state"
+        ],
+        "summary": "Current digital-twin state",
+        "operationId": "get_state_api_state_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwinState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/telemetry": {
+      "get": {
+        "tags": [
+          "telemetry"
+        ],
+        "summary": "Recent twin states (history)",
+        "operationId": "history_api_telemetry_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 600,
+              "minimum": 1,
+              "default": 120,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TwinState"
+                  },
+                  "title": "Response History Api Telemetry Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "telemetry"
+        ],
+        "summary": "Ingest one external multi-sensor reading",
+        "description": "Runs the reading through the same pipeline as the simulator (quality flags, load-conditioned baseline, diagnosis, RUL). A sensor set to null counts as a dropout. Pause the simulator first when streaming a replay.",
+        "operationId": "ingest_api_telemetry_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelemetryReading"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwinState"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/components": {
+      "get": {
+        "tags": [
+          "components"
+        ],
+        "summary": "Per-component health",
+        "operationId": "components_api_components_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ComponentState"
+                  },
+                  "type": "array",
+                  "title": "Response Components Api Components Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/graph": {
+      "get": {
+        "tags": [
+          "components"
+        ],
+        "summary": "Component dependency graph",
+        "operationId": "graph_api_graph_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComponentGraph"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/failure-modes": {
+      "get": {
+        "tags": [
+          "components"
+        ],
+        "summary": "Failure modes and their sensor signatures",
+        "operationId": "failure_modes_api_failure_modes_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/FailureMode"
+                  },
+                  "type": "object",
+                  "title": "Response Failure Modes Api Failure Modes Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/forecast": {
+      "get": {
+        "tags": [
+          "forecast"
+        ],
+        "summary": "Risk and remaining-useful-life forecast with uncertainty band",
+        "operationId": "forecast_api_forecast_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 600,
+              "minimum": 1,
+              "default": 120,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forecast"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/recommendation": {
+      "get": {
+        "tags": [
+          "recommendation"
+        ],
+        "summary": "Recommended action with explanation",
+        "operationId": "recommendation_api_recommendation_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Recommendation"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/whatif": {
+      "post": {
+        "tags": [
+          "what-if"
+        ],
+        "summary": "Simulate a change in load, ambient temperature or maintenance timing",
+        "description": "Zero change reproduces the baseline exactly. Cost and downtime are expected values: (1-risk)*planned + risk*failure.",
+        "operationId": "whatif_api_whatif_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WhatIfRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatIfResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/maintenance": {
+      "get": {
+        "tags": [
+          "maintenance"
+        ],
+        "summary": "List work orders",
+        "operationId": "list_orders_api_maintenance_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "scheduled",
+                    "in_progress",
+                    "done",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WorkOrder"
+                  },
+                  "title": "Response List Orders Api Maintenance Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "maintenance"
+        ],
+        "summary": "Create a work order",
+        "operationId": "create_order_api_maintenance_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkOrderCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrder"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/maintenance/from-recommendation": {
+      "post": {
+        "tags": [
+          "maintenance"
+        ],
+        "summary": "Create a work order from the current recommendation",
+        "operationId": "from_recommendation_api_maintenance_from_recommendation_post",
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrder"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/maintenance/{order_id}": {
+      "patch": {
+        "tags": [
+          "maintenance"
+        ],
+        "summary": "Update a work order's status or note",
+        "operationId": "update_order_api_maintenance__order_id__patch",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Order Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkOrderUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrder"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/events": {
+      "get": {
+        "tags": [
+          "events"
+        ],
+        "summary": "Event log, newest first",
+        "operationId": "events_api_events_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Event"
+                  },
+                  "title": "Response Events Api Events Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/metrics": {
+      "get": {
+        "tags": [
+          "metrics"
+        ],
+        "summary": "Measured performance of the current run",
+        "operationId": "metrics_api_metrics_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Metrics"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/evaluation/rul-vs-truth": {
+      "get": {
+        "tags": [
+          "evaluation"
+        ],
+        "summary": "Predicted RUL vs simulator ground truth (evaluation only)",
+        "operationId": "rul_vs_truth_api_evaluation_rul_vs_truth_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 5000,
+              "minimum": 1,
+              "default": 300,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulVsTruth"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/scenarios": {
+      "get": {
+        "tags": [
+          "scenarios"
+        ],
+        "summary": "Available scenarios",
+        "operationId": "list_scenarios_api_scenarios_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array",
+                  "title": "Response List Scenarios Api Scenarios Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/scenarios/inject": {
+      "post": {
+        "tags": [
+          "scenarios"
+        ],
+        "summary": "Inject a scenario (starts a new episode)",
+        "operationId": "inject_api_scenarios_inject_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InjectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InjectResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/replay/status": {
+      "get": {
+        "tags": [
+          "replay"
+        ],
+        "summary": "Playback status",
+        "operationId": "status_api_replay_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/replay/{action}": {
+      "post": {
+        "tags": [
+          "replay"
+        ],
+        "summary": "Playback control: play, pause, speed, reset, step",
+        "operationId": "control_api_replay__action__post",
+        "parameters": [
+          {
+            "name": "action",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "play",
+                "pause",
+                "speed",
+                "reset",
+                "step"
+              ],
+              "type": "string",
+              "title": "Action"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SpeedRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/approval": {
+      "get": {
+        "tags": [
+          "approval"
+        ],
+        "summary": "Latest decision for the current episode",
+        "operationId": "latest_api_approval_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ApprovalRecord"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Latest Api Approval Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "approval"
+        ],
+        "summary": "Engineer approves, rejects or modifies the recommendation",
+        "operationId": "submit_api_approval_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalRecord"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/health": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Liveness and basic status",
+        "operationId": "health_api_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/stats": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Storage and latency statistics",
+        "operationId": "stats_api_admin_stats_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Alert": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "info",
+              "warning",
+              "critical"
+            ],
+            "title": "Level"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "ts": {
+            "type": "integer",
+            "title": "Ts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "level",
+          "message",
+          "ts"
+        ],
+        "title": "Alert"
+      },
+      "ApprovalRecord": {
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject",
+              "modify"
+            ],
+            "title": "Decision"
+          },
+          "ts": {
+            "type": "integer",
+            "title": "Ts"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          },
+          "episode": {
+            "type": "integer",
+            "title": "Episode",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "decision",
+          "ts"
+        ],
+        "title": "ApprovalRecord"
+      },
+      "ApprovalRequest": {
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject",
+              "modify"
+            ],
+            "title": "Decision"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "decision"
+        ],
+        "title": "ApprovalRequest"
+      },
+      "ComponentGraph": {
+        "properties": {
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/GraphNode"
+            },
+            "type": "array",
+            "title": "Nodes"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/GraphEdge"
+            },
+            "type": "array",
+            "title": "Edges"
+          }
+        },
+        "type": "object",
+        "required": [
+          "nodes",
+          "edges"
+        ],
+        "title": "ComponentGraph"
+      },
+      "ComponentState": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "health": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Health"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "warning",
+              "critical"
+            ],
+            "title": "Status"
+          },
+          "risk": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Risk"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "health",
+          "status",
+          "risk"
+        ],
+        "title": "ComponentState"
+      },
+      "Diagnosis": {
+        "properties": {
+          "component": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Component"
+          },
+          "failure_mode": {
+            "type": "string",
+            "title": "Failure Mode"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "confidence": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence"
+          },
+          "sensor_fault": {
+            "type": "boolean",
+            "title": "Sensor Fault",
+            "default": false
+          },
+          "evidence": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidence",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "failure_mode",
+          "label",
+          "confidence"
+        ],
+        "title": "Diagnosis"
+      },
+      "Event": {
+        "properties": {
+          "ts": {
+            "type": "integer",
+            "title": "Ts"
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "info",
+              "warning",
+              "critical"
+            ],
+            "title": "Level"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ts",
+          "level",
+          "message"
+        ],
+        "title": "Event"
+      },
+      "FailureMode": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "component": {
+            "type": "string",
+            "title": "Component"
+          },
+          "signature": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Signature"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "component",
+          "signature"
+        ],
+        "title": "FailureMode"
+      },
+      "Forecast": {
+        "properties": {
+          "rul_hours": {
+            "$ref": "#/components/schemas/RulBand"
+          },
+          "risk": {
+            "type": "number",
+            "title": "Risk"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/ForecastPoint"
+            },
+            "type": "array",
+            "title": "Series"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rul_hours",
+          "risk",
+          "series"
+        ],
+        "title": "Forecast"
+      },
+      "ForecastPoint": {
+        "properties": {
+          "tick": {
+            "type": "integer",
+            "title": "Tick"
+          },
+          "risk": {
+            "type": "number",
+            "title": "Risk"
+          },
+          "rul_p50": {
+            "type": "number",
+            "title": "Rul P50"
+          },
+          "rul_p10": {
+            "type": "number",
+            "title": "Rul P10"
+          },
+          "rul_p90": {
+            "type": "number",
+            "title": "Rul P90"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tick",
+          "risk",
+          "rul_p50",
+          "rul_p10",
+          "rul_p90"
+        ],
+        "title": "ForecastPoint"
+      },
+      "GraphEdge": {
+        "properties": {
+          "from": {
+            "type": "string",
+            "title": "From"
+          },
+          "to": {
+            "type": "string",
+            "title": "To"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "from",
+          "to",
+          "label"
+        ],
+        "title": "GraphEdge"
+      },
+      "GraphNode": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "GraphNode"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "InjectRequest": {
+        "properties": {
+          "scenario": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Scenario"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scenario"
+        ],
+        "title": "InjectRequest"
+      },
+      "InjectResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "default": true
+          },
+          "scenario": {
+            "type": "string",
+            "title": "Scenario"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scenario"
+        ],
+        "title": "InjectResponse"
+      },
+      "Metrics": {
+        "properties": {
+          "precision": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precision"
+          },
+          "recall": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recall"
+          },
+          "f1": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "F1"
+          },
+          "false_alarm_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "False Alarm Rate"
+          },
+          "detection_latency_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detection Latency S"
+          },
+          "rul_mae_h": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rul Mae H"
+          },
+          "warning_lead_time_h": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning Lead Time H"
+          },
+          "api_p95_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api P95 Ms"
+          },
+          "cycle_p95_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cycle P95 Ms"
+          },
+          "samples": {
+            "type": "integer",
+            "title": "Samples",
+            "default": 0
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "Metrics"
+      },
+      "Recommendation": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "urgency": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "warning",
+              "critical"
+            ],
+            "title": "Urgency"
+          },
+          "component": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Component"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence"
+          },
+          "explanation": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Explanation"
+          },
+          "cost_if_ignored_usd": {
+            "type": "integer",
+            "title": "Cost If Ignored Usd"
+          },
+          "approval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "action",
+          "urgency",
+          "component",
+          "confidence",
+          "explanation",
+          "cost_if_ignored_usd"
+        ],
+        "title": "Recommendation"
+      },
+      "ReplayStatus": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "default": true
+          },
+          "playing": {
+            "type": "boolean",
+            "title": "Playing"
+          },
+          "speed": {
+            "type": "number",
+            "title": "Speed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "playing",
+          "speed"
+        ],
+        "title": "ReplayStatus"
+      },
+      "RulBand": {
+        "properties": {
+          "p10": {
+            "type": "number",
+            "title": "P10"
+          },
+          "p50": {
+            "type": "number",
+            "title": "P50"
+          },
+          "p90": {
+            "type": "number",
+            "title": "P90"
+          }
+        },
+        "type": "object",
+        "required": [
+          "p10",
+          "p50",
+          "p90"
+        ],
+        "title": "RulBand"
+      },
+      "RulVsTruth": {
+        "properties": {
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/TruthPoint"
+            },
+            "type": "array",
+            "title": "Series"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/TruthSummary"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "series",
+          "summary",
+          "note"
+        ],
+        "title": "RulVsTruth"
+      },
+      "SpeedRequest": {
+        "properties": {
+          "speed": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speed"
+          }
+        },
+        "type": "object",
+        "title": "SpeedRequest"
+      },
+      "TelemetryReading": {
+        "properties": {
+          "vibration_mm_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vibration Mm S"
+          },
+          "bearing_temp_c": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bearing Temp C"
+          },
+          "motor_current_a": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motor Current A"
+          },
+          "discharge_pressure_bar": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discharge Pressure Bar"
+          },
+          "suction_pressure_bar": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suction Pressure Bar"
+          },
+          "flow_m3h": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flow M3H"
+          },
+          "load_pct": {
+            "type": "number",
+            "maximum": 150.0,
+            "minimum": 0.0,
+            "title": "Load Pct",
+            "description": "Operating load, % of rated"
+          },
+          "ambient_temp_c": {
+            "type": "number",
+            "maximum": 70.0,
+            "minimum": -40.0,
+            "title": "Ambient Temp C",
+            "default": 28.0
+          },
+          "speed_rpm": {
+            "type": "number",
+            "maximum": 6000.0,
+            "minimum": 0.0,
+            "title": "Speed Rpm",
+            "default": 2900.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "load_pct"
+        ],
+        "title": "TelemetryReading",
+        "description": "A reading. A sensor set to null (or omitted) is treated as a dropout, not as zero."
+      },
+      "TrajectoryPoint": {
+        "properties": {
+          "day": {
+            "type": "integer",
+            "title": "Day"
+          },
+          "baseline_risk": {
+            "type": "number",
+            "title": "Baseline Risk"
+          },
+          "scenario_risk": {
+            "type": "number",
+            "title": "Scenario Risk"
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "baseline_risk",
+          "scenario_risk"
+        ],
+        "title": "TrajectoryPoint"
+      },
+      "TruthPoint": {
+        "properties": {
+          "tick": {
+            "type": "integer",
+            "title": "Tick"
+          },
+          "scenario": {
+            "type": "string",
+            "title": "Scenario"
+          },
+          "truth_rul": {
+            "type": "number",
+            "title": "Truth Rul"
+          },
+          "predicted_p50": {
+            "type": "number",
+            "title": "Predicted P50"
+          },
+          "predicted_p10": {
+            "type": "number",
+            "title": "Predicted P10"
+          },
+          "predicted_p90": {
+            "type": "number",
+            "title": "Predicted P90"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tick",
+          "scenario",
+          "truth_rul",
+          "predicted_p50",
+          "predicted_p10",
+          "predicted_p90"
+        ],
+        "title": "TruthPoint"
+      },
+      "TruthSummary": {
+        "properties": {
+          "mae_h": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mae H"
+          },
+          "coverage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage"
+          },
+          "n": {
+            "type": "integer",
+            "title": "N"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mae_h",
+          "coverage",
+          "n"
+        ],
+        "title": "TruthSummary"
+      },
+      "TwinState": {
+        "properties": {
+          "ts": {
+            "type": "integer",
+            "title": "Ts"
+          },
+          "tick": {
+            "type": "integer",
+            "title": "Tick"
+          },
+          "scenario": {
+            "type": "string",
+            "title": "Scenario"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "warning",
+              "critical"
+            ],
+            "title": "Status"
+          },
+          "health_score": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Health Score"
+          },
+          "anomaly_score": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Anomaly Score"
+          },
+          "risk": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Risk"
+          },
+          "rul_hours": {
+            "$ref": "#/components/schemas/RulBand"
+          },
+          "telemetry": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Telemetry"
+          },
+          "expected": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Expected"
+          },
+          "quality": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "stuck",
+                "dropout",
+                "drift"
+              ]
+            },
+            "type": "object",
+            "title": "Quality"
+          },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/ComponentState"
+            },
+            "type": "array",
+            "title": "Components"
+          },
+          "diagnosis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Diagnosis"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/Alert"
+            },
+            "type": "array",
+            "title": "Alerts",
+            "default": []
+          },
+          "cycle_ms": {
+            "type": "number",
+            "title": "Cycle Ms",
+            "default": 0.0
+          },
+          "playing": {
+            "type": "boolean",
+            "title": "Playing",
+            "default": true
+          },
+          "speed": {
+            "type": "number",
+            "title": "Speed",
+            "default": 1.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "ts",
+          "tick",
+          "scenario",
+          "status",
+          "health_score",
+          "anomaly_score",
+          "risk",
+          "rul_hours",
+          "telemetry",
+          "expected",
+          "quality",
+          "components"
+        ],
+        "title": "TwinState"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "WhatIfBaseline": {
+        "properties": {
+          "rul_hours": {
+            "type": "number",
+            "title": "Rul Hours"
+          },
+          "risk": {
+            "type": "number",
+            "title": "Risk"
+          },
+          "downtime_hours": {
+            "type": "number",
+            "title": "Downtime Hours"
+          },
+          "cost_usd": {
+            "type": "integer",
+            "title": "Cost Usd"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rul_hours",
+          "risk",
+          "downtime_hours",
+          "cost_usd"
+        ],
+        "title": "WhatIfBaseline"
+      },
+      "WhatIfFactor": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "weight": {
+            "type": "number",
+            "title": "Weight"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "weight"
+        ],
+        "title": "WhatIfFactor"
+      },
+      "WhatIfRequest": {
+        "properties": {
+          "load_delta_pct": {
+            "type": "number",
+            "maximum": 60.0,
+            "minimum": -50.0,
+            "title": "Load Delta Pct",
+            "description": "Change in operating load, percentage points",
+            "default": 0
+          },
+          "ambient_delta_c": {
+            "type": "number",
+            "maximum": 30.0,
+            "minimum": -20.0,
+            "title": "Ambient Delta C",
+            "description": "Change in ambient temperature, deg C",
+            "default": 0
+          },
+          "delay_maintenance_days": {
+            "type": "number",
+            "maximum": 60.0,
+            "minimum": 0.0,
+            "title": "Delay Maintenance Days",
+            "description": "Days maintenance is postponed",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "WhatIfRequest"
+      },
+      "WhatIfResponse": {
+        "properties": {
+          "inputs": {
+            "$ref": "#/components/schemas/WhatIfRequest"
+          },
+          "baseline": {
+            "$ref": "#/components/schemas/WhatIfBaseline"
+          },
+          "result": {
+            "$ref": "#/components/schemas/WhatIfBaseline"
+          },
+          "recommendation": {
+            "type": "string",
+            "title": "Recommendation"
+          },
+          "factors": {
+            "items": {
+              "$ref": "#/components/schemas/WhatIfFactor"
+            },
+            "type": "array",
+            "title": "Factors"
+          },
+          "trajectory": {
+            "items": {
+              "$ref": "#/components/schemas/TrajectoryPoint"
+            },
+            "type": "array",
+            "title": "Trajectory"
+          },
+          "compute_ms": {
+            "type": "number",
+            "title": "Compute Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "inputs",
+          "baseline",
+          "result",
+          "recommendation",
+          "factors",
+          "trajectory",
+          "compute_ms"
+        ],
+        "title": "WhatIfResponse"
+      },
+      "WorkOrder": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "created_ts": {
+            "type": "integer",
+            "title": "Created Ts"
+          },
+          "component": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Component"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "priority": {
+            "type": "string",
+            "title": "Priority"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "scheduled",
+              "in_progress",
+              "done",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "due_in_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due In Hours"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_ts",
+          "component",
+          "action",
+          "priority",
+          "status",
+          "due_in_hours",
+          "note"
+        ],
+        "title": "WorkOrder"
+      },
+      "WorkOrderCreate": {
+        "properties": {
+          "component": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Component",
+            "description": "Component id, e.g. bearings"
+          },
+          "action": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 3,
+            "title": "Action"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "low",
+              "normal",
+              "high",
+              "urgent"
+            ],
+            "title": "Priority",
+            "default": "normal"
+          },
+          "due_in_hours": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 8760.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due In Hours"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "action"
+        ],
+        "title": "WorkOrderCreate"
+      },
+      "WorkOrderUpdate": {
+        "properties": {
+          "status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "scheduled",
+                  "in_progress",
+                  "done",
+                  "cancelled"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "title": "WorkOrderUpdate"
+      }
+    }
+  }
+}

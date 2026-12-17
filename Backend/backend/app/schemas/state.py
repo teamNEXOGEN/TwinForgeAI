@@ -1,0 +1,84 @@
+"""Twin state: what the dashboard renders every tick (REST /api/state and WebSocket frames)."""
+from __future__ import annotations
+
+from typing import Literal, Optional
+
+from pydantic import BaseModel, Field
+
+Status = Literal["normal", "warning", "critical"]
+Quality = Literal["ok", "stuck", "dropout", "drift"]
+
+
+class RulBand(BaseModel):
+    p10: float
+    p50: float
+    p90: float
+
+
+class ComponentState(BaseModel):
+    id: str
+    name: str
+    health: float = Field(..., ge=0, le=1)
+    status: Status
+    risk: float = Field(..., ge=0, le=1)
+
+
+class Diagnosis(BaseModel):
+    component: Optional[str] = None
+    failure_mode: str
+    label: str
+    confidence: float = Field(..., ge=0, le=1)
+    sensor_fault: bool = False
+    evidence: list[str] = []
+
+
+class Alert(BaseModel):
+    id: str
+    level: Literal["info", "warning", "critical"]
+    message: str
+    ts: int
+
+
+class TwinState(BaseModel):
+    ts: int
+    tick: int
+    scenario: str
+    status: Status
+    health_score: float = Field(..., ge=0, le=1)
+    anomaly_score: float = Field(..., ge=0, le=1)
+    risk: float = Field(..., ge=0, le=1)
+    rul_hours: RulBand
+    telemetry: dict[str, Optional[float]]
+    expected: dict[str, float]
+    quality: dict[str, Quality]
+    components: list[ComponentState]
+    diagnosis: Optional[Diagnosis] = None
+    alerts: list[Alert] = []
+    cycle_ms: float = 0.0
+    playing: bool = True
+    speed: float = 1.0
+
+
+class GraphNode(BaseModel):
+    id: str
+    label: str
+
+
+class GraphEdge(BaseModel):
+    # "from" is a Python keyword; the JSON field is still "from"
+    from_: str = Field(..., alias="from")
+    to: str
+    label: str
+
+    model_config = {"populate_by_name": True}
+
+
+class ComponentGraph(BaseModel):
+    nodes: list[GraphNode]
+    edges: list[GraphEdge]
+
+
+class FailureMode(BaseModel):
+    label: str
+    component: str
+    signature: list[str]
