@@ -1,2 +1,0 @@
-2026-12-16T05:31:41.213125+00:00 | EXPECTED_VALIDATION_ERROR | POST /api/whatif status=422 body={"detail":"What-if lever value out of allowed range"}
-2026-12-16T05:31:41.215920+00:00 | EXPECTED_CONFLICT | POST /api/telemetry duplicate status=409 body={"detail":"timestamps must be newer than data already received"}
