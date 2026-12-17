@@ -11,6 +11,15 @@ export default function Evaluation() {
   if (!data) return <LoadingSpinner />;
   return (
     <main className="page">
+      <div className="page-head">
+        <div>
+          <h1>Evaluation &amp; Ground-Truth Audit</h1>
+          <div className="page-sub">
+            Detection accuracy, RUL calibration error, warning lead time, and strict truth isolation audit
+          </div>
+        </div>
+      </div>
+
       <MetricsPanel metrics={data} />
       <TruthComparisonChart series={truth?.series} summary={truth?.summary} />
     </main>
