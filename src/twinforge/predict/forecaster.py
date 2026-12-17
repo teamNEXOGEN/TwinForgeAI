@@ -11,6 +11,7 @@ import joblib
 import numpy as np
 from sklearn.ensemble import HistGradientBoostingRegressor
 
+from ..utils.model_io import safe_joblib_load
 from .calibration import RiskCalibrator
 
 
@@ -282,11 +283,10 @@ class RULForecaster:
 
     @classmethod
     def load(cls, model_dir: str | Path) -> RULForecaster | None:
-        """Reload persisted RULForecaster if present, else return None."""
-        path = Path(model_dir) / "rul_forecaster.joblib"
-        if not path.exists():
+        """Reload persisted RULForecaster if present and compatible, else return None."""
+        payload = safe_joblib_load(Path(model_dir) / "rul_forecaster.joblib")
+        if not isinstance(payload, dict) or "model_med" not in payload:
             return None
-        payload = joblib.load(path)
         obj = cls(
             confidence=float(payload["confidence"]),
             horizon_h=float(payload["horizon_h"]),

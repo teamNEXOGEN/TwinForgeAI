@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingClassifier
 
+from ..utils.model_io import safe_joblib_load
 from .failure_rules import PUMP_FAILURE_SIGNATURES
 
 FAULT_TO_COMPONENT: dict[str, str] = {
@@ -127,11 +128,10 @@ class PumpFaultClassifier:
 
     @classmethod
     def load(cls, model_dir: str | Path) -> PumpFaultClassifier | None:
-        """Load persisted classifier if available, else return None."""
-        path = Path(model_dir) / "fault_classifier.joblib"
-        if not path.exists():
+        """Load persisted classifier if available and compatible, else return None."""
+        payload = safe_joblib_load(Path(model_dir) / "fault_classifier.joblib")
+        if not isinstance(payload, dict) or "model" not in payload or "classes_" not in payload:
             return None
-        payload = joblib.load(path)
         obj = cls(random_state=int(payload.get("random_state", 42)))
         obj.model = payload["model"]
         obj.classes_ = list(payload["classes_"])

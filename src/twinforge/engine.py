@@ -43,8 +43,15 @@ class Engine:
         self.rul_forecaster: RULForecaster | None = None
 
         is_pump = self.profile.get("asset_id") == "centrifugal_pump_01"
+        loaded_baseline: Baseline | None = None
         if healthy is None and is_pump and (self.models_dir / "baseline_ridge.joblib").exists():
-            self.baseline = Baseline.load(self.models_dir)
+            try:
+                loaded_baseline = Baseline.load(self.models_dir)
+            except Exception:
+                loaded_baseline = None
+
+        if loaded_baseline is not None:
+            self.baseline = loaded_baseline
         else:
             if healthy is None:
                 if "vibration" in self.profile.get("signals", {}):
