@@ -5,3 +5,7 @@
 2026-12-16 10:16:05,536 | INFO | twinforge | seed=205 fault=seal_leakage det={'precision': 0.8895238095238095, 'recall': 1.0, 'f1': 0.9415322580645161, 'delay_min': 0.0, 'false_alarms_per_day': 0.72544080604534}
 2026-12-16 10:16:05,537 | INFO | twinforge | Saved evaluation JSON reports to /home/deba/Desktop/TwinForgeAI/results
 2026-12-17 15:24:15,906 | INFO | twinforge | seed=201 fault=healthy det={'precision': None, 'recall': None, 'f1': None, 'delay_min': None, 'false_alarms_per_day': 0.0}
+2026-12-17 15:24:51,548 | INFO | twinforge | seed=202 fault=bearing_wear det={'precision': 1.0, 'recall': 0.9854014598540146, 'f1': 0.9926470588235294, 'delay_min': 6.0, 'false_alarms_per_day': 0.0}
+2026-12-17 15:25:25,895 | INFO | twinforge | seed=203 fault=cavitation det={'precision': 1.0, 'recall': 0.9884185303514377, 'f1': 0.9941755372564772, 'delay_min': 29.0, 'false_alarms_per_day': 0.0}
+2026-12-17 15:25:59,392 | INFO | twinforge | seed=204 fault=overheating det={'precision': 1.0, 'recall': 0.9550561797752809, 'f1': 0.9770114942528736, 'delay_min': 90.0, 'false_alarms_per_day': 0.0}
+2026-12-17 15:26:32,959 | INFO | twinforge | seed=205 fault=seal_leakage det={'precision': 1.0, 'recall': 0.9635974304068522, 'f1': 0.9814612868047983, 'delay_min': 10.0, 'false_alarms_per_day': 0.0}
