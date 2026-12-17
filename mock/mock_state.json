@@ -1,0 +1,8 @@
+{
+  "ts": 0, "scenario": "normal_operation", "status": "normal", "health_score": 0.97, "anomaly_score": 0.08, "risk": 0.03,
+  "rul_hours": { "p10": 900, "p50": 1200, "p90": 1500 },
+  "telemetry": { "vibration_mm_s": 2.1, "bearing_temp_c": 58, "suction_pressure_bar": 1.6, "discharge_pressure_bar": 5.2, "flow_m3h": 118, "motor_current_a": 41, "speed_rpm": 2900, "ambient_temp_c": 28, "load_pct": 60 },
+  "expected": { "vibration_mm_s": 2.1, "bearing_temp_c": 58, "motor_current_a": 41 },
+  "quality": { "vibration_mm_s": "ok", "bearing_temp_c": "ok", "suction_pressure_bar": "ok", "discharge_pressure_bar": "ok", "flow_m3h": "ok", "motor_current_a": "ok" },
+  "components": [], "diagnosis": null, "alerts": []
+}
