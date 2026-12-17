@@ -14,6 +14,19 @@ from sklearn.ensemble import HistGradientBoostingRegressor
 from .calibration import RiskCalibrator
 
 
+PUMP_COMPONENT_INDEX: dict[str, int] = {
+    "motor": 0,
+    "coupling": 1,
+    "shaft": 2,
+    "bearing": 3,
+    "impeller": 4,
+    "volute_casing": 5,
+    "wear_rings": 6,
+    "mechanical_seal": 7,
+    "suction_line": 8,
+}
+
+
 def _fast_slope(arr: np.ndarray, sample_seconds: float) -> float:
     """Compute fast causal OLS/robust slope in units per hour over a 1D array."""
     n = len(arr)
@@ -38,12 +51,14 @@ def _fast_slope(arr: np.ndarray, sample_seconds: float) -> float:
 def extract_rul_features(
     y_series: Sequence[float] | np.ndarray,
     sample_seconds: float = 60.0,
+    component: str | None = None,
 ) -> np.ndarray:
     """Extract strictly causal trailing degradation-index features at the current timestep."""
     arr = np.asarray(y_series, dtype=float)
     arr = arr[~np.isnan(arr)]
+    comp_id = float(PUMP_COMPONENT_INDEX.get(str(component), -1)) if component else -1.0
     if len(arr) == 0:
-        return np.zeros(18, dtype=float)
+        return np.zeros(22, dtype=float)
 
     n = len(arr)
     sp_h = 3600.0 / max(float(sample_seconds), 1.0)
@@ -112,6 +127,7 @@ def extract_rul_features(
             resid_std,
             min(lin_rul_10, 150.0),
             min(lin_rul_115, 150.0),
+            comp_id,
         ],
         dtype=float,
     )
@@ -140,18 +156,18 @@ class RULForecaster:
         self.model_med = HistGradientBoostingRegressor(loss="quantile", quantile=0.50, **common)
         self.model_low = HistGradientBoostingRegressor(loss="quantile", quantile=0.05, **common)
         self.model_high = HistGradientBoostingRegressor(loss="quantile", quantile=0.95, **common)
-        self.risk_calibrator = RiskCalibrator(method="platt")
+        self.risk_calibrator = RiskCalibrator(method="isotonic")
         self.cqr_scale: float = 1.0
         self.is_fitted = False
 
     def _raw_horizon_prob(
         self,
         rul_med: np.ndarray,
-        rul_low: np.ndarray,
-        rul_high: np.ndarray,
+        q_low: np.ndarray,
+        q_high: np.ndarray,
     ) -> np.ndarray:
-        """Compute uncalibrated P(RUL <= horizon_h) from CQR predictive interval."""
-        sigma_eff = np.maximum((rul_high - rul_low) / 3.29, 1.0)
+        """Compute uncalibrated P(RUL <= horizon_h) from predictive spread."""
+        sigma_eff = np.maximum((q_high - q_low) / 3.29, 1.5)
         z = (self.horizon_h - rul_med) / sigma_eff
         return np.clip(_normal_cdf(z), 1e-4, 1.0 - 1e-4)
 
@@ -188,7 +204,7 @@ class RULForecaster:
         rul_lo = np.maximum(0.0, q_lo - pad)
         rul_hi = np.maximum(q_med, q_hi + pad)
 
-        raw_risk_val = self._raw_horizon_prob(q_med, rul_lo, rul_hi)
+        raw_risk_val = self._raw_horizon_prob(q_med, q_lo, q_hi)
         y_bin_cal = (y_cal <= self.horizon_h).astype(int)
         if len(np.unique(y_bin_cal)) >= 2:
             self.risk_calibrator.fit(raw_risk_val, y_bin_cal)
@@ -206,12 +222,15 @@ class RULForecaster:
         self,
         y_series: Sequence[float] | np.ndarray,
         sample_seconds: float = 60.0,
+        component: str | None = None,
     ) -> dict[str, float]:
         """Predict RUL point estimate, conformalized interval, and calibrated horizon risk."""
         if not self.is_fitted:
             raise RuntimeError("RULForecaster must be fitted before predict()")
 
-        feats = extract_rul_features(y_series, sample_seconds=sample_seconds).reshape(1, -1)
+        feats = extract_rul_features(
+            y_series, sample_seconds=sample_seconds, component=component
+        ).reshape(1, -1)
         q_med = float(max(0.0, self.model_med.predict(feats)[0]))
         q_lo = float(max(0.0, min(q_med, self.model_low.predict(feats)[0])))
         q_hi = float(max(q_med, self.model_high.predict(feats)[0]))
@@ -223,7 +242,7 @@ class RULForecaster:
 
         raw_risk = float(
             self._raw_horizon_prob(
-                np.array([q_med]), np.array([rul_low]), np.array([rul_high])
+                np.array([q_med]), np.array([q_lo]), np.array([q_hi])
             )[0]
         )
         risk = float(self.risk_calibrator.calibrate(raw_risk))

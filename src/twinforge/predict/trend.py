@@ -110,7 +110,12 @@ def forecast(
         active_fc = get_default_forecaster()
 
     if active_fc is not None and active_fc.is_fitted:
-        pred = active_fc.predict(y_full.values, sample_seconds=float(profile["sample_seconds"]))
+        comp_name = str(index.name) if index.name else None
+        pred = active_fc.predict(
+            y_full.values,
+            sample_seconds=float(profile["sample_seconds"]),
+            component=comp_name,
+        )
         return {
             "status": "degrading",
             "rul_h": pred["rul_h"],

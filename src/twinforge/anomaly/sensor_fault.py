@@ -94,7 +94,13 @@ def classify_sensor_vs_asset(
             and any(
                 z_std.get(p) is not None
                 and not np.isnan(float(z_std[p]))
-                and float(z_std[p]) >= 1.8
+                and (
+                    float(z_std[p]) >= 1.45
+                    or (
+                        float(z_std.get(sig, 0.0) or 0.0) >= 1.6
+                        and float(z_std[p]) >= 1.25
+                    )
+                )
                 for p in peers
             )
         )

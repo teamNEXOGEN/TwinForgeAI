@@ -107,7 +107,7 @@ def _build_rul_dataset(
                 continue
             now_h = pos / 60.0
             rem_h = max(0.0, true_fail_h - now_h)
-            X_list.append(extract_rul_features(valid[-1500:], sample_seconds=sp_s))
+            X_list.append(extract_rul_features(valid[-1500:], sample_seconds=sp_s, component=comp))
             y_list.append(rem_h)
 
     return np.vstack(X_list), np.asarray(y_list, dtype=float)
@@ -158,19 +158,19 @@ def main() -> None:
 
     # 3. Train CQR RULForecaster + isotonic RiskCalibrator (train seeds 30..65, calibrated on val seeds 111..128)
     train_rul_specs: list[tuple[int, str, float, float, str]] = []
-    shapes = ("power", "linear", "load_driven", "power", "linear", "load_driven")
-    durations = ((48.0, 44.0), (72.0, 66.0), (60.0, 54.0), (36.0, 32.0), (80.0, 72.0), (54.0, 48.0))
+    shapes = ("power", "linear", "load_driven", "power", "linear", "load_driven", "power", "power", "load_driven", "step")
+    durations = ((48.0, 44.0), (72.0, 66.0), (60.0, 54.0), (36.0, 32.0), (80.0, 72.0), (54.0, 48.0), (72.0, 66.0), (68.0, 62.0), (72.0, 64.0), (48.0, 42.0))
     seed_cursor = 30
     for mode in PUMP_FAULT_MODES:
-        for k in range(6):
+        for k in range(10):
             hrs, fh = durations[k % len(durations)]
             train_rul_specs.append((seed_cursor, mode, hrs, fh, shapes[k % len(shapes)]))
             seed_cursor += 1
-    train_rul_specs.append((91, "bearing_wear", 12.0, 10.0, "linear"))
-    train_rul_specs.append((92, "cavitation", 12.0, 10.0, "linear"))
+    train_rul_specs.append((191, "bearing_wear", 12.0, 10.0, "linear"))
+    train_rul_specs.append((192, "cavitation", 12.0, 10.0, "linear"))
 
     val_rul_specs: list[tuple[int, str, float, float, str]] = []
-    val_cursor = 111
+    val_cursor = 130
     for mode in PUMP_FAULT_MODES:
         for rep in range(2):
             hrs, fh = ((72.0, 66.0), (54.0, 48.0))[rep]
@@ -181,7 +181,7 @@ def main() -> None:
     X_rul_val, y_rul_val = _build_rul_dataset(baseline, profile, val_rul_specs)
 
     forecaster = RULForecaster(
-        confidence=0.90,
+        confidence=0.92,
         horizon_h=float(profile["predict"]["horizon_h"]),
         random_state=42,
     ).fit(X_rul_tr, y_rul_tr, X_val=X_rul_val, y_rul_val=y_rul_val)
@@ -221,9 +221,9 @@ def main() -> None:
             "index_smoothing_window": 30,
             "index_min_periods": 10,
             "min_trend_samples": 60,
-            "cqr_confidence": 0.90,
+            "cqr_confidence": 0.92,
             "cqr_scale": round(forecaster.cqr_scale, 4),
-            "risk_calibration": "platt",
+            "risk_calibration": "isotonic",
         },
         "whatif": profile["whatif"],
         "maintenance": profile["maintenance"],
