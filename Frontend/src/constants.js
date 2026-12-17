@@ -19,6 +19,8 @@ export const SCENARIO_LABELS = {
   overheating: 'Overheating',
   seal_leakage: 'Seal leakage',
   sensor_stuck: 'Sensor stuck',
+  sensor_dropout: 'Sensor dropout',
+  sensor_drift: 'Sensor drift',
 };
 
 export const STATUS_LABELS = { normal: 'Healthy', warning: 'Warning', critical: 'Critical' };
