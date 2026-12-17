@@ -50,8 +50,8 @@
   },
   "coupling_looseness": {
     "precision": 1.0,
-    "recall": 0.4251497005988024,
-    "f1": 0.5966386554621849,
+    "recall": 0.8323353293413174,
+    "f1": 0.9084967320261438,
     "delay_min": 210.0,
     "false_alarms_per_day": 0.0
   },
