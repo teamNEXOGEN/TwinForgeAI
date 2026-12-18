@@ -11,7 +11,6 @@ import { Canvas, useFrame } from '@react-three/fiber';
 import { Edges, Environment, Html, OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import { Box, CircularProgress, Typography, useTheme } from '@mui/material';
-import { useTwinState } from '../hooks/useTwinState';
 
 const STATUS_PALETTE = {
   healthy: { accent: '#22e5a8', glow: '#10b981' },
@@ -278,6 +277,8 @@ function HolographicPumpAssembly({ healthStatus }) {
 function HudTelemetryCard({ title, value, unit, accent = '#22e5a8', seed = 1, sx }) {
   return (
     <Box
+      role="img"
+      aria-label="Holographic 3D centrifugal pump visualization"
       sx={{
         position: 'absolute',
         zIndex: 3,
@@ -313,35 +314,16 @@ function HudTelemetryCard({ title, value, unit, accent = '#22e5a8', seed = 1, sx
   );
 }
 
-export function PumpSchematic() {
-  const { twinState, loading, error } = useTwinState();
+export function PumpSchematic({ telemetry = {}, status = 'normal' }) {
   const theme = useTheme();
 
-  const healthStatus = twinState?.metadata?.health || twinState?.health || 'healthy';
-  const sensors = twinState?.sensors || {};
+  const healthStatus = status === 'normal' ? 'healthy' : status;
   const palette = STATUS_PALETTE[healthStatus] || STATUS_PALETTE.offline;
 
-  const suctionVal = sensors.pressure_in?.value ?? sensors.suction_pressure?.value ?? 1.9;
-  const dischargeVal = sensors.pressure_out?.value ?? sensors.discharge_pressure?.value ?? 8.7;
-  const bearingVal =
-    sensors.bearing_temp_de?.value ?? sensors.bearing_temperature?.value ?? 44.4;
-  const motorCurrentVal = sensors.motor_current?.value ?? sensors.current?.value ?? 12.3;
-
-  if (loading) {
-    return (
-      <Box display="flex" justifyContent="center" alignItems="center" minHeight={420}>
-        <CircularProgress />
-      </Box>
-    );
-  }
-
-  if (error) {
-    return (
-      <Box display="flex" justifyContent="center" alignItems="center" minHeight={420} color="error.main">
-        <Typography>Error loading digital twin data.</Typography>
-      </Box>
-    );
-  }
+  const suctionVal = telemetry.suction_pressure_bar ?? 1.9;
+  const dischargeVal = telemetry.discharge_pressure_bar ?? 8.7;
+  const bearingVal = telemetry.bearing_temp_c ?? 44.4;
+  const motorCurrentVal = telemetry.motor_current_a ?? 12.3;
 
   return (
     <Box

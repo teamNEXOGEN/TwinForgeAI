@@ -119,6 +119,7 @@ export default function Dashboard() {
             <PumpSchematic
               components={state.components}
               telemetry={t}
+              status={state.status}
               rootCause={state.diagnosis?.component}
               selectedId={selectedComp}
               onSelect={setSelectedComp}
