@@ -1,0 +1,52 @@
+import { WS_URL } from './constants.js';
+
+function resolveUrl() {
+  if (WS_URL) return WS_URL;
+  const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
+  return `${proto}://${window.location.host}/ws/state`;
+}
+
+/**
+ * Auto-reconnecting WebSocket client with exponential backoff.
+ * onMessage(payload), onStatus('connecting'|'open'|'closed').
+ * Returns { close }.
+ */
+export function createStateSocket({ onMessage, onStatus, url, WebSocketImpl = WebSocket }) {
+  let ws;
+  let closed = false;
+  let attempt = 0;
+  let timer;
+
+  const connect = () => {
+    onStatus?.('connecting');
+    ws = new WebSocketImpl(url || resolveUrl());
+    ws.onopen = () => {
+      attempt = 0;
+      onStatus?.('open');
+    };
+    ws.onmessage = (ev) => {
+      try {
+        onMessage?.(JSON.parse(ev.data));
+      } catch {
+        /* ignore malformed frame */
+      }
+    };
+    ws.onclose = () => {
+      onStatus?.('closed');
+      if (closed) return;
+      const delay = Math.min(1000 * 2 ** attempt, 10000);
+      attempt += 1;
+      timer = setTimeout(connect, delay);
+    };
+    ws.onerror = () => ws.close();
+  };
+  connect();
+
+  return {
+    close() {
+      closed = true;
+      clearTimeout(timer);
+      ws?.close();
+    },
+  };
+}
