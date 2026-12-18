@@ -1,6 +1,0 @@
-{
-  "baseline": { "rul_hours": 180, "risk": 0.32, "downtime_hours": 6, "cost_usd": 4200 },
-  "load_delta_pct_effect": 1.8,
-  "ambient_delta_c_effect": 0.9,
-  "delay_days_effect": 0.04
-}

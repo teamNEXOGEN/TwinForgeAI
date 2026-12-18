@@ -1,6 +1,0 @@
-{
-  "bearing_wear": { "label": "Bearing wear", "component": "bearings", "signature": ["vibration_mm_s rises", "bearing_temp_c rises slowly"] },
-  "cavitation": { "label": "Cavitation", "component": "impeller", "signature": ["suction_pressure_bar drops", "vibration_mm_s noisy", "flow_m3h unstable"] },
-  "overheating": { "label": "Motor overheating", "component": "motor", "signature": ["bearing_temp_c rises", "motor_current_a rises"] },
-  "seal_leakage": { "label": "Seal leakage", "component": "seal", "signature": ["discharge_pressure_bar sags", "flow_m3h slowly drops"] }
-}
