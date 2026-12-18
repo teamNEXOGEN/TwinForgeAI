@@ -1,0 +1,558 @@
+"""Built-in simulated engine: a physics-flavoured pump + an honest estimation pipeline.
+
+Pipeline per tick:  reading -> quality flags -> load-conditioned baseline -> residuals ->
+anomaly score -> fault severity vs functional limits -> diagnosis -> component health ->
+trend/RUL with uncertainty -> risk -> status -> recommendation.
+
+HONESTY RULE (PS 4.5): the estimator in `process()` only ever sees the measured sensor values,
+load and ambient temperature. The simulator's ground truth (fault progress, true RUL) is
+written to a separate `TruthLog` that is read ONLY by the evaluation endpoints.
+
+The same interface (`EngineProtocol` in engine_service.py) is what the AiMl `src/twinforge`
+engine must implement to replace this one (settings: engine: twinforge).
+"""
+from __future__ import annotations
+
+import math
+import random
+import time
+from collections import deque
+from dataclasses import dataclass
+from typing import Any, Optional
+
+import numpy as np
+
+from ..schemas.telemetry import SENSOR_KEYS
+
+# ---- constants ---------------------------------------------------------------
+HOURS_PER_TICK = 8.0        # time compression: one tick stands for 8 operating hours
+FAULT_TICKS = 90            # ticks for a progressive fault to go from 0 to failure
+NOMINAL_LIFE_H = 1200.0     # RUL of a healthy pump
+SAMPLE_SECONDS = 1.0        # one tick = one telemetry sample interval
+Z_DEVIATION = 3.5           # |z| above which a sensor counts as deviating
+DEADBAND_Z = 1.5            # noise dead-band removed before computing severity
+CORROBORATE_Z = 2.0         # smoothed partner shift (sigmas) that corroborates a deviating sensor
+SIG_Z = 2.5                 # smoothed shift that counts a signature sensor as 'present' in a diagnosis
+Z_WINDOW = 8
+HYSTERESIS = 0.05           # risk must fall this far below a threshold before a status steps down
+DRIFT_TICKS = 20            # lone-sensor deviation this long with no corroboration => drift
+STUCK_SAMPLES = 8           # identical consecutive samples => stuck
+EWMA_ALPHA = 0.5
+RISK_EXPONENT = 1.7         # risk = severity ** 1.7  (0.5 -> ~0.31, 0.81 -> ~0.70)
+TREND_WINDOW = 25
+NOISE_REL = 0.012           # healthy measurement noise, fraction of value
+
+# Functional limit: deviation from expected at which the component can no longer do its job.
+LIMITS = {
+    "vibration_mm_s": 5.0,
+    "bearing_temp_c": 15.0,
+    "motor_current_a": 8.0,
+    "suction_pressure_bar": 0.8,
+    "discharge_pressure_bar": 1.0,
+    "flow_m3h": 15.0,
+}
+SENSOR_LABEL = {
+    "vibration_mm_s": ("Vibration", "mm/s"),
+    "bearing_temp_c": ("Bearing temp", "°C"),
+    "motor_current_a": ("Motor current", "A"),
+    "discharge_pressure_bar": ("Discharge pressure", "bar"),
+    "suction_pressure_bar": ("Suction pressure", "bar"),
+    "flow_m3h": ("Flow", "m³/h"),
+}
+
+# Failure-mode signatures: (sensor, direction of deviation). Each deviates by its limit at failure.
+FAULTS: dict[str, dict[str, Any]] = {
+    "bearing_wear": {"component": "bearings", "label": "Bearing wear", "sig": [("vibration_mm_s", +1), ("bearing_temp_c", +1)],
+                     "signature": ["vibration_mm_s rises", "bearing_temp_c rises slowly"]},
+    "cavitation": {"component": "impeller", "label": "Cavitation", "sig": [("suction_pressure_bar", -1), ("vibration_mm_s", +1), ("flow_m3h", -1)],
+                   "signature": ["suction_pressure_bar drops", "vibration_mm_s noisy", "flow_m3h unstable"]},
+    "overheating": {"component": "motor", "label": "Motor overheating", "sig": [("bearing_temp_c", +1), ("motor_current_a", +1)],
+                    "signature": ["bearing_temp_c rises", "motor_current_a rises"]},
+    "seal_leakage": {"component": "seal", "label": "Seal leakage", "sig": [("discharge_pressure_bar", -1), ("flow_m3h", -1)],
+                     "signature": ["discharge_pressure_bar sags", "flow_m3h slowly drops"]},
+}
+SENSOR_SCENARIOS = {"sensor_stuck": "vibration_mm_s", "sensor_dropout": "bearing_temp_c", "sensor_drift": "bearing_temp_c"}
+SCENARIOS = ["normal_operation", "high_load_normal", "bearing_wear", "cavitation", "overheating", "seal_leakage",
+             "sensor_stuck", "sensor_dropout", "sensor_drift"]
+
+COMPONENTS = [("motor", "Motor"), ("bearings", "Bearings"), ("impeller", "Impeller"), ("seal", "Mechanical seal"), ("casing", "Casing / volute")]
+BASE_HEALTH = {"motor": 0.96, "bearings": 0.97, "impeller": 0.96, "seal": 0.95, "casing": 0.97}
+COMP_TO_FAULT = {v["component"]: k for k, v in FAULTS.items()}
+
+GRAPH = {
+    "nodes": [{"id": c, "label": n if c != "seal" else "Mech. seal"} for c, n in COMPONENTS],
+    "edges": [{"from": "motor", "to": "bearings", "label": "torque"}, {"from": "bearings", "to": "impeller", "label": "shaft"},
+              {"from": "impeller", "to": "casing", "label": "flow"}, {"from": "seal", "to": "casing", "label": "sealing"},
+              {"from": "bearings", "to": "seal", "label": "alignment"}],
+}
+
+
+def _clamp(v: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, v))
+
+
+def _physics(load: float, ambient: float) -> dict[str, float]:
+    """Healthy pump behaviour. Mildly non-linear on purpose, so the linear baseline has real model error."""
+    return {
+        "vibration_mm_s": 1.6 + 0.008 * load + 0.00003 * load ** 2,
+        "bearing_temp_c": 40 + 0.30 * load + 0.0006 * (load - 60) ** 2 + 0.5 * (ambient - 28),
+        "motor_current_a": 15 + 0.43 * load,
+        "discharge_pressure_bar": 5.6 - 0.006 * load - 0.00001 * load ** 2,
+        "suction_pressure_bar": 1.7 - 0.0002 * (load - 60),
+        "flow_m3h": 40 + 1.3 * load - 0.002 * (load - 60) ** 2,
+    }
+
+
+class Baseline:
+    """Load-conditioned expectation: per-sensor linear model of (load, ambient), trained on healthy data."""
+
+    def __init__(self, seed: int, n: int = 600):
+        rng = random.Random(seed + 1)
+        rows, ys = [], {k: [] for k in SENSOR_KEYS}
+        for _ in range(n):
+            load, amb = rng.uniform(25, 100), rng.uniform(12, 40)
+            phys = _physics(load, amb)
+            rows.append([1.0, load, amb - 28])
+            for k in SENSOR_KEYS:
+                ys[k].append(phys[k] * (1 + rng.gauss(0, NOISE_REL)))
+        X = np.array(rows)
+        self.coef: dict[str, np.ndarray] = {}
+        self.sigma: dict[str, float] = {}
+        for k in SENSOR_KEYS:
+            y = np.array(ys[k])
+            beta, *_ = np.linalg.lstsq(X, y, rcond=None)
+            self.coef[k] = beta
+            self.sigma[k] = max(float(np.std(y - X @ beta)), 1e-4)  # healthy residual spread, incl. model error
+
+    def predict(self, load: float, ambient: float) -> dict[str, float]:
+        x = np.array([1.0, load, ambient - 28])
+        return {k: float(self.coef[k] @ x) for k in SENSOR_KEYS}
+
+
+def _trend(points: list[tuple[int, float]]) -> tuple[float, float, int]:
+    """OLS slope, its standard error and n for (tick, severity) points."""
+    n = len(points)
+    if n < 3:
+        return 0.0, float("inf"), n
+    xs = np.array([p[0] for p in points], float)
+    ys = np.array([p[1] for p in points], float)
+    xm, ym = xs.mean(), ys.mean()
+    sxx = float(((xs - xm) ** 2).sum())
+    if sxx == 0:
+        return 0.0, float("inf"), n
+    slope = float(((xs - xm) * (ys - ym)).sum() / sxx)
+    resid = ys - (ym + slope * (xs - xm))
+    var = float((resid ** 2).sum() / max(n - 2, 1))
+    return slope, math.sqrt(var / sxx), n
+
+
+# ---- ground truth (evaluation only) -----------------------------------------------
+class TruthLog:
+    """What the simulator KNOWS. Never read by the estimator; only by evaluation endpoints."""
+
+    def __init__(self, size: int = 5000):
+        self.rows: deque[dict] = deque(maxlen=size)
+        self.episodes: dict[int, dict] = {}
+
+    def clear(self) -> None:
+        self.rows.clear()
+        self.episodes.clear()
+
+    def add(self, *, tick, episode, scenario, truth_rul, progress, fault_active, pred, detected, warned):
+        self.rows.append({"tick": tick, "episode": episode, "scenario": scenario, "truth_rul": truth_rul, "progress": progress,
+                          "fault_active": fault_active, "p10": pred["p10"], "p50": pred["p50"], "p90": pred["p90"],
+                          "detected": detected, "warned": warned})
+        ep = self.episodes.get(episode)
+        if ep is None and fault_active:
+            ep = self.episodes[episode] = {"start": tick, "first_detect": None, "first_warn": None}
+        if ep:
+            if detected and ep["first_detect"] is None and progress >= 0.0:
+                ep["first_detect"] = tick
+            if warned and ep["first_warn"] is None:
+                ep["first_warn"] = tick
+
+
+@dataclass
+class _Sim:
+    tick: int = 0
+    scenario: str = "normal_operation"
+    start: int = 0
+    episode: int = 0
+    held: Optional[float] = None
+
+
+class SimulatedEngine:
+    def __init__(self, seed: int = 42, history_size: int = 600, costs: Optional[dict] = None, thresholds: Optional[dict] = None):
+        self.seed = seed
+        self.costs = costs or {"planned_maintenance_usd": 4200, "planned_downtime_hours": 6, "failure_usd": 18000, "failure_downtime_hours": 48}
+        self.thr = thresholds or {"warning_risk": 0.30, "critical_risk": 0.70}
+        self.baseline = Baseline(seed)
+        self.truth = TruthLog()
+        self._history: deque[dict] = deque(maxlen=history_size)
+        self.sim = _Sim()
+        self._last_telemetry: dict[str, float] = {}
+        self.reset()
+
+    # ---- lifecycle -------------------------------------------------------------
+    @property
+    def episode(self) -> int:
+        return self.sim.episode
+
+    def scenarios(self) -> list[str]:
+        return list(SCENARIOS)
+
+    def _reset_estimators(self) -> None:
+        self._sev: dict[str, float] = {f: 0.0 for f in FAULTS}
+        self._dev_run: dict[str, int] = {k: 0 for k in SENSOR_KEYS}
+        self._latched: dict[str, str] = {}
+        self._recent: dict[str, deque] = {k: deque(maxlen=STUCK_SAMPLES) for k in SENSOR_KEYS}
+        self._zhist: dict[str, deque] = {k: deque(maxlen=Z_WINDOW) for k in SENSOR_KEYS}
+        self._worst: deque[tuple[int, float]] = deque(maxlen=TREND_WINDOW)
+        self._prev_status: dict[str, str] = {}
+
+    def reset(self) -> dict:
+        self.rng = random.Random(self.seed)
+        episode = self.sim.episode + 1
+        self.sim = _Sim(episode=episode)
+        self._history.clear()
+        self.truth.clear()
+        self._last_telemetry = {}
+        self._reset_estimators()
+        self._current = self.step()
+        return self._current
+
+    def inject(self, name: str) -> dict:
+        if name not in SCENARIOS:
+            raise KeyError(name)
+        held = self._last_telemetry.get("vibration_mm_s") if name == "sensor_stuck" else None
+        self.sim = _Sim(tick=self.sim.tick, scenario=name, start=self.sim.tick, episode=self.sim.episode + 1, held=held)
+        self._reset_estimators()  # a new episode starts with fresh estimator memory
+        self._current = self.step()
+        return self._current
+
+    def current(self) -> dict:
+        return self._current
+
+    def history(self, n: int = 120) -> list[dict]:
+        return list(self._history)[-n:]
+
+    # ---- simulation (generates readings; has access to truth) ----------------------
+    def _generate(self) -> tuple[dict, float, float, dict]:
+        s, t = self.sim, self.sim.tick
+        load = (92 + self.rng.uniform(-2, 2)) if s.scenario == "high_load_normal" else 60 + 8 * math.sin(t / 25) + self.rng.gauss(0, 1.5)
+        load = _clamp(load, 5, 120)
+        amb = 28 + 4 * math.sin(t / 60)
+        phys = _physics(load, amb)
+        m: dict[str, Optional[float]] = {k: v * (1 + self.rng.gauss(0, NOISE_REL)) for k, v in phys.items()}
+        progress, fault = 0.0, FAULTS.get(s.scenario)
+        if fault:
+            progress = _clamp((t - s.start) / FAULT_TICKS, 0, 1)
+            for sensor, sign in fault["sig"]:
+                m[sensor] += sign * LIMITS[sensor] * progress
+            if s.scenario == "cavitation":  # cavitation is also noisy
+                m["vibration_mm_s"] += self.rng.gauss(0, 0.3 * progress)
+                m["flow_m3h"] += self.rng.gauss(0, 2.0 * progress)
+        elif s.scenario == "sensor_stuck":
+            m["vibration_mm_s"] = s.held if s.held is not None else m["vibration_mm_s"]
+        elif s.scenario == "sensor_dropout":
+            m["bearing_temp_c"] = None
+        elif s.scenario == "sensor_drift":
+            m["bearing_temp_c"] += 0.2 * (t - s.start)
+        truth = {"progress": progress, "fault_active": bool(fault) and progress > 0}
+        truth["rul"] = max(0.5, (1 - progress) * FAULT_TICKS * HOURS_PER_TICK) if fault else NOMINAL_LIFE_H
+        return m, load, amb, truth
+
+    def step(self) -> dict:
+        self.sim.tick += 1
+        measured, load, amb, truth = self._generate()
+        state = self.process(measured, load, amb, speed_rpm=2900.0, scenario=self.sim.scenario)
+        pred = state["rul_hours"]
+        detected = (state["diagnosis"] is not None and not state["diagnosis"]["sensor_fault"]) or state["status"] != "normal"
+        progress_seen = truth["progress"] >= 0.15
+        self.truth.add(tick=state["tick"], episode=self.sim.episode, scenario=self.sim.scenario, truth_rul=truth["rul"], progress=truth["progress"],
+                       fault_active=progress_seen, pred=pred, detected=detected, warned=state["status"] != "normal")
+        return state
+
+    def ingest(self, reading: dict[str, Any]) -> dict:
+        """Score an externally supplied reading (replay client / real feed). No truth is available."""
+        self.sim.tick += 1
+        sensors = {k: reading.get(k) for k in SENSOR_KEYS}
+        return self.process(sensors, float(reading["load_pct"]), float(reading.get("ambient_temp_c", 28.0)),
+                            speed_rpm=float(reading.get("speed_rpm", 2900.0)), scenario="external_feed")
+
+    # ---- estimation (measurements only) --------------------------------------------
+    def process(self, measured: dict[str, Optional[float]], load: float, ambient: float, *, speed_rpm: float = 2900.0, scenario: str = "external_feed") -> dict:
+        t0 = time.perf_counter()
+        tick = self.sim.tick
+        expected = self.baseline.predict(load, ambient)
+
+        # 1. data quality
+        quality: dict[str, str] = {}
+        for k in SENSOR_KEYS:
+            v = measured.get(k)
+            if v is None:
+                quality[k] = "dropout"
+                continue
+            buf = self._recent[k]
+            buf.append(round(v, 9))
+            quality[k] = "stuck" if len(buf) == STUCK_SAMPLES and max(buf) == min(buf) else "ok"
+            if k in self._latched:
+                quality[k] = self._latched[k]
+
+        # 2. residuals vs load-conditioned expectation (signed z, in healthy-residual sigmas)
+        zfull = {k: (measured[k] - expected[k]) / self.baseline.sigma[k] for k in SENSOR_KEYS if measured.get(k) is not None}
+        for k, v in zfull.items():
+            self._zhist[k].append(v)
+        zmean = lambda k, n: (sum(list(self._zhist[k])[-n:]) / len(self._zhist[k])) if self._zhist[k] else 0.0
+
+        def corroborated(k: str) -> bool:
+            """Does a related sensor show a consistent shift in a failure-signature direction?"""
+            for f in FAULTS.values():
+                if any(s2 == k for s2, _ in f["sig"]):
+                    for s2, sign2 in f["sig"]:
+                        if s2 != k and len(self._zhist[s2]) >= 4 and sign2 * zmean(s2, Z_WINDOW) > CORROBORATE_Z:
+                            return True
+            return False
+
+        # a latched drift is released if a related sensor later corroborates it (it was a real fault)
+        for k in list(self._latched):
+            if corroborated(k):
+                del self._latched[k]
+                self._dev_run[k] = 0
+                quality[k] = "ok" if measured.get(k) is not None else "dropout"
+        z = {k: v for k, v in zfull.items() if quality[k] == "ok"}
+        for k in SENSOR_KEYS:
+            self._dev_run[k] = self._dev_run[k] + 1 if (k in z and abs(z[k]) > Z_DEVIATION) else 0
+
+        # 3. sensor drift: a lone sensor deviating for a long time with no corroborating sensor
+        for k, run in self._dev_run.items():
+            if run >= DRIFT_TICKS and k not in self._latched and not corroborated(k):
+                self._latched[k] = quality[k] = "drift"
+        z = {k: v for k, v in z.items() if quality[k] == "ok"}
+
+        # 4. anomaly score (log scale of RMS residual, in sigmas)
+        rms = math.sqrt(sum(v * v for v in z.values()) / len(z)) if z else 0.0
+        anomaly = _clamp(math.log10(max(rms, 1.0)) / 2.0, 0.0, 1.0)
+
+        # 5. fault severity against functional limits, smoothed
+        raw, coverage = {}, {}
+        for name, f in FAULTS.items():
+            sens = [(s, sign) for s, sign in f["sig"] if s in z]
+            if not sens:
+                raw[name], coverage[name] = 0.0, 0.0
+                continue
+            sev_i = []
+            for s, sign in sens:
+                dev = sign * (measured[s] - expected[s])
+                dead = DEADBAND_Z * self.baseline.sigma[s]
+                sev_i.append(_clamp((dev - dead) / (LIMITS[s] - dead), 0.0, 1.0))
+            raw[name] = sum(sev_i) / len(sev_i)
+            coverage[name] = sum(1 for s_, sign_ in sens if sign_ * zmean(s_, 3) > SIG_Z) / len(sens)
+        for name in FAULTS:
+            self._sev[name] = EWMA_ALPHA * raw[name] + (1 - EWMA_ALPHA) * self._sev[name]
+        worst_name = max(self._sev, key=self._sev.get)
+        worst = self._sev[worst_name]
+        self._worst.append((tick, max(raw.values())))
+
+        # 6. risk, status, components
+        base_risk = 0.01 + 0.02 * max(0.0, load - 80) / 20
+        fault_risk = {f: self._sev[f] ** RISK_EXPONENT for f in FAULTS}
+        risk = _clamp(1 - (1 - base_risk) * (1 - max(fault_risk.values())), 0, 1)
+        warn, crit = self.thr["warning_risk"], self.thr["critical_risk"]
+        rank = {"normal": 0, "warning": 1, "critical": 2}
+        raw_status = lambda r: "critical" if r >= crit else "warning" if r >= warn else "normal"
+
+        def status_of(r: float, key: str = "overall") -> str:
+            """Status with hysteresis: stepping DOWN needs risk to clear the threshold by HYSTERESIS (no alert flapping)."""
+            up, prev = raw_status(r), self._prev_status.get(key, "normal")
+            out = up
+            if rank[up] < rank[prev]:
+                held = raw_status(r + HYSTERESIS)
+                out = held if rank[held] <= rank[prev] else prev
+            self._prev_status[key] = out
+            return out
+
+        components = []
+        for cid, name in COMPONENTS:
+            fname = COMP_TO_FAULT.get(cid)
+            sev = self._sev[fname] if fname else 0.0
+            r = sev ** RISK_EXPONENT
+            components.append({"id": cid, "name": name, "health": round(BASE_HEALTH[cid] * (1 - sev), 3), "status": status_of(r, cid), "risk": round(r, 3)})
+        health_score = min(c["health"] for c in components)  # series system: weakest link
+        status = status_of(risk)
+
+        # 7. diagnosis (best signature match), or a sensor fault
+        diagnosis, best = None, None
+        if worst >= 0.10:
+            best = max(FAULTS, key=lambda f: (coverage[f], self._sev[f]))
+            conf = _clamp(coverage[best] * (0.6 + 0.4 * min(1.0, self._sev[best] * 2)), 0, 0.97)
+            if conf >= 0.45:
+                ev = []
+                for s, sign in FAULTS[best]["sig"]:
+                    if s in z and abs(z[s]) > Z_DEVIATION and sign * z[s] > 0:
+                        lab, unit = SENSOR_LABEL[s]
+                        ev.append(f"{lab} {measured[s] - expected[s]:+.2f} {unit} vs expected ({z[s]:+.1f}σ)")
+                diagnosis = {"component": FAULTS[best]["component"], "failure_mode": best, "label": FAULTS[best]["label"], "confidence": round(conf, 2),
+                             "sensor_fault": False, "evidence": ev or list(FAULTS[best]["signature"])}
+        bad = {k: q for k, q in quality.items() if q != "ok"}
+        if diagnosis is None and bad:
+            k, q = next(iter(bad.items()))
+            lab = SENSOR_LABEL[k][0]
+            how = {"stuck": f"{lab} flat-lined for {STUCK_SAMPLES} samples while load varied", "dropout": f"{lab} reporting no data", "drift": f"{lab} deviates alone; no related sensor corroborates it"}[q]
+            diagnosis = {"component": None, "failure_mode": f"sensor_{q}", "label": f"Sensor fault: {lab.lower()} sensor {q}", "confidence": 0.9, "sensor_fault": True, "evidence": [how]}
+
+        # 8. alerts
+        now_ms = int(time.time() * 1000)
+        alerts = []
+        if status != "normal" and diagnosis and not diagnosis["sensor_fault"]:
+            alerts.append({"id": f"{best}-{status}", "level": status, "message": f"{diagnosis['label']} developing in {diagnosis['component']}", "ts": now_ms})
+        for k, q in bad.items():
+            lab = SENSOR_LABEL[k][0]
+            msg = {"stuck": f"{lab} sensor appears stuck (sensor fault, not pump fault)", "dropout": f"{lab} sensor offline: no data (sensor fault, not pump fault)",
+                   "drift": f"{lab} sensor appears to be drifting (sensor fault, not pump fault)"}[q]
+            alerts.append({"id": f"sensor-{k}-{q}", "level": "warning", "message": msg, "ts": now_ms})
+
+        # 9. remaining useful life with uncertainty (trend of severity)
+        rul = self._rul(worst)
+
+        state = {
+            "ts": now_ms, "tick": tick, "scenario": scenario, "status": status, "health_score": round(health_score, 3),
+            "anomaly_score": round(anomaly, 3), "risk": round(risk, 3), "rul_hours": rul,
+            "telemetry": {**{k: (None if measured.get(k) is None else round(measured[k], 3)) for k in SENSOR_KEYS},
+                          "speed_rpm": round(speed_rpm, 1), "ambient_temp_c": round(ambient, 1), "load_pct": round(load, 1)},
+            "expected": {k: round(v, 3) for k, v in expected.items()}, "quality": quality, "components": components,
+            "diagnosis": diagnosis, "alerts": alerts, "cycle_ms": 0.0, "playing": True, "speed": 1.0,
+        }
+        state["cycle_ms"] = round((time.perf_counter() - t0) * 1000, 3)
+        self._last_telemetry = {k: v for k, v in measured.items() if v is not None}
+        self._history.append(state)
+        self._current = state
+        return state
+
+    def _rul(self, sev_now: float) -> dict[str, float]:
+        slope, se, n = _trend(list(self._worst))
+        cap = NOMINAL_LIFE_H * (1 - sev_now)
+        if n >= 10 and slope > 1e-4 and slope > 2.0 * se:
+            to_fail = lambda sl: max(0.5, (1 - sev_now) / sl * HOURS_PER_TICK)
+            p50 = min(cap, to_fail(slope))
+            p10 = min(p50, to_fail(slope + 1.28 * se))
+            p90 = max(p50, to_fail(max(slope - 1.28 * se, slope * 0.25)))
+        else:
+            p50 = max(0.5, cap)
+            p10, p90 = p50, p50
+        # model-uncertainty floor: never claim a tighter band than +/-15% (or +/-2 ticks of operation)
+        half = max(0.15 * p50, 2 * HOURS_PER_TICK) if p50 < NOMINAL_LIFE_H * 0.995 or p10 != p90 else 0.15 * p50
+        p10 = max(0.5, min(p10, p50 - half))
+        p90 = min(NOMINAL_LIFE_H * 1.15, max(p90, p50 + half))
+        return {"p10": round(p10, 1), "p50": round(p50, 1), "p90": round(max(p90, p50), 1)}
+
+    # ---- decisions & analysis ------------------------------------------------------
+    def recommendation(self) -> dict:
+        s = self._current
+        dx = s["diagnosis"]
+        comp = dx["component"] if dx and not dx["sensor_fault"] else None
+        c = self.costs
+        if dx and dx["sensor_fault"] and s["status"] == "normal":
+            sensor = dx["label"].split("Sensor fault: ")[-1]
+            return {"action": f"Inspect and recalibrate: {sensor} (the pump itself is healthy)", "urgency": "warning", "component": None, "confidence": dx["confidence"],
+                    "explanation": [f"Diagnosis: {dx['label']}", *dx["evidence"], "Pump health estimate excludes this sensor until it is repaired."], "cost_if_ignored_usd": 0}
+        target = comp or "pump"
+        if s["status"] == "critical":
+            action = f"Stop and service {target} now"
+        elif s["status"] == "warning":
+            action = f"Schedule {target} maintenance within 72h"
+        else:
+            action = "Continue normal operation"
+        expl = [f"Diagnosis: {dx['label']}", *dx["evidence"], f"Estimated RUL {s['rul_hours']['p50']} h (P10 {s['rul_hours']['p10']}, P90 {s['rul_hours']['p90']})",
+                f"Failure risk {s['risk']:.0%}"] if dx and s["status"] != "normal" else ["All signals within load-conditioned expectation."]
+        return {"action": action, "urgency": s["status"], "component": comp, "confidence": dx["confidence"] if dx else 0.9, "explanation": expl,
+                "cost_if_ignored_usd": int(round(s["risk"] * c["failure_usd"])) if s["status"] != "normal" else 0}
+
+    def _expected_cost(self, risk: float) -> tuple[float, float]:
+        c = self.costs
+        return ((1 - risk) * c["planned_downtime_hours"] + risk * c["failure_downtime_hours"],
+                (1 - risk) * c["planned_maintenance_usd"] + risk * c["failure_usd"])
+
+    def whatif(self, load_delta_pct: float = 0, ambient_delta_c: float = 0, delay_maintenance_days: float = 0) -> dict:
+        t0 = time.perf_counter()
+        s = self._current
+        rul0, risk0 = s["rul_hours"]["p50"], s["risk"]
+
+        def outcome(load_d, amb_d, delay_d):
+            mult = max(0.25, 1 + 0.012 * load_d + 0.008 * amb_d)        # wear acceleration
+            rul_eff = max(1.0, rul0 / mult - delay_d * 24)              # life left when maintenance finally happens
+            risk = _clamp(1 - (1 - risk0) ** (rul0 / rul_eff), 0, 1)    # hazard scales with 1/RUL
+            return rul_eff, risk
+
+        rul1, risk1 = outcome(load_delta_pct, ambient_delta_c, delay_maintenance_days)
+
+        def pack(rul, risk):
+            dt, cost = self._expected_cost(risk)
+            return {"rul_hours": round(rul, 1), "risk": round(risk, 3), "downtime_hours": round(dt, 1), "cost_usd": int(round(cost))}
+
+        factors = []
+        for name, args in (("Operating load", (load_delta_pct, 0, 0)), ("Ambient temperature", (0, ambient_delta_c, 0)), ("Maintenance delay", (0, 0, delay_maintenance_days))):
+            factors.append({"name": name, "weight": round(outcome(*args)[1] - risk0, 3)})
+        traj = [{"day": d, "baseline_risk": round(_clamp(1 - (1 - risk0) ** (1 + d * 24 / rul0), 0, 1), 3),
+                 "scenario_risk": round(_clamp(1 - (1 - risk1) ** (1 + d * 24 / rul1), 0, 1), 3)} for d in range(15)]
+        comp = (s["diagnosis"] or {}).get("component") or "pump"
+        crit, warn = self.thr["critical_risk"], self.thr["warning_risk"]
+        rec = f"Schedule {comp} replacement immediately" if risk1 >= crit else f"Schedule {comp} maintenance within 72 hours" if risk1 >= warn else "Continue monitoring"
+        return {"inputs": {"load_delta_pct": load_delta_pct, "ambient_delta_c": ambient_delta_c, "delay_maintenance_days": delay_maintenance_days},
+                "baseline": pack(rul0, risk0), "result": pack(rul1, risk1), "recommendation": rec, "factors": factors, "trajectory": traj,
+                "compute_ms": round((time.perf_counter() - t0) * 1000, 3)}
+
+    def forecast(self, n: int = 120) -> dict:
+        h = self.history(n)
+        return {"rul_hours": self._current["rul_hours"], "risk": self._current["risk"],
+                "series": [{"tick": x["tick"], "risk": x["risk"], "rul_p50": x["rul_hours"]["p50"], "rul_p10": x["rul_hours"]["p10"], "rul_p90": x["rul_hours"]["p90"]} for x in h]}
+
+    def graph(self) -> dict:
+        return GRAPH
+
+    def failure_modes(self) -> dict:
+        return {k: {"label": v["label"], "component": v["component"], "signature": v["signature"]} for k, v in FAULTS.items()}
+
+    # ---- evaluation (reads TruthLog) -------------------------------------------------
+    def rul_vs_truth(self, n: int = 300) -> dict:
+        rows = list(self.truth.rows)[-n:]
+        series = [{"tick": r["tick"], "scenario": r["scenario"], "truth_rul": round(r["truth_rul"], 1), "predicted_p50": r["p50"], "predicted_p10": r["p10"], "predicted_p90": r["p90"]} for r in rows]
+        if not rows:
+            return {"series": [], "summary": {"mae_h": None, "coverage": None, "n": 0}, "note": NOTE_TRUTH}
+        mae = sum(abs(r["p50"] - r["truth_rul"]) for r in rows) / len(rows)
+        cov = sum(1 for r in rows if r["p10"] <= r["truth_rul"] <= r["p90"]) / len(rows)
+        return {"series": series, "summary": {"mae_h": round(mae, 1), "coverage": round(cov, 3), "n": len(rows)}, "note": NOTE_TRUTH}
+
+    def metrics(self) -> dict:
+        rows = list(self.truth.rows)
+        out: dict[str, Any] = {"samples": len(rows), "precision": None, "recall": None, "f1": None, "false_alarm_rate": None,
+                               "detection_latency_s": None, "rul_mae_h": None, "warning_lead_time_h": None}
+        if not rows:
+            return out
+        tp = sum(1 for r in rows if r["fault_active"] and r["detected"])
+        fp = sum(1 for r in rows if not r["fault_active"] and r["detected"])
+        fn = sum(1 for r in rows if r["fault_active"] and not r["detected"])
+        tn = sum(1 for r in rows if not r["fault_active"] and not r["detected"])
+        if tp + fp:
+            out["precision"] = round(tp / (tp + fp), 3)
+        if tp + fn:
+            out["recall"] = round(tp / (tp + fn), 3)
+        if out["precision"] is not None and out["recall"] is not None and (out["precision"] + out["recall"]):
+            out["f1"] = round(2 * out["precision"] * out["recall"] / (out["precision"] + out["recall"]), 3)
+        if fp + tn:
+            out["false_alarm_rate"] = round(fp / (fp + tn), 3)
+        out["rul_mae_h"] = self.rul_vs_truth(len(rows))["summary"]["mae_h"]
+        lat, lead = [], []
+        for ep in self.truth.episodes.values():
+            if ep["first_detect"] is not None:
+                lat.append((ep["first_detect"] - ep["start"]) * SAMPLE_SECONDS)
+            if ep["first_warn"] is not None:
+                lead.append((ep["start"] + FAULT_TICKS - ep["first_warn"]) * HOURS_PER_TICK)
+        if lat:
+            out["detection_latency_s"] = round(sum(lat) / len(lat), 1)
+        if lead:
+            out["warning_lead_time_h"] = round(sum(lead) / len(lead), 1)
+        return out
+
+
+NOTE_TRUTH = "Ground truth is used for evaluation only, never fed to the predictor."
