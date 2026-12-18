@@ -24,14 +24,6 @@ const PUMP_COVERAGE = [
 export default function MetricsPanel({ metrics }) {
   if (!metrics) return <div className="card muted">No metrics available.</div>;
   return (
-<<<<<<< HEAD
-    <div className="card">
-      <h2>Performance evidence</h2>
-      <div className="kpis">
-        {ROWS.map(([label, key, fmt]) => (
-          <div className="kpi" key={key}><div className="label">{label}</div><div className="value">{metrics[key] === null || metrics[key] === undefined ? '–' : fmt(metrics[key])}</div></div>
-        ))}
-=======
     <div className="grid">
       <div className="card">
         <h2>Performance evidence</h2>
@@ -39,7 +31,9 @@ export default function MetricsPanel({ metrics }) {
           {ROWS.map(([label, key, fmt]) => (
             <div className="kpi" key={key}>
               <div className="label">{label}</div>
-              <div className="value">{fmt(metrics[key])}</div>
+              <div className="value">
+                {metrics[key] === null || metrics[key] === undefined ? '–' : fmt(metrics[key])}
+              </div>
             </div>
           ))}
         </div>
@@ -69,7 +63,6 @@ export default function MetricsPanel({ metrics }) {
             </tbody>
           </table>
         </div>
->>>>>>> 3ae50aa2ca2d1b393b73b451599babee5f3d3bde
       </div>
     </div>
   );
