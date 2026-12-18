@@ -15,14 +15,33 @@ _STARTED = time.time()
 
 
 @router.get("/health", summary="Liveness and basic status")
-def health(settings: Settings = Depends(get_settings), engine: EngineService = Depends(get_engine), repo: Repository = Depends(get_repo),
-           manager: ConnectionManager = Depends(get_manager)):
+def health(
+    settings: Settings = Depends(get_settings),
+    engine: EngineService = Depends(get_engine),
+    repo: Repository = Depends(get_repo),
+    manager: ConnectionManager = Depends(get_manager),
+):
     s = engine.current()
     db_ok = repo.db.ping()
-    return {"status": "ok" if db_ok else "degraded", "mode": settings.engine, "version": settings.version, "db": "ok" if db_ok else "error",
-            "tick": s["tick"], "playing": engine.playback.playing, "ws_clients": manager.count, "uptime_s": round(time.time() - _STARTED, 1)}
+    return {
+        "status": "ok" if db_ok else "degraded",
+        "mode": settings.engine,
+        "version": settings.version,
+        "db": "ok" if db_ok else "error",
+        "tick": s["tick"],
+        "playing": engine.playback.playing,
+        "ws_clients": manager.count,
+        "uptime_s": round(time.time() - _STARTED, 1),
+    }
 
 
-@router.get("/admin/stats", summary="Storage and latency statistics")
+@router.get("/admin/stats", summary="Storage, latency, and AI/ML agent status statistics")
 def stats(engine: EngineService = Depends(get_engine), repo: Repository = Depends(get_repo)):
-    return {"stored_states": repo.count_states(), "api_latency": engine.latency.summary(), "episode": engine.engine.episode}
+    agent_svc = getattr(engine.engine, "agent_service", None)
+    return {
+        "stored_states": repo.count_states(),
+        "api_latency": engine.latency.summary(),
+        "episode": engine.engine.episode,
+        "agents_available": bool(getattr(agent_svc, "available", False)),
+        "last_agent_run": getattr(agent_svc, "last_run", None),
+    }

@@ -15,6 +15,7 @@ from ..core.logging import get_logger
 from ..core.middleware import LatencyTracker
 from ..storage.repository import Repository
 from .simulated_engine import SimulatedEngine
+from .twinforge_adapter import TwinForgeAdapter
 
 log = get_logger("engine")
 
@@ -49,10 +50,15 @@ LEVEL = {"normal": "info", "warning": "warning", "critical": "critical"}
 
 
 def build_engine(settings: Settings) -> EngineProtocol:
+    kwargs = dict(
+        seed=settings.seed,
+        history_size=settings.history_size,
+        costs=settings.costs.model_dump(),
+        thresholds=settings.thresholds.model_dump(),
+    )
     if settings.engine == "simulated":
-        return SimulatedEngine(seed=settings.seed, history_size=settings.history_size, costs=settings.costs.model_dump(), thresholds=settings.thresholds.model_dump())
-    # The AiMl engine adapter goes here once src/twinforge/engine.py exists.
-    raise AppError("engine 'twinforge' is not available yet: set engine: simulated in config/backend_settings.yaml")
+        return SimulatedEngine(**kwargs)
+    return TwinForgeAdapter(**kwargs)
 
 
 class EngineService:
@@ -152,7 +158,8 @@ class EngineService:
         cyc = sorted(s["cycle_ms"] for s in self.engine.history(self.settings.history_size))
         m["api_p95_ms"] = lat["p95_ms"]
         m["cycle_p95_ms"] = round(cyc[int(0.95 * (len(cyc) - 1))], 3) if cyc else None
-        m["note"] = (f"Simulated engine; computed from {m['samples']} ticks of the current run. "
+        mode_label = "TwinForgeAI AI/ML engine" if self.settings.engine == "twinforge" else "Simulated engine"
+        m["note"] = (f"{mode_label}; computed from {m['samples']} ticks of the current run. "
                      "Ground truth is used for evaluation only. RUL is least reliable in the first ~20 ticks of a fault, before a trend exists.")
         return m
 
