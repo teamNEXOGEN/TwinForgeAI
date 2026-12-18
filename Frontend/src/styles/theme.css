@@ -1,9 +1,10 @@
 :root {
+  color-scheme: dark;
   --bg-void: #030a14;
-  --bg-panel: rgba(7, 22, 43, 0.78);
-  --bg-panel-elevated: rgba(10, 32, 62, 0.88);
+  --bg-panel: rgba(8, 24, 46, 0.84);
+  --bg-panel-elevated: rgba(11, 33, 62, 0.92);
   --border-hud: rgba(56, 189, 248, 0.28);
-  --border-hud-strong: rgba(34, 229, 168, 0.55);
+  --border-hud-strong: rgba(34, 229, 168, 0.58);
   --text-primary: #f1f5f9;
   --text-secondary: #94a3b8;
   --accent-cyan: #38bdf8;
@@ -12,4 +13,21 @@
   --accent-rose: #fb7185;
   --glow-cyan: 0 0 24px rgba(56, 189, 248, 0.22);
   --glow-emerald: 0 0 22px rgba(34, 229, 168, 0.24);
+
+  --bg: #040c18;
+  --bg-elev: rgba(8, 23, 44, 0.86);
+  --bg-elev-2: rgba(13, 33, 61, 0.78);
+  --bg-elev-3: rgba(20, 46, 82, 0.88);
+  --border: rgba(56, 189, 248, 0.22);
+  --border-strong: rgba(56, 189, 248, 0.48);
+  --text: #eef6ff;
+  --text-dim: #94a8c4;
+  --accent: #38bdf8;
+  --accent-soft: rgba(14, 116, 144, 0.32);
+  --ok: #22e5a8;
+  --warn: #fbbf24;
+  --crit: #fb7185;
+  --radius: 12px;
+  --font: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 }
