@@ -7,12 +7,12 @@
     "late_warning_fraction": 1.0,
     "rul_mae_early": 2.186983333333334,
     "rul_mae_late": 1.8778000000000006,
-    "coverage": 0.9,
+    "coverage": 1.0,
     "count": 10,
     "lead_time_h": 29.766666666666666,
     "actionable": true,
-    "brier_score": 0.09506250000000001,
-    "ece": 0.1275,
+    "brier_score": 0.06082623799999999,
+    "ece": 0.15367999999999993,
     "missed_failure_rate": 0.0
   },
   "cavitation": {
@@ -23,12 +23,12 @@
     "late_warning_fraction": 0.3,
     "rul_mae_early": 1.5752249999999997,
     "rul_mae_late": 2.58491111111111,
-    "coverage": 0.8,
+    "coverage": 0.9,
     "count": 10,
     "lead_time_h": 29.766666666666666,
     "actionable": true,
-    "brier_score": 0.025,
-    "ece": 0.05,
+    "brier_score": 0.024409513,
+    "ece": 0.08038999999999998,
     "missed_failure_rate": 0.0
   },
   "overheating": {
@@ -39,12 +39,12 @@
     "late_warning_fraction": 0.5454545454545454,
     "rul_mae_early": 0.869766666666667,
     "rul_mae_late": 1.0778999999999999,
-    "coverage": 0.9090909090909091,
+    "coverage": 1.0,
     "count": 11,
     "lead_time_h": 32.766666666666666,
     "actionable": true,
-    "brier_score": 0.012338050909090905,
-    "ece": 0.033490909090909085,
+    "brier_score": 0.02633136090909091,
+    "ece": 0.10929999999999992,
     "missed_failure_rate": 0.0
   },
   "seal_leakage": {
@@ -59,8 +59,8 @@
     "count": 9,
     "lead_time_h": 26.766666666666666,
     "actionable": true,
-    "brier_score": 0.015625,
-    "ece": 0.041666666666666664,
+    "brier_score": 0.025404279999999994,
+    "ece": 0.09739999999999993,
     "missed_failure_rate": 0.0
   },
   "suction_blockage": {
@@ -71,12 +71,12 @@
     "late_warning_fraction": 0.16666666666666666,
     "rul_mae_early": 4.5840555555555556,
     "rul_mae_late": 3.4354166666666663,
-    "coverage": 0.25,
+    "coverage": 1.0,
     "count": 12,
     "lead_time_h": 35.766666666666666,
     "actionable": true,
-    "brier_score": 0.15336157416666665,
-    "ece": 0.159725,
+    "brier_score": 0.11475828333333334,
+    "ece": 0.13388333333333333,
     "missed_failure_rate": 0.0
   },
   "shaft_misalignment": {
@@ -91,8 +91,8 @@
     "count": 11,
     "lead_time_h": 32.766666666666666,
     "actionable": true,
-    "brier_score": 0.01278409090909091,
-    "ece": 0.03409090909090909,
+    "brier_score": 0.01504151636363636,
+    "ece": 0.06496363636363628,
     "missed_failure_rate": 0.0
   },
   "coupling_looseness": {
@@ -103,12 +103,12 @@
     "late_warning_fraction": 0.4,
     "rul_mae_early": 3.6452833333333334,
     "rul_mae_late": 1.7815499999999993,
-    "coverage": 0.9,
+    "coverage": 1.0,
     "count": 10,
     "lead_time_h": 29.766666666666666,
     "actionable": true,
-    "brier_score": 0.14500000000000002,
-    "ece": 0.17,
+    "brier_score": 0.06846569999999999,
+    "ece": 0.14497999999999997,
     "missed_failure_rate": 0.0
   },
   "volute_erosion": {
@@ -119,12 +119,12 @@
     "late_warning_fraction": 0.6363636363636364,
     "rul_mae_early": 3.1154200000000003,
     "rul_mae_late": 0.6289333333333331,
-    "coverage": 0.9090909090909091,
+    "coverage": 1.0,
     "count": 11,
     "lead_time_h": 32.766666666666666,
     "actionable": true,
-    "brier_score": 0.052067840000000004,
-    "ece": 0.0688,
+    "brier_score": 0.027007330909090913,
+    "ece": 0.08705454545454537,
     "missed_failure_rate": 0.0
   },
   "wear_ring_clearance": {
@@ -135,12 +135,12 @@
     "late_warning_fraction": 0.7,
     "rul_mae_early": 1.4318583333333326,
     "rul_mae_late": 3.5842166666666677,
-    "coverage": 0.7,
+    "coverage": 0.9,
     "count": 10,
     "lead_time_h": 29.766666666666666,
     "actionable": true,
-    "brier_score": 0.014880991999999996,
-    "ece": 0.052399999999999995,
+    "brier_score": 0.05180100099999999,
+    "ece": 0.16056999999999994,
     "missed_failure_rate": 0.0
   }
 }

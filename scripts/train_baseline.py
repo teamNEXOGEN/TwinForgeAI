@@ -171,10 +171,12 @@ def main() -> None:
 
     val_rul_specs: list[tuple[int, str, float, float, str]] = []
     val_cursor = 130
+    val_durations = ((72.0, 66.0), (54.0, 48.0), (60.0, 54.0), (48.0, 42.0), (68.0, 62.0))
+    val_shapes = ("power", "load_driven", "linear", "power", "load_driven")
     for mode in PUMP_FAULT_MODES:
-        for rep in range(2):
-            hrs, fh = ((72.0, 66.0), (54.0, 48.0))[rep]
-            val_rul_specs.append((val_cursor, mode, hrs, fh, ("power", "load_driven")[rep]))
+        for rep in range(5):
+            hrs, fh = val_durations[rep]
+            val_rul_specs.append((val_cursor, mode, hrs, fh, val_shapes[rep]))
             val_cursor += 1
 
     X_rul_tr, y_rul_tr = _build_rul_dataset(baseline, profile, train_rul_specs)
@@ -192,7 +194,7 @@ def main() -> None:
     q_med = np.maximum(0.0, forecaster.model_med.predict(X_rul_val))
     q_hi = np.maximum(q_med, forecaster.model_high.predict(X_rul_val))
     q_lo = np.minimum(q_lo, q_med)
-    pad = forecaster.cqr_scale * np.maximum.reduce([q_hi - q_lo, 0.15 * q_med, np.full_like(q_med, 1.0)])
+    pad = forecaster.cqr_scale * np.maximum.reduce([q_hi - q_lo, 0.15 * q_med, np.full_like(q_med, 2.5)])
     val_lo = np.maximum(0.0, q_lo - pad)
     val_hi = np.maximum(q_med, q_hi + pad)
     val_rul_mae = float(np.mean(np.abs(q_med - y_rul_val)))
