@@ -1,0 +1,612 @@
+"""Adapter bridging Backend EngineProtocol to the real AI/ML `src/twinforge` Engine."""
+
+from __future__ import annotations
+
+from collections import deque
+from datetime import datetime, timedelta, timezone
+import math
+import random
+import time
+from typing import Any, Optional
+
+import numpy as np
+
+from ..schemas.telemetry import SENSOR_KEYS
+from .agent_service import AgentService, ensure_aiml_src_on_path
+from .simulated_engine import (
+    FAULTS,
+    FAULT_TICKS,
+    GRAPH,
+    HOURS_PER_TICK,
+    NOMINAL_LIFE_H,
+    NOTE_TRUTH,
+    SAMPLE_SECONDS,
+    SCENARIOS,
+    SENSOR_SCENARIOS,
+    TruthLog,
+)
+
+# Map Backend 6-sensor keys <-> AI/ML 9-signal pump keys.
+_SENSOR_TO_AIML = {
+    "vibration_mm_s": "vibration",
+    "bearing_temp_c": "bearing_temp",
+    "motor_current_a": "motor_current",
+    "discharge_pressure_bar": "discharge_pressure",
+    "suction_pressure_bar": "suction_pressure",
+    "flow_m3h": "flow_rate",
+}
+_AIML_TO_SENSOR = {v: k for k, v in _SENSOR_TO_AIML.items()}
+
+# Group AI/ML 9 centrifugal pump components into the 5 Backend/Frontend display subsystems.
+_COMP_GROUPS: dict[str, tuple[str, ...]] = {
+    "motor": ("motor",),
+    "bearings": ("bearing", "coupling", "shaft"),
+    "impeller": ("impeller", "suction_line"),
+    "seal": ("mechanical_seal",),
+    "casing": ("volute_casing", "wear_rings"),
+}
+_AIML_TO_BACKEND_COMP = {
+    aiml_c: back_c for back_c, group in _COMP_GROUPS.items() for aiml_c in group
+}
+_BACKEND_COMP_META = [
+    ("motor", "Motor"),
+    ("bearings", "Bearings"),
+    ("impeller", "Impeller"),
+    ("seal", "Mechanical seal"),
+    ("casing", "Casing / volute"),
+]
+_QUALITY_MAP = {
+    "ok": "ok",
+    "stuck": "stuck",
+    "missing": "dropout",
+    "out_of_range": "dropout",
+    "drift": "drift",
+}
+
+
+def _clamp(v: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, v))
+
+
+class TwinForgeAdapter:
+    """EngineProtocol adapter powered by `twinforge.Engine`, `PumpFaultClassifier`, `RULForecaster`, and `AgentService`."""
+
+    def __init__(
+        self,
+        seed: int = 42,
+        history_size: int = 600,
+        costs: Optional[dict[str, Any]] = None,
+        thresholds: Optional[dict[str, Any]] = None,
+    ) -> None:
+        ensure_aiml_src_on_path()
+        from twinforge import Engine as AiMlEngine  # type: ignore
+        from twinforge.decide import optimize_maintenance_timing  # type: ignore
+        from twinforge.profile import load_profile  # type: ignore
+        from twinforge.simulate.faults import apply_pump_fault_effects  # type: ignore
+        from twinforge.simulate.pump_model import simulate_healthy_pump_signals  # type: ignore
+
+        self._apply_fault = apply_pump_fault_effects
+        self._pump_steady = simulate_healthy_pump_signals
+        self._optimize_timing = optimize_maintenance_timing
+
+        self.seed = int(seed)
+        self.costs = costs or {
+            "planned_maintenance_usd": 4200,
+            "planned_downtime_hours": 6,
+            "failure_usd": 18000,
+            "failure_downtime_hours": 48,
+        }
+        self.thr = thresholds or {"warning_risk": 0.30, "critical_risk": 0.70}
+        self.profile = load_profile()
+        # Use responsive streaming persistence while preserving multivariate + CQR AI/ML models.
+        self.profile["anomaly"]["smooth"] = min(int(self.profile["anomaly"].get("smooth", 15)), 6)
+        self.profile["anomaly"]["persist"] = min(int(self.profile["anomaly"].get("persist", 10)), 4)
+
+        self.aiml = AiMlEngine(profile=self.profile, db=":memory:")
+        self.agent_service = AgentService()
+        self.truth = TruthLog()
+        self._history: deque[dict[str, Any]] = deque(maxlen=history_size)
+
+        self._episode = 0
+        self._tick = 0
+        self._scenario = "normal_operation"
+        self._start_tick = 0
+        self._held_stuck: float | None = None
+        self._last_telemetry: dict[str, float] = {}
+        self._ts_cursor = datetime(2027, 1, 1, tzinfo=timezone.utc)
+        self._rng = random.Random(self.seed)
+        self._np_rng = np.random.default_rng(self.seed)
+        self.reset()
+
+    @property
+    def episode(self) -> int:
+        return self._episode
+
+    def scenarios(self) -> list[str]:
+        return list(SCENARIOS)
+
+    def current(self) -> dict[str, Any]:
+        return self._current
+
+    def history(self, n: int = 120) -> list[dict[str, Any]]:
+        return list(self._history)[-n:]
+
+    def graph(self) -> dict[str, Any]:
+        return GRAPH
+
+    def failure_modes(self) -> dict[str, Any]:
+        return {
+            k: {"label": v["label"], "component": v["component"], "signature": v["signature"]}
+            for k, v in FAULTS.items()
+        }
+
+    def reset(self) -> dict[str, Any]:
+        self._episode += 1
+        self._tick = 0
+        self._scenario = "normal_operation"
+        self._start_tick = 0
+        self._held_stuck = None
+        self._last_telemetry = {}
+        self._history.clear()
+        self.truth.clear()
+        self._ts_cursor = datetime(2027, 1, 1, tzinfo=timezone.utc)
+        self._rng = random.Random(self.seed)
+        self._np_rng = np.random.default_rng(self.seed)
+        self.aiml.reset()
+
+        # Pre-seed a brief healthy buffer so rolling medians & Ridge residuals initialize cleanly.
+        for _ in range(8):
+            self._tick += 1
+            self._current = self._run_sim_step(record_truth=False)
+        return self._current
+
+    def inject(self, name: str) -> dict[str, Any]:
+        if name not in SCENARIOS:
+            raise KeyError(name)
+        self._episode += 1
+        self._scenario = name
+        self._start_tick = self._tick
+        self._held_stuck = self._last_telemetry.get("vibration_mm_s") if name == "sensor_stuck" else None
+        self.aiml.reset()
+        # Keep rolling continuity visually on chart, advance 1 step in new scenario.
+        self._tick += 1
+        self._current = self._run_sim_step(record_truth=True)
+        return self._current
+
+    def step(self) -> dict[str, Any]:
+        self._tick += 1
+        self._current = self._run_sim_step(record_truth=True)
+        return self._current
+
+    def ingest(self, reading: dict[str, Any]) -> dict[str, Any]:
+        """Ingest external telemetry reading via real `twinforge.Engine` (zero truth)."""
+        self._tick += 1
+        load_pct = float(reading["load_pct"])
+        load_pu = _clamp(load_pct / 100.0, 0.0, 1.5)
+        amb = float(reading.get("ambient_temp_c", 28.0))
+        speed_rpm = float(reading.get("speed_rpm", 2900.0))
+
+        # Estimate healthy expected signals via Baseline for auxiliary pump signals omitted in external 6-sensor payload.
+        row = {
+            "timestamp": self._next_ts(),
+            "load": load_pu,
+            "ambient_temp": amb,
+            "vibration": reading.get("vibration_mm_s"),
+            "bearing_temp": reading.get("bearing_temp_c"),
+            "motor_current": reading.get("motor_current_a"),
+            "discharge_pressure": reading.get("discharge_pressure_bar"),
+            "suction_pressure": reading.get("suction_pressure_bar"),
+            "flow_rate": reading.get("flow_m3h"),
+            "rpm": speed_rpm,
+            "motor_temp": 34.0 + 25.0 * load_pu + 0.65 * (amb - 25.0),
+            "seal_leakage": 0.45 + 0.1 * load_pu,
+        }
+        self._current = self._process_aiml_row(row, scenario="external_feed", load_pct=load_pct, amb=amb, speed_rpm=speed_rpm)
+        return self._current
+
+    def _next_ts(self) -> str:
+        self._ts_cursor += timedelta(seconds=60)
+        return self._ts_cursor.isoformat()
+
+    def _run_sim_step(self, *, record_truth: bool) -> dict[str, Any]:
+        t = self._tick
+        sc = self._scenario
+        load_pct = (92.0 + self._rng.uniform(-2.0, 2.0)) if sc == "high_load_normal" else 60.0 + 8.0 * math.sin(t / 25.0) + self._rng.gauss(0.0, 1.5)
+        load_pct = _clamp(load_pct, 15.0, 120.0)
+        load_pu = _clamp(load_pct / 100.0, 0.15, 1.4)
+        amb = 28.0 + 4.0 * math.sin(t / 60.0)
+
+        signals = self._pump_steady(np.array([load_pu]), np.array([amb]), self._np_rng)
+
+        fault_meta = FAULTS.get(sc)
+        progress = 0.0
+        if fault_meta is not None:
+            progress = _clamp((t - self._start_tick) / FAULT_TICKS, 0.0, 1.0)
+            signals = self._apply_fault(signals, sc, np.array([progress]), self._np_rng)
+        elif sc == "sensor_stuck":
+            prev_vib = self._last_telemetry.get("vibration_mm_s", float(signals["vibration"][0]))
+            signals["vibration"][0] = prev_vib
+        elif sc == "sensor_dropout":
+            signals["bearing_temp"][0] = np.nan
+        elif sc == "sensor_drift":
+            signals["bearing_temp"][0] += 0.25 * (t - self._start_tick)
+
+        row: dict[str, Any] = {
+            "timestamp": self._next_ts(),
+            "load": float(load_pu),
+            "ambient_temp": float(amb),
+        }
+        for k, arr in signals.items():
+            v = float(arr[0])
+            row[k] = None if np.isnan(v) else v
+
+        state = self._process_aiml_row(
+            row,
+            scenario=sc,
+            load_pct=load_pct,
+            amb=amb,
+            speed_rpm=float(signals["rpm"][0]),
+        )
+
+        if record_truth:
+            truth_rul = max(0.5, (1.0 - progress) * FAULT_TICKS * HOURS_PER_TICK) if fault_meta else NOMINAL_LIFE_H
+            detected = (state["diagnosis"] is not None and not state["diagnosis"]["sensor_fault"]) or state["status"] != "normal"
+            self.truth.add(
+                tick=state["tick"],
+                episode=self._episode,
+                scenario=sc,
+                truth_rul=truth_rul,
+                progress=progress,
+                fault_active=bool(fault_meta) and progress > 0.0,
+                pred=state["rul_hours"],
+                detected=detected,
+                warned=state["status"] != "normal",
+            )
+        return state
+
+    def _process_aiml_row(
+        self,
+        row: dict[str, Any],
+        *,
+        scenario: str,
+        load_pct: float,
+        amb: float,
+        speed_rpm: float,
+    ) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        snap = self.aiml.ingest([row])
+
+        # Compute expected healthy signals from Ridge Baseline (no truth used)
+        import pandas as pd
+
+        ctx_df = pd.DataFrame([{"load": row["load"], "ambient_temp": row["ambient_temp"]}])
+        exp_df = self.aiml.baseline.expected(ctx_df)
+        expected = {
+            b_sig: round(float(exp_df[a_sig].iloc[0]), 3)
+            for b_sig, a_sig in _SENSOR_TO_AIML.items()
+            if a_sig in exp_df.columns
+        }
+
+        raw_flags = self.aiml.latest_flags or {}
+        quality = {
+            b_sig: _QUALITY_MAP.get(raw_flags.get(a_sig, "ok"), "ok")
+            for b_sig, a_sig in _SENSOR_TO_AIML.items()
+        }
+
+        measured = {
+            b_sig: (None if row.get(a_sig) is None else round(float(row[a_sig]), 3))
+            for b_sig, a_sig in _SENSOR_TO_AIML.items()
+        }
+
+        # Aggregate 9 AI/ML components -> 5 Backend UI subsystem components
+        aiml_comps = snap.get("components", {})
+        components: list[dict[str, Any]] = []
+        comp_risks: list[float] = []
+        comp_anomalies: list[float] = []
+        comp_indices: dict[str, float] = {}
+        for bid, bname in _BACKEND_COMP_META:
+            group = _COMP_GROUPS[bid]
+            sub = [aiml_comps[c] for c in group if c in aiml_comps]
+            worst_idx = max((float(s.get("index", 0.0)) for s in sub), default=0.0)
+            worst_z = max((float(s.get("anomaly_score", 0.0)) for s in sub), default=0.0)
+            any_alert = any(bool(s.get("alert", False)) for s in sub)
+            comp_indices[bid] = worst_idx
+            h = _clamp(1.0 - min(worst_idx, 1.0) * 0.95, 0.0, 1.0)
+            r = _clamp(1.0 - h, 0.0, 1.0)
+            if any_alert and r < self.thr["warning_risk"]:
+                r = self.thr["warning_risk"] + 0.05
+                h = 1.0 - r
+            st = "critical" if r >= self.thr["critical_risk"] else ("warning" if (r >= self.thr["warning_risk"] or any_alert) else "normal")
+            components.append({"id": bid, "name": bname, "health": round(h, 3), "status": st, "risk": round(r, 3)})
+            comp_risks.append(r)
+            comp_anomalies.append(worst_z)
+
+        risk = _clamp(max(comp_risks, default=0.0), 0.0, 1.0)
+        health_score = _clamp(min(c["health"] for c in components), 0.0, 1.0)
+        anomaly_norm = _clamp(max(comp_anomalies, default=0.0) / 10.0, 0.0, 1.0)
+
+        dx_raw = self.aiml.latest_diagnosis or {}
+        dx_status = dx_raw.get("status", "normal")
+        diagnosis = None
+        if dx_status == "sensor_fault":
+            faulty = dx_raw.get("faulty_sensors", [])
+            lbl_sens = _AIML_TO_SENSOR.get(faulty[0], faulty[0]) if faulty else "sensor"
+            diagnosis = {
+                "component": None,
+                "failure_mode": "sensor_fault",
+                "label": f"Sensor fault: {lbl_sens}",
+                "confidence": 0.9,
+                "sensor_fault": True,
+                "evidence": dx_raw.get("reasons", [])[:4],
+            }
+        elif dx_status == "alert" or dx_raw.get("likely_source"):
+            src_aiml = dx_raw.get("likely_source")
+            b_comp = _AIML_TO_BACKEND_COMP.get(str(src_aiml), "bearings")
+            fm_mode = str(dx_raw.get("likely_failure_mode") or "degradation")
+            cands = dx_raw.get("failure_candidates", [])
+            conf = float(cands[0].get("score", 0.78)) if cands else 0.78
+            label = FAULTS.get(fm_mode, {}).get("label", fm_mode.replace("_", " ").title())
+            diagnosis = {
+                "component": b_comp,
+                "failure_mode": fm_mode,
+                "label": label,
+                "confidence": round(_clamp(conf, 0.35, 0.98), 2),
+                "sensor_fault": False,
+                "evidence": dx_raw.get("reasons", [])[:4],
+            }
+
+        status = "normal"
+        if risk >= self.thr["critical_risk"] or any(c["status"] == "critical" for c in components):
+            status = "critical"
+        elif risk >= self.thr["warning_risk"] or any(c["status"] == "warning" for c in components) or (diagnosis and not diagnosis["sensor_fault"]):
+            status = "warning"
+
+        # Query real AI/ML forecast on primary affected AI/ML component
+        target_aiml = str(dx_raw.get("likely_source") or "bearing")
+        fc_aiml = self.aiml.forecast(target_aiml)
+        if fc_aiml.get("status") == "degrading" and fc_aiml.get("rul_h") is not None:
+            p50 = float(fc_aiml["rul_h"])
+            p10 = float(fc_aiml.get("rul_low_h") or p50 * 0.75)
+            p90 = float(fc_aiml.get("rul_high_h") or p50 * 1.35)
+            if fc_aiml.get("risk_in_horizon") is not None:
+                risk = _clamp(max(risk, float(fc_aiml["risk_in_horizon"])), 0.0, 1.0)
+        else:
+            p50 = round(max(1.0, NOMINAL_LIFE_H * health_score), 1)
+            p10 = round(max(0.5, p50 * 0.85), 1)
+            p90 = round(min(NOMINAL_LIFE_H * 1.15, p50 * 1.15), 1)
+
+        rul_hours = {"p10": round(min(p10, p50), 1), "p50": round(p50, 1), "p90": round(max(p90, p50), 1)}
+
+        alerts: list[dict[str, Any]] = []
+        now_ms = int(time.time() * 1000)
+        if diagnosis:
+            lvl = "critical" if status == "critical" else "warning"
+            alerts.append({
+                "id": f"{diagnosis['failure_mode']}-{self._tick}",
+                "level": lvl,
+                "message": diagnosis["label"] if diagnosis["sensor_fault"] else f"{diagnosis['label']} developing in {diagnosis['component']}",
+                "ts": now_ms,
+            })
+
+        # Run the 4 AI/ML intelligent agents (Diagnosis, Prediction, Simulation, Maintenance)
+        adv_rec = self.aiml.advise(target_aiml)
+        self.agent_service.run_cycle(
+            snapshot=snap,
+            diagnosis=dx_raw,
+            forecast=fc_aiml,
+            recommendation=adv_rec,
+        )
+
+        state: dict[str, Any] = {
+            "ts": now_ms,
+            "tick": self._tick,
+            "scenario": scenario,
+            "status": status,
+            "health_score": round(health_score, 3),
+            "anomaly_score": round(anomaly_norm, 3),
+            "risk": round(risk, 3),
+            "rul_hours": rul_hours,
+            "telemetry": {
+                **measured,
+                "speed_rpm": round(speed_rpm, 1),
+                "ambient_temp_c": round(amb, 1),
+                "load_pct": round(load_pct, 1),
+            },
+            "expected": expected,
+            "quality": quality,
+            "components": components,
+            "diagnosis": diagnosis,
+            "alerts": alerts,
+            "cycle_ms": round((time.perf_counter() - t0) * 1000.0, 3),
+            "playing": True,
+            "speed": 1.0,
+        }
+        self._last_telemetry = {k: v for k, v in measured.items() if v is not None}
+        self._history.append(state)
+        return state
+
+    def recommendation(self) -> dict[str, Any]:
+        s = self._current
+        dx = s["diagnosis"]
+        comp = dx["component"] if dx and not dx["sensor_fault"] else None
+        if dx and dx["sensor_fault"]:
+            sensor = dx["label"].split("Sensor fault: ")[-1]
+            return {
+                "action": f"Inspect and recalibrate: {sensor} (pump hardware healthy)",
+                "urgency": "warning",
+                "component": None,
+                "confidence": dx["confidence"],
+                "explanation": [f"Diagnosis: {dx['label']}", *dx["evidence"]],
+                "cost_if_ignored_usd": 0,
+            }
+        target = comp or "pump"
+        action = (
+            f"Stop and service {target} now"
+            if s["status"] == "critical"
+            else (f"Schedule {target} maintenance within 72h" if s["status"] == "warning" else "Continue normal operation")
+        )
+        expl = (
+            [
+                f"Diagnosis: {dx['label']}",
+                *dx["evidence"],
+                f"Estimated RUL {s['rul_hours']['p50']} h (P10 {s['rul_hours']['p10']}, P90 {s['rul_hours']['p90']})",
+                f"Failure risk {s['risk']:.0%}",
+            ]
+            if dx and s["status"] != "normal"
+            else ["All signals track physics-informed RidgeCV baseline expectation."]
+        )
+        return {
+            "action": action,
+            "urgency": s["status"],
+            "component": comp,
+            "confidence": dx["confidence"] if dx else 0.92,
+            "explanation": expl,
+            "cost_if_ignored_usd": int(round(s["risk"] * self.costs["failure_usd"])) if s["status"] != "normal" else 0,
+        }
+
+    def whatif(
+        self,
+        load_delta_pct: float = 0,
+        ambient_delta_c: float = 0,
+        delay_maintenance_days: float = 0,
+    ) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        s = self._current
+        rul0, risk0 = float(s["rul_hours"]["p50"]), float(s["risk"])
+        load_factor = _clamp(1.0 + float(load_delta_pct) / 100.0, 0.3, 1.5)
+
+        # Evaluate copy-only projection using AI/ML acceleration law
+        target_aiml = str((self.aiml.latest_diagnosis or {}).get("likely_source") or "bearing")
+        sim_out = self.aiml.what_if(
+            target_aiml,
+            load_factor=load_factor,
+            ambient_delta=float(ambient_delta_c),
+            hours=48,
+        )["modified"]
+
+        # Combine physical load^3 acceleration with maintenance delay for 14-day Backend trajectory
+        accel = (load_factor ** 3.0) * max(0.1, 1.0 + 0.02 * float(ambient_delta_c))
+        rul1 = max(1.0, rul0 / accel - float(delay_maintenance_days) * 24.0)
+        risk1 = _clamp(1.0 - (1.0 - risk0) ** (rul0 / rul1), 0.0, 1.0)
+        if sim_out.get("hours_to_limit") is not None:
+            rul1 = min(rul1, max(1.0, float(sim_out["hours_to_limit"]) * 1.5))
+
+        def pack(rul: float, rsk: float) -> dict[str, Any]:
+            dt = (1.0 - rsk) * self.costs["planned_downtime_hours"] + rsk * self.costs["failure_downtime_hours"]
+            cost = (1.0 - rsk) * self.costs["planned_maintenance_usd"] + rsk * self.costs["failure_usd"]
+            return {"rul_hours": round(rul, 1), "risk": round(rsk, 3), "downtime_hours": round(dt, 1), "cost_usd": int(round(cost))}
+
+        def _risk_only(lf: float, ad: float, dd: float) -> float:
+            acc = (lf ** 3.0) * max(0.1, 1.0 + 0.02 * ad)
+            r_eff = max(1.0, rul0 / acc - dd * 24.0)
+            return _clamp(1.0 - (1.0 - risk0) ** (rul0 / r_eff), 0.0, 1.0)
+
+        factors = [
+            {"name": "Operating load", "weight": round(_risk_only(load_factor, 0.0, 0.0) - risk0, 3)},
+            {"name": "Ambient temperature", "weight": round(_risk_only(1.0, float(ambient_delta_c), 0.0) - risk0, 3)},
+            {"name": "Maintenance delay", "weight": round(_risk_only(1.0, 0.0, float(delay_maintenance_days)) - risk0, 3)},
+        ]
+        traj = [
+            {
+                "day": d,
+                "baseline_risk": round(_clamp(1.0 - (1.0 - risk0) ** (1.0 + d * 24.0 / max(rul0, 1.0)), 0.0, 1.0), 3),
+                "scenario_risk": round(_clamp(1.0 - (1.0 - risk1) ** (1.0 + d * 24.0 / max(rul1, 1.0)), 0.0, 1.0), 3),
+            }
+            for d in range(15)
+        ]
+
+        comp = (s["diagnosis"] or {}).get("component") or "pump"
+        crit, warn = self.thr["critical_risk"], self.thr["warning_risk"]
+        rec = (
+            f"Schedule {comp} replacement immediately"
+            if risk1 >= crit
+            else (f"Schedule {comp} maintenance within 72 hours" if risk1 >= warn else "Continue monitoring")
+        )
+        return {
+            "inputs": {
+                "load_delta_pct": load_delta_pct,
+                "ambient_delta_c": ambient_delta_c,
+                "delay_maintenance_days": delay_maintenance_days,
+            },
+            "baseline": pack(rul0, risk0),
+            "result": pack(rul1, risk1),
+            "recommendation": rec,
+            "factors": factors,
+            "trajectory": traj,
+            "compute_ms": round((time.perf_counter() - t0) * 1000.0, 3),
+        }
+
+    def forecast(self, n: int = 120) -> dict[str, Any]:
+        h = self.history(n)
+        return {
+            "rul_hours": self._current["rul_hours"],
+            "risk": self._current["risk"],
+            "series": [
+                {
+                    "tick": x["tick"],
+                    "risk": x["risk"],
+                    "rul_p50": x["rul_hours"]["p50"],
+                    "rul_p10": x["rul_hours"]["p10"],
+                    "rul_p90": x["rul_hours"]["p90"],
+                }
+                for x in h
+            ],
+        }
+
+    def rul_vs_truth(self, n: int = 300) -> dict[str, Any]:
+        rows = list(self.truth.rows)[-n:]
+        series = [
+            {
+                "tick": r["tick"],
+                "scenario": r["scenario"],
+                "truth_rul": round(r["truth_rul"], 1),
+                "predicted_p50": r["p50"],
+                "predicted_p10": r["p10"],
+                "predicted_p90": r["p90"],
+            }
+            for r in rows
+        ]
+        if not rows:
+            return {"series": [], "summary": {"mae_h": None, "coverage": None, "n": 0}, "note": NOTE_TRUTH}
+        mae = sum(abs(r["p50"] - r["truth_rul"]) for r in rows) / len(rows)
+        cov = sum(1 for r in rows if r["p10"] <= r["truth_rul"] <= r["p90"]) / len(rows)
+        return {"series": series, "summary": {"mae_h": round(mae, 1), "coverage": round(cov, 3), "n": len(rows)}, "note": NOTE_TRUTH}
+
+    def metrics(self) -> dict[str, Any]:
+        rows = list(self.truth.rows)
+        out: dict[str, Any] = {
+            "samples": len(rows),
+            "precision": None,
+            "recall": None,
+            "f1": None,
+            "false_alarm_rate": None,
+            "detection_latency_s": None,
+            "rul_mae_h": None,
+            "warning_lead_time_h": None,
+        }
+        if not rows:
+            return out
+        tp = sum(1 for r in rows if r["fault_active"] and r["detected"])
+        fp = sum(1 for r in rows if not r["fault_active"] and r["detected"])
+        fn = sum(1 for r in rows if r["fault_active"] and not r["detected"])
+        tn = sum(1 for r in rows if not r["fault_active"] and not r["detected"])
+        if tp + fp:
+            out["precision"] = round(tp / (tp + fp), 3)
+        if tp + fn:
+            out["recall"] = round(tp / (tp + fn), 3)
+        if out["precision"] is not None and out["recall"] is not None and (out["precision"] + out["recall"]):
+            out["f1"] = round(2 * out["precision"] * out["recall"] / (out["precision"] + out["recall"]), 3)
+        if fp + tn:
+            out["false_alarm_rate"] = round(fp / (fp + tn), 3)
+        out["rul_mae_h"] = self.rul_vs_truth(len(rows))["summary"]["mae_h"]
+        lat, lead = [], []
+        for ep in self.truth.episodes.values():
+            if ep["first_detect"] is not None:
+                lat.append((ep["first_detect"] - ep["start"]) * SAMPLE_SECONDS)
+            if ep["first_warn"] is not None:
+                lead.append((ep["start"] + FAULT_TICKS - ep["first_warn"]) * HOURS_PER_TICK)
+        if lat:
+            out["detection_latency_s"] = round(sum(lat) / len(lat), 1)
+        if lead:
+            out["warning_lead_time_h"] = round(sum(lead) / len(lead), 1)
+        return out

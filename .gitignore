@@ -24,13 +24,17 @@ htmlcov/
 .ruff_cache/
 .mypy_cache/
 
-# Node / Frontend artifacts (if built separately)
+# Node / Frontend artifacts
 node_modules/
 frontend/dist/
+Frontend/dist/
 
-# Local SQLite & temporary outputs
+# Local SQLite, logs & temporary outputs
+*.db
 *.db-journal
 *.tmp
 *.log
+logs/**/*.log
+Backend/logs/**/*.log
 .DS_Store
 Thumbs.db

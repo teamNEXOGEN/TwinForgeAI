@@ -31,7 +31,9 @@ export default function MetricsPanel({ metrics }) {
           {ROWS.map(([label, key, fmt]) => (
             <div className="kpi" key={key}>
               <div className="label">{label}</div>
-              <div className="value">{metrics[key] === null || metrics[key] === undefined ? '–' : fmt(metrics[key])}</div>
+              <div className="value">
+                {metrics[key] === null || metrics[key] === undefined ? '–' : fmt(metrics[key])}
+              </div>
             </div>
           ))}
         </div>

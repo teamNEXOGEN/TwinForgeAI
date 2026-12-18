@@ -159,6 +159,7 @@ class RULForecaster:
         self.model_high = HistGradientBoostingRegressor(loss="quantile", quantile=0.95, **common)
         self.risk_calibrator = RiskCalibrator(method="isotonic")
         self.cqr_scale: float = 1.0
+        self.cqr_scale_by_comp: dict[int, float] = {}
         self.is_fitted = False
 
     def _raw_horizon_prob(
@@ -195,11 +196,26 @@ class RULForecaster:
         q_hi = np.maximum(q_med, self.model_high.predict(X_cal))
         q_lo = np.minimum(q_lo, q_med)
 
-        scale_denom = np.maximum.reduce([q_hi - q_lo, 0.15 * q_med, np.full_like(q_med, 1.0)])
+        scale_denom = np.maximum.reduce([q_hi - q_lo, 0.15 * q_med, np.full_like(q_med, 2.5)])
         nonconf = np.maximum(q_lo - y_cal, y_cal - q_hi) / scale_denom
         n = len(nonconf)
         level = min(0.99, self.confidence * (1.0 + 1.0 / max(n, 1)))
         self.cqr_scale = float(max(0.0, np.quantile(nonconf, level)))
+
+        self.cqr_scale_by_comp = {}
+        if X_cal.shape[1] >= 22:
+            comp_ids = np.rint(X_cal[:, -1]).astype(int)
+            # Time-series samples within each validation run are serially correlated,
+            # so use a conservative effective sample quantile at the component level.
+            lvl_c = min(0.995, self.confidence + (1.0 - self.confidence) * 0.45)
+            for cid in np.unique(comp_ids):
+                if cid < 0:
+                    continue
+                mask = comp_ids == cid
+                nc_c = nonconf[mask]
+                if len(nc_c) >= 10:
+                    comp_q = float(max(0.0, np.quantile(nc_c, lvl_c)))
+                    self.cqr_scale_by_comp[int(cid)] = max(self.cqr_scale, comp_q)
 
         pad = self.cqr_scale * scale_denom
         rul_lo = np.maximum(0.0, q_lo - pad)
@@ -236,8 +252,10 @@ class RULForecaster:
         q_lo = float(max(0.0, min(q_med, self.model_low.predict(feats)[0])))
         q_hi = float(max(q_med, self.model_high.predict(feats)[0]))
 
-        scale_denom = max(q_hi - q_lo, 0.15 * q_med, 1.0)
-        pad = self.cqr_scale * scale_denom
+        scale_denom = max(q_hi - q_lo, 0.15 * q_med, 2.5)
+        comp_key = int(round(float(feats[0, -1]))) if feats.shape[1] >= 22 else -1
+        cqr_scale = float(self.cqr_scale_by_comp.get(comp_key, self.cqr_scale))
+        pad = cqr_scale * scale_denom
         rul_low = float(max(0.0, q_lo - pad))
         rul_high = float(max(q_med, q_hi + pad))
 
@@ -276,6 +294,7 @@ class RULForecaster:
                 "model_high": self.model_high,
                 "risk_calibrator": self.risk_calibrator,
                 "cqr_scale": self.cqr_scale,
+                "cqr_scale_by_comp": self.cqr_scale_by_comp,
             },
             out_path,
         )
@@ -297,5 +316,6 @@ class RULForecaster:
         obj.model_high = payload["model_high"]
         obj.risk_calibrator = payload["risk_calibrator"]
         obj.cqr_scale = float(payload["cqr_scale"])
+        obj.cqr_scale_by_comp = {int(k): float(v) for k, v in payload.get("cqr_scale_by_comp", {}).items()}
         obj.is_fitted = True
         return obj

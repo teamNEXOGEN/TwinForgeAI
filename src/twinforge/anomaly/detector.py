@@ -50,8 +50,11 @@ def score(
         raise ValueError("residuals and sigma share no common signal columns")
 
     sigma_series = _effective_sigma(sig_names, sigma, profile=profile)
-    z = residuals[sig_names] / sigma_series
-    z = z.rolling(smooth, min_periods=min_periods).median()
+    z_raw = residuals[sig_names] / sigma_series
+    z = z_raw.rolling(smooth, min_periods=min_periods).median()
+    # Causal excess volatility catches oscillatory faults (coupling looseness, cavitation jitter)
+    # while staying near zero under steady or smoothly varying healthy loads.
+    z_vol = (z_raw.rolling(smooth, min_periods=min_periods).std().fillna(0.0) - 2.4).clip(lower=0.0) * 1.4
 
     out = pd.DataFrame(index=residuals.index)
     for comp, spec in profile["components"].items():
@@ -61,10 +64,11 @@ def score(
             continue
 
         zc = z[comp_signals]
-        z_uni = zc.abs().max(axis=1)
+        zv = z_vol[comp_signals]
+        z_uni = np.maximum(zc.abs().max(axis=1), zv.max(axis=1))
         valid_count = zc.notna().sum(axis=1)
         if len(comp_signals) >= 2:
-            sum_sq = zc.fillna(0.0).pow(2).sum(axis=1)
+            sum_sq = zc.fillna(0.0).pow(2).sum(axis=1) + zv.pow(2).sum(axis=1)
             denom = 1.0 + 0.25 * (valid_count - 1).clip(lower=0)
             z_multi = 1.55 * np.sqrt(sum_sq / denom)
             z_multi = z_multi.where(valid_count > 0, np.nan)

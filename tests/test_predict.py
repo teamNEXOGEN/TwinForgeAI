@@ -51,6 +51,39 @@ class TestPredict(unittest.TestCase):
         self.assertLessEqual(band["low_path"][-1], band["median_path"][-1])
         self.assertLessEqual(band["median_path"][-1], band["high_path"][-1])
 
+    def test_cqr_forecaster_per_component_calibration_and_persistence(self) -> None:
+        from tempfile import TemporaryDirectory
+        from twinforge.predict.forecaster import (
+            PUMP_COMPONENT_INDEX,
+            RULForecaster,
+            extract_rul_features,
+        )
+
+        rng = np.random.default_rng(123)
+        X_rows, y_vals = [], []
+        for comp, cid in [("bearing", PUMP_COMPONENT_INDEX["bearing"]), ("suction_line", PUMP_COMPONENT_INDEX["suction_line"])]:
+            for rep in range(12):
+                slope = rng.uniform(0.015, 0.03)
+                series = np.clip(np.arange(180) * (slope / 60.0) + rng.normal(0.0, 0.005, 180), 0.0, 1.5)
+                X_rows.append(extract_rul_features(series, sample_seconds=60.0, component=comp))
+                y_vals.append(max(0.0, (1.0 - series[-1]) / slope + (4.0 if cid == 8 else 0.5) * rng.normal()))
+        X = np.vstack(X_rows)
+        y = np.asarray(y_vals, dtype=float)
+        fc = RULForecaster(confidence=0.92, horizon_h=24.0, random_state=7).fit(X, y, X_val=X, y_rul_val=y)
+        self.assertIn(PUMP_COMPONENT_INDEX["bearing"], fc.cqr_scale_by_comp)
+        self.assertIn(PUMP_COMPONENT_INDEX["suction_line"], fc.cqr_scale_by_comp)
+
+        with TemporaryDirectory() as tmp:
+            fc.save(tmp)
+            loaded = RULForecaster.load(tmp)
+            self.assertEqual(loaded.cqr_scale_by_comp, fc.cqr_scale_by_comp)
+            sample = np.linspace(0.1, 0.65, 120)
+            p1 = fc.predict(sample, sample_seconds=60.0, component="suction_line")
+            p2 = loaded.predict(sample, sample_seconds=60.0, component="suction_line")
+            self.assertAlmostEqual(p1["rul_h"], p2["rul_h"], places=6)
+            self.assertLessEqual(p2["rul_low_h"], p2["rul_h"])
+            self.assertLessEqual(p2["rul_h"], p2["rul_high_h"])
+
 
 if __name__ == "__main__":
     unittest.main()

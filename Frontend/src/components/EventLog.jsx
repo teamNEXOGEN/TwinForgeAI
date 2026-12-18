@@ -9,8 +9,11 @@ export default function EventLog() {
       <h2>Event log</h2>
       <div className="eventlog">
         {(!data || data.length === 0) && <div className="muted">No events yet.</div>}
-        {data?.map((e) => (
-          <div key={e.ts}><span className="muted mono">{formatTime(e.ts)}</span> {e.message}</div>
+        {data?.map((e, idx) => (
+          <div key={`${e.ts}-${idx}`}>
+            <span className="muted mono">{formatTime(e.ts)}</span>{' '}
+            {e.message || `${e.kind || 'event'}${e.component ? `: ${e.component}` : ''}`}
+          </div>
         ))}
       </div>
     </div>

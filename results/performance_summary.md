@@ -19,22 +19,22 @@
 
 | Scenario | Lead time (h) | RUL MAE early | RUL MAE late | Coverage | Missed rate | Brier |
 |---|---:|---:|---:|---:|---:|---:|
-| bearing_wear | 29.77 | 2.19 | 1.88 | 0.9000 | 0.0000 | 0.0951 |
-| cavitation | 29.77 | 1.58 | 2.58 | 0.8000 | 0.0000 | 0.0250 |
-| overheating | 32.77 | 0.87 | 1.08 | 0.9091 | 0.0000 | 0.0123 |
-| seal_leakage | 26.77 | 1.09 | 1.76 | 1.0000 | 0.0000 | 0.0156 |
-| suction_blockage | 35.77 | 4.58 | 3.44 | 0.2500 | 0.0000 | 0.1534 |
-| shaft_misalignment | 32.77 | 2.83 | 0.63 | 1.0000 | 0.0000 | 0.0128 |
-| coupling_looseness | 29.77 | 3.65 | 1.78 | 0.9000 | 0.0000 | 0.1450 |
-| volute_erosion | 32.77 | 3.12 | 0.63 | 0.9091 | 0.0000 | 0.0521 |
-| wear_ring_clearance | 29.77 | 1.43 | 3.58 | 0.7000 | 0.0000 | 0.0149 |
+| bearing_wear | 29.77 | 2.19 | 1.88 | 1.0000 | 0.0000 | 0.0608 |
+| cavitation | 29.77 | 1.58 | 2.58 | 0.9000 | 0.0000 | 0.0244 |
+| overheating | 32.77 | 0.87 | 1.08 | 1.0000 | 0.0000 | 0.0263 |
+| seal_leakage | 26.77 | 1.09 | 1.76 | 1.0000 | 0.0000 | 0.0254 |
+| suction_blockage | 35.77 | 4.58 | 3.44 | 1.0000 | 0.0000 | 0.1148 |
+| shaft_misalignment | 32.77 | 2.83 | 0.63 | 1.0000 | 0.0000 | 0.0150 |
+| coupling_looseness | 29.77 | 3.65 | 1.78 | 1.0000 | 0.0000 | 0.0685 |
+| volute_erosion | 32.77 | 3.12 | 0.63 | 1.0000 | 0.0000 | 0.0270 |
+| wear_ring_clearance | 29.77 | 1.43 | 3.58 | 0.9000 | 0.0000 | 0.0518 |
 
 ## Latency Benchmarks
 
 | Measure | Median (ms) | 95th percentile (ms) | Worst (ms) | Target (ms) | Pass |
 |---|---:|---:|---:|---:|---|
-| sync_latency | 79.91 | 96.15 | 139.42 | 1000.0 | True |
-| whatif_response | 21.24 | 25.12 | 45.91 | 2000.0 | True |
+| sync_latency | 69.91 | 95.75 | 138.90 | 1000.0 | True |
+| whatif_response | 19.52 | 23.57 | 27.20 | 2000.0 | True |
 
 ## Evaluation Scope & Limitations
 
