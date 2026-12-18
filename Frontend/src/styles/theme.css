@@ -1,19 +1,15 @@
 :root {
-  color-scheme: dark;
-  --bg: #0b1017;
-  --bg-elev: #121923;
-  --bg-elev-2: #192231;
-  --bg-elev-3: #202b3d;
-  --border: #263245;
-  --border-strong: #374963;
-  --text: #edf3fa;
-  --text-dim: #95a3b8;
-  --accent: #38bdf8;
-  --accent-soft: #10324a;
-  --ok: #2fb67c;
-  --warn: #f0a02b;
-  --crit: #e5484d;
-  --radius: 10px;
-  --font: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --bg-void: #030a14;
+  --bg-panel: rgba(7, 22, 43, 0.78);
+  --bg-panel-elevated: rgba(10, 32, 62, 0.88);
+  --border-hud: rgba(56, 189, 248, 0.28);
+  --border-hud-strong: rgba(34, 229, 168, 0.55);
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --accent-cyan: #38bdf8;
+  --accent-emerald: #22e5a8;
+  --accent-amber: #fbbf24;
+  --accent-rose: #fb7185;
+  --glow-cyan: 0 0 24px rgba(56, 189, 248, 0.22);
+  --glow-emerald: 0 0 22px rgba(34, 229, 168, 0.24);
 }

@@ -1,159 +1,97 @@
-import { useEffect, useState } from 'react';
-import { useTwin } from '../TwinContext.jsx';
-import { useRecommendation } from '../hooks/useRecommendation.js';
-import { api } from '../api.js';
-import LoadingSpinner from '../components/LoadingSpinner.jsx';
-import StaleDataBanner from '../components/StaleDataBanner.jsx';
-import PumpSchematic from '../components/PumpSchematic.jsx';
-import ComponentTiles from '../components/ComponentTiles.jsx';
-import TelemetryChart from '../components/TelemetryChart.jsx';
-import HealthChart from '../components/HealthChart.jsx';
-import RiskRulChart from '../components/RiskRulChart.jsx';
-import AnomalyAlerts from '../components/AnomalyAlerts.jsx';
-import DiagnosisPanel from '../components/DiagnosisPanel.jsx';
-import RecommendationCard from '../components/RecommendationCard.jsx';
-import ScenarioInjector from '../components/ScenarioInjector.jsx';
-import ReplayControls from '../components/ReplayControls.jsx';
-import EventLog from '../components/EventLog.jsx';
-import FailureModePanel from '../components/FailureModePanel.jsx';
-import ComponentGraphView from '../components/ComponentGraphView.jsx';
-import ExportReportButton from '../components/ExportReportButton.jsx';
-import { formatNumber, formatPercent } from '../utils/format.js';
-import { computePumpHydraulics } from '../utils/pumpMetrics.js';
+import React, { useState } from 'react';
+import { Box, Chip, Stack, Typography } from '@mui/material';
+import { Header } from '../components/Header';
+import { PumpSchematic } from '../components/PumpSchematic';
 
-export default function Dashboard() {
-  const { state, history, stale, ageMs } = useTwin();
-  const { recommendation, decide, pending, decision } = useRecommendation();
-  const [modes, setModes] = useState({});
-  const [graph, setGraph] = useState(null);
-  const [selectedComp, setSelectedComp] = useState(null);
+const COMPONENTS = [
+  { id: 'impeller', label: 'Centrifugal Impeller', desc: 'Transfers rotational kinetic energy to fluid with curved vanes.', health: 'NORMAL · 98%' },
+  { id: 'volute', label: 'Volute Casing', desc: 'Converts high-velocity discharge flow into static pressure head.', health: 'NORMAL · 99%' },
+  { id: 'seal', label: 'Mechanical Seal', desc: 'Prevents axial leakage along the rotating drive shaft.', health: 'NORMAL · 96%' },
+  { id: 'bearings', label: 'Shaft Bearings', desc: 'Supports radial and axial loads across DE/NDE housings.', health: 'NORMAL · 95%' },
+  { id: 'motor', label: 'Drive Motor', desc: 'Converts electrical power into shaft torque at ~2900 RPM nominal speed.', health: 'NORMAL · 97%' },
+];
 
-  useEffect(() => {
-    api.getFailureModes().then(setModes).catch(() => {});
-    api.getGraph().then(setGraph).catch(() => {});
-  }, []);
-
-  if (!state) return <LoadingSpinner label="Connecting to twin…" />;
-  const t = state.telemetry || {};
-  const exp = state.expected || {};
-  const hyd = computePumpHydraulics(t, exp);
-  const highLoadNormal = t.load_pct >= 80 && state.status === 'normal';
+export function Dashboard({ onNavigate }) {
+  const [selectedId, setSelectedId] = useState('motor');
+  const active = COMPONENTS.find((c) => c.id === selectedId) || COMPONENTS[4];
 
   return (
-    <>
-      <StaleDataBanner stale={stale} ageMs={ageMs} />
-      <main className="page">
-        <div className="page-head">
-          <div>
-            <h1>Centrifugal Water Pump Operations Twin</h1>
-            <div className="page-sub">
-              Load-conditioned monitoring, causal fault isolation, RUL uncertainty &amp; human-reviewed actions
-            </div>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            {highLoadNormal && (
-              <span className="pill normal" data-testid="high-load-envelope">
-                <span className="dot" aria-hidden="true" />
-                High load within expected envelope
-              </span>
-            )}
-            <ExportReportButton state={state} recommendation={recommendation} />
-          </div>
-        </div>
+    <Box sx={{ maxWidth: 1320, mx: 'auto', px: { xs: 1.5, md: 3 }, py: 2.5 }}>
+      <Header activeRoute="dashboard" onNavigate={onNavigate} />
 
-        <section className="card" aria-label="Pump key performance indicators">
-          <div className="kpis">
-            <div className="kpi">
-              <div className="label">Health score</div>
-              <div className="value" data-testid="kpi-health">{formatPercent(state.health_score)}</div>
-              <div className="sub">component-weighted</div>
-            </div>
-            <div className="kpi">
-              <div className="label">Anomaly score</div>
-              <div className="value" data-testid="kpi-anomaly">{formatNumber(state.anomaly_score, 2)}</div>
-              <div className="sub">residual vs expected</div>
-            </div>
-            <div className="kpi">
-              <div className="label">Failure risk</div>
-              <div className="value" data-testid="kpi-risk">{formatPercent(state.risk)}</div>
-              <div className="sub">calibrated horizon</div>
-            </div>
-            <div className="kpi">
-              <div className="label">Operating load</div>
-              <div className="value">{formatNumber(t.load_pct, 0)}%</div>
-              <div className="sub">ambient {formatNumber(t.ambient_temp_c, 0)} °C · {formatNumber(t.speed_rpm, 0)} rpm</div>
-            </div>
-          </div>
+      <Box className="tf-hud-card" sx={{ p: { xs: 2, md: 2.5 } }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}>
+          <Typography variant="overline" sx={{ color: '#94a3b8', letterSpacing: 1.4, fontWeight: 700 }}>
+            PUMP DIGITAL TWIN
+          </Typography>
+          <Typography variant="caption" sx={{ color: '#38bdf8', fontWeight: 600 }}>
+            Inspecting: {active.label}
+          </Typography>
+        </Stack>
 
-          <div className="duty-strip" aria-label="Centrifugal hydraulic duty point" data-testid="hydraulic-duty-strip">
-            <div className="duty-item">
-              <span className="label">Total Dynamic Head (ΔP)</span>
-              <span className="val">{hyd.deltaP !== null ? `${hyd.deltaP} bar (${hyd.headMeters} m)` : '–'}</span>
-              <span className="muted" style={{ fontSize: 11 }}>{hyd.expDeltaP !== null ? `Expected ${hyd.expDeltaP} bar` : 'Hydraulic head'}</span>
-            </div>
-            <div className="duty-item">
-              <span className="label">Flow vs Expected</span>
-              <span className="val">{t.flow_m3h !== undefined ? `${formatNumber(t.flow_m3h, 1)} m³/h` : '–'}</span>
-              <span className="muted" style={{ fontSize: 11 }}>
-                {hyd.flowDeviationPct !== null ? `${hyd.flowDeviationPct >= 0 ? '+' : ''}${hyd.flowDeviationPct}% vs duty curve` : 'BEP tracking'}
-              </span>
-            </div>
-            <div className="duty-item">
-              <span className="label">NPSH / Suction Margin</span>
-              <span className="val" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span>{t.suction_pressure_bar !== undefined ? `${formatNumber(t.suction_pressure_bar, 2)} bar` : '–'}</span>
-                <span className={`badge ${hyd.npshTone}`}>{hyd.npshStatus}</span>
-              </span>
-              <span className="muted" style={{ fontSize: 11 }}>Cavitation threshold check</span>
-            </div>
-            <div className="duty-item">
-              <span className="label">Est. Hydraulic Power</span>
-              <span className="val">{hyd.hydraulicPowerKw !== null ? `${hyd.hydraulicPowerKw} kW` : '–'}</span>
-              <span className="muted" style={{ fontSize: 11 }}>P_hyd = Q · ΔP</span>
-            </div>
-          </div>
-        </section>
+        <PumpSchematic />
 
-        <div className="grid cols-3">
-          <div className="grid">
-            <PumpSchematic
-              components={state.components}
-              telemetry={t}
-              status={state.status}
-              rootCause={state.diagnosis?.component}
-              selectedId={selectedComp}
-              onSelect={setSelectedComp}
-            />
-            <ComponentTiles
-              components={state.components}
-              selectedId={selectedComp}
-              onSelect={setSelectedComp}
-            />
-          </div>
-          <div className="grid">
-            <TelemetryChart history={history} quality={state.quality} />
-            <HealthChart history={history} />
-            <RiskRulChart history={history} rul={state.rul_hours} />
-          </div>
-          <div className="grid">
-            <AnomalyAlerts alerts={state.alerts} />
-            <DiagnosisPanel diagnosis={state.diagnosis} />
-            <RecommendationCard recommendation={recommendation} onDecide={decide} pending={pending} decision={decision} />
-          </div>
-        </div>
+        <Stack direction="row" spacing={1} flexWrap="wrap" sx={{ mt: 2, mb: 2 }}>
+          {COMPONENTS.map((comp) => {
+            const isSelected = comp.id === selectedId;
+            return (
+              <Box
+                key={comp.id}
+                component="button"
+                type="button"
+                onClick={() => setSelectedId(comp.id)}
+                className={isSelected ? 'tf-pill-active' : ''}
+                sx={{
+                  px: 1.8,
+                  py: 0.7,
+                  borderRadius: '999px',
+                  border: '1px solid rgba(148, 163, 184, 0.25)',
+                  background: isSelected ? undefined : 'rgba(10, 27, 50, 0.65)',
+                  color: isSelected ? '#f8fafc' : '#cbd5e1',
+                  fontSize: '0.84rem',
+                  fontWeight: isSelected ? 700 : 500,
+                  cursor: 'pointer',
+                  transition: 'all 150ms ease',
+                }}
+              >
+                {comp.label}
+              </Box>
+            );
+          })}
+        </Stack>
 
-        <div className="grid cols-2">
-          <div className="grid">
-            <ScenarioInjector current={state.scenario} />
-            <ReplayControls playing={state.playing} speed={state.speed} />
-          </div>
-          <div className="grid">
-            <ComponentGraphView graph={graph} components={state.components} rootCause={state.diagnosis?.component} />
-            <FailureModePanel modes={modes} active={state.diagnosis?.failure_mode} />
-            <EventLog />
-          </div>
-        </div>
-      </main>
-    </>
+        <Box
+          className="tf-hud-card"
+          sx={{
+            p: 2,
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 2,
+          }}
+        >
+          <Box>
+            <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+              {active.label}
+            </Typography>
+            <Typography variant="body2" sx={{ color: 'var(--text-secondary)' }}>
+              {active.desc}
+            </Typography>
+          </Box>
+          <Chip
+            label={active.health}
+            sx={{
+              backgroundColor: 'rgba(34, 229, 168, 0.16)',
+              color: '#22e5a8',
+              border: '1px solid rgba(34, 229, 168, 0.45)',
+              fontWeight: 700,
+            }}
+          />
+        </Box>
+      </Box>
+    </Box>
   );
 }
+
+export default Dashboard;

@@ -1,9 +1,6 @@
 /*
  * File: TwinForgeAI-main2/Frontend/src/components/PumpSchematic.jsx
  * Description: Holographic 3D CAD visualization of the centrifugal pump & motor digital twin.
- *
- * Dependencies:
- *   npm install three @react-three/fiber @react-three/drei @mui/material
  */
 
 import React, { Suspense, useMemo, useRef } from 'react';
@@ -11,6 +8,7 @@ import { Canvas, useFrame } from '@react-three/fiber';
 import { Edges, Environment, Html, OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import { Box, CircularProgress, Typography, useTheme } from '@mui/material';
+import { useTwinState } from '../hooks/useTwinState';
 
 const STATUS_PALETTE = {
   healthy: { accent: '#22e5a8', glow: '#10b981' },
@@ -45,7 +43,7 @@ function SparkBars({ seed = 1, color = '#22e5a8' }) {
   );
 }
 
-function FlowParticles({ count = 90, axis = 'suction', color = '#38bdf8' }) {
+function FlowParticles({ count = 80, axis = 'suction', color = '#38bdf8' }) {
   const meshRef = useRef();
 
   const seeds = useMemo(() => {
@@ -53,7 +51,7 @@ function FlowParticles({ count = 90, axis = 'suction', color = '#38bdf8' }) {
       offset: (i / count) * Math.PI * 2,
       speed: 0.7 + (i % 7) * 0.12,
       radius: 0.08 + ((i * 13) % 10) * 0.032,
-      angle: i * 2.39996, // golden angle
+      angle: i * 2.39996,
     }));
   }, [count]);
 
@@ -66,24 +64,26 @@ function FlowParticles({ count = 90, axis = 'suction', color = '#38bdf8' }) {
 
     for (let i = 0; i < count; i++) {
       const s = seeds[i];
-      const progress = ((t * s.speed + s.offset) % 1 + 1) % 1;
+      const progress = (((t * s.speed + s.offset) % 1) + 1) % 1;
 
       if (axis === 'suction') {
-        const x = -5.4 + progress * 3.1;
-        const y = Math.cos(s.angle + t * 2) * s.radius;
-        const z = Math.sin(s.angle + t * 2) * s.radius;
-        dummy.position.set(x, y, z);
+        dummy.position.set(
+          -5.4 + progress * 3.1,
+          Math.cos(s.angle + t * 2) * s.radius,
+          Math.sin(s.angle + t * 2) * s.radius
+        );
       } else if (axis === 'discharge') {
-        const x = -1.15 + Math.sin(progress * Math.PI * 0.5) * 0.35;
-        const y = 1.25 + progress * 2.4;
-        const z = Math.cos(s.angle + t * 3) * (s.radius * 0.75);
-        dummy.position.set(x, y, z);
+        dummy.position.set(
+          -1.15 + Math.sin(progress * Math.PI * 0.5) * 0.35,
+          1.25 + progress * 2.4,
+          Math.cos(s.angle + t * 3) * (s.radius * 0.75)
+        );
       } else {
-        // Drive/exhaust energy trail on the right
-        const x = 4.5 + progress * 3.4;
-        const y = 0.25 + Math.sin(progress * Math.PI * 2 + s.angle) * 0.35;
-        const z = Math.cos(s.angle + t * 1.8) * (s.radius * 1.4);
-        dummy.position.set(x, y, z);
+        dummy.position.set(
+          4.5 + progress * 3.4,
+          0.25 + Math.sin(progress * Math.PI * 2 + s.angle) * 0.35,
+          Math.cos(s.angle + t * 1.8) * (s.radius * 1.4)
+        );
       }
 
       const scale = Math.sin(progress * Math.PI) * 0.9 + 0.15;
@@ -143,24 +143,18 @@ function HolographicPumpAssembly({ healthStatus }) {
     if (impellerRef.current) impellerRef.current.rotation.x += delta * speed;
     if (shaftRef.current) shaftRef.current.rotation.x += delta * speed;
     if (rootRef.current) {
-      rootRef.current.rotation.y = THREE.MathUtils.lerp(
-        rootRef.current.rotation.y,
-        -0.28,
-        0.04
-      );
+      rootRef.current.rotation.y = THREE.MathUtils.lerp(rootRef.current.rotation.y, -0.28, 0.04);
     }
   });
 
   return (
     <group ref={rootRef} position={[-0.35, -0.25, 0]}>
-      {/* Baseplate & Feet */}
       <mesh position={[0.5, -1.42, 0]}>
         <boxGeometry args={[8.4, 0.18, 2.3]} />
         <meshStandardMaterial color="#0f2540" transparent opacity={0.75} metalness={0.6} roughness={0.4} />
         <Edges scale={1.002} color="#38bdf8" threshold={15} />
       </mesh>
 
-      {/* Suction Pipe & Flange (-X) */}
       <group position={[-3.25, 0.2, 0]} rotation={[0, 0, Math.PI / 2]}>
         <mesh>
           <cylinderGeometry args={[0.78, 0.78, 2.8, 28, 1, true]} />
@@ -173,7 +167,6 @@ function HolographicPumpAssembly({ healthStatus }) {
         </mesh>
       </group>
 
-      {/* Volute Casing */}
       <group position={[-1.25, 0.2, 0]}>
         <mesh rotation={[0, Math.PI / 2, 0]}>
           <torusGeometry args={[1.38, 0.46, 20, 40]} />
@@ -181,7 +174,6 @@ function HolographicPumpAssembly({ healthStatus }) {
           <Edges color="#60a5fa" threshold={20} />
         </mesh>
 
-        {/* Discharge Nozzle (+Y) */}
         <mesh position={[0.1, 1.82, 0]}>
           <cylinderGeometry args={[0.64, 0.76, 1.25, 24, 1, true]} />
           <meshBasicMaterial color="#38bdf8" transparent opacity={0.32} side={THREE.DoubleSide} />
@@ -192,7 +184,6 @@ function HolographicPumpAssembly({ healthStatus }) {
           <Edges color="#7dd3fc" />
         </mesh>
 
-        {/* Rotating Impeller */}
         <group ref={impellerRef} position={[0.1, 0, 0]}>
           <mesh rotation={[0, 0, Math.PI / 2]}>
             <cylinderGeometry args={[0.36, 0.36, 0.65, 18]} />
@@ -220,7 +211,6 @@ function HolographicPumpAssembly({ healthStatus }) {
         </group>
       </group>
 
-      {/* Shaft & Mechanical Seal / Bearing Housing */}
       <group ref={shaftRef} position={[0.85, 0.2, 0]} rotation={[0, 0, Math.PI / 2]}>
         <mesh>
           <cylinderGeometry args={[0.24, 0.24, 4.4, 20]} />
@@ -228,26 +218,18 @@ function HolographicPumpAssembly({ healthStatus }) {
         </mesh>
       </group>
 
-      {/* Bearing Ring Accent (Health-reactive) */}
       <mesh position={[0.75, 0.2, 0]} rotation={[0, Math.PI / 2, 0]}>
         <torusGeometry args={[0.68, 0.12, 16, 32]} />
-        <meshStandardMaterial
-          color={palette.accent}
-          emissive={palette.glow}
-          emissiveIntensity={1.2}
-        />
+        <meshStandardMaterial color={palette.accent} emissive={palette.glow} emissiveIntensity={1.2} />
       </mesh>
 
-      {/* Finned Induction Drive Motor (+X) */}
       <group position={[3.25, 0.2, 0]}>
-        {/* Motor Core */}
         <mesh rotation={[0, 0, Math.PI / 2]}>
           <cylinderGeometry args={[1.38, 1.38, 3.3, 32]} />
           <meshStandardMaterial {...shellMaterialProps} />
           <Edges color="#38bdf8" threshold={18} />
         </mesh>
 
-        {/* Cooling Ribs */}
         {Array.from({ length: finCount }).map((_, i) => {
           const x = -1.45 + (i / (finCount - 1)) * 2.9;
           return (
@@ -258,7 +240,6 @@ function HolographicPumpAssembly({ healthStatus }) {
           );
         })}
 
-        {/* Terminal Box */}
         <mesh position={[0.15, 1.25, 1.15]}>
           <boxGeometry args={[1.25, 0.95, 0.95]} />
           <meshStandardMaterial {...shellMaterialProps} />
@@ -266,7 +247,6 @@ function HolographicPumpAssembly({ healthStatus }) {
         </mesh>
       </group>
 
-      {/* Flow Particle Streams */}
       <FlowParticles axis="suction" color="#38bdf8" count={80} />
       <FlowParticles axis="discharge" color="#22d3ee" count={65} />
       <FlowParticles axis="exhaust" color={palette.accent} count={85} />
@@ -277,8 +257,7 @@ function HolographicPumpAssembly({ healthStatus }) {
 function HudTelemetryCard({ title, value, unit, accent = '#22e5a8', seed = 1, sx }) {
   return (
     <Box
-      role="img"
-      aria-label="Holographic 3D centrifugal pump visualization"
+      className="tf-hud-card"
       sx={{
         position: 'absolute',
         zIndex: 3,
@@ -286,10 +265,7 @@ function HudTelemetryCard({ title, value, unit, accent = '#22e5a8', seed = 1, sx
         px: 1.5,
         py: 1.1,
         borderRadius: '10px',
-        background: 'linear-gradient(155deg, rgba(8, 25, 46, 0.86), rgba(5, 15, 30, 0.78))',
-        backdropFilter: 'blur(8px)',
         border: `1px solid ${accent}66`,
-        boxShadow: `0 0 18px ${accent}22, inset 0 0 12px rgba(56, 189, 248, 0.08)`,
         pointerEvents: 'none',
         ...sx,
       }}
@@ -314,31 +290,48 @@ function HudTelemetryCard({ title, value, unit, accent = '#22e5a8', seed = 1, sx
   );
 }
 
-export function PumpSchematic({ telemetry = {}, status = 'normal' }) {
+export function PumpSchematic() {
+  const { twinState, loading, error } = useTwinState();
   const theme = useTheme();
 
-  const healthStatus = status === 'normal' ? 'healthy' : status;
+  const healthStatus = twinState?.metadata?.health || twinState?.health || 'healthy';
+  const sensors = twinState?.sensors || {};
   const palette = STATUS_PALETTE[healthStatus] || STATUS_PALETTE.offline;
 
-  const suctionVal = telemetry.suction_pressure_bar ?? 1.9;
-  const dischargeVal = telemetry.discharge_pressure_bar ?? 8.7;
-  const bearingVal = telemetry.bearing_temp_c ?? 44.4;
-  const motorCurrentVal = telemetry.motor_current_a ?? 12.3;
+  const suctionVal = sensors.pressure_in?.value ?? sensors.suction_pressure?.value ?? 1.9;
+  const dischargeVal = sensors.pressure_out?.value ?? sensors.discharge_pressure?.value ?? 8.7;
+  const bearingVal = sensors.bearing_temp_de?.value ?? sensors.bearing_temperature?.value ?? 44.4;
+  const motorCurrentVal = sensors.motor_current?.value ?? sensors.current?.value ?? 12.3;
+
+  if (loading) {
+    return (
+      <Box display="flex" justifyContent="center" alignItems="center" minHeight={420}>
+        <CircularProgress />
+      </Box>
+    );
+  }
+
+  if (error) {
+    return (
+      <Box display="flex" justifyContent="center" alignItems="center" minHeight={420} color="error.main">
+        <Typography>Error loading digital twin data.</Typography>
+      </Box>
+    );
+  }
 
   return (
     <Box
+      className="tf-hud-card"
       sx={{
         position: 'relative',
         width: '100%',
         height: 460,
         borderRadius: '12px',
         overflow: 'hidden',
-        border: '1px solid rgba(56, 189, 248, 0.25)',
         background:
           'radial-gradient(circle at 50% 45%, rgba(14, 116, 144, 0.22), rgba(4, 13, 26, 0.96) 72%)',
       }}
     >
-      {/* SVG Leader Callout Lines */}
       <svg
         viewBox="0 0 1000 460"
         preserveAspectRatio="none"
@@ -351,78 +344,21 @@ export function PumpSchematic({ telemetry = {}, status = 'normal' }) {
           pointerEvents: 'none',
         }}
       >
-        <polyline
-          points="240,145 315,145 340,245"
-          fill="none"
-          stroke="#22e5a8"
-          strokeWidth="2"
-          strokeOpacity="0.8"
-        />
+        <polyline points="240,145 315,145 340,245" fill="none" stroke="#22e5a8" strokeWidth="2" strokeOpacity="0.8" />
         <circle cx="340" cy="245" r="5" fill="#22e5a8" />
-
-        <polyline
-          points="560,115 510,115 485,180"
-          fill="none"
-          stroke="#38bdf8"
-          strokeWidth="2"
-          strokeOpacity="0.8"
-        />
+        <polyline points="560,115 510,115 485,180" fill="none" stroke="#38bdf8" strokeWidth="2" strokeOpacity="0.8" />
         <circle cx="485" cy="180" r="5" fill="#38bdf8" />
-
-        <polyline
-          points="665,215 605,215 575,245"
-          fill="none"
-          stroke="#22e5a8"
-          strokeWidth="2"
-          strokeOpacity="0.8"
-        />
+        <polyline points="665,215 605,215 575,245" fill="none" stroke="#22e5a8" strokeWidth="2" strokeOpacity="0.8" />
         <circle cx="575" cy="245" r="5" fill="#22e5a8" />
-
-        <polyline
-          points="710,335 650,335 615,280"
-          fill="none"
-          stroke="#22e5a8"
-          strokeWidth="2"
-          strokeOpacity="0.8"
-        />
+        <polyline points="710,335 650,335 615,280" fill="none" stroke="#22e5a8" strokeWidth="2" strokeOpacity="0.8" />
         <circle cx="615" cy="280" r="5" fill="#22e5a8" />
       </svg>
 
-      {/* Non-overlapping HUD Cards */}
-      <HudTelemetryCard
-        title="Suction pressure"
-        value={suctionVal}
-        unit="bar"
-        accent="#22e5a8"
-        seed={1.4}
-        sx={{ top: 56, left: 26 }}
-      />
-      <HudTelemetryCard
-        title="Discharge pressure"
-        value={dischargeVal}
-        unit="bar"
-        accent="#38bdf8"
-        seed={3.1}
-        sx={{ top: 28, right: 230 }}
-      />
-      <HudTelemetryCard
-        title="Bearing temperature"
-        value={bearingVal}
-        unit="°C"
-        accent={palette.accent}
-        seed={5.2}
-        sx={{ top: 158, right: 26 }}
-      />
-      <HudTelemetryCard
-        title="Motor current"
-        value={motorCurrentVal}
-        unit="A"
-        accent="#22e5a8"
-        seed={7.7}
-        sx={{ bottom: 44, right: 32 }}
-      />
+      <HudTelemetryCard title="Suction pressure" value={suctionVal} unit="bar" accent="#22e5a8" seed={1.4} sx={{ top: 56, left: 26 }} />
+      <HudTelemetryCard title="Discharge pressure" value={dischargeVal} unit="bar" accent="#38bdf8" seed={3.1} sx={{ top: 28, right: 230 }} />
+      <HudTelemetryCard title="Bearing temperature" value={bearingVal} unit="°C" accent={palette.accent} seed={5.2} sx={{ top: 158, right: 26 }} />
+      <HudTelemetryCard title="Motor current" value={motorCurrentVal} unit="A" accent="#22e5a8" seed={7.7} sx={{ bottom: 44, right: 32 }} />
 
-      {/* 3D Canvas */}
       <Canvas camera={{ position: [0.4, 2.2, 10.6], fov: 42 }} dpr={[1, 2]}>
         <ambientLight intensity={0.45} color="#7dd3fc" />
         <directionalLight position={[6, 8, 7]} intensity={1.8} color="#bae6fd" />
@@ -441,13 +377,7 @@ export function PumpSchematic({ telemetry = {}, status = 'normal' }) {
           <HolographicPumpAssembly healthStatus={healthStatus} />
         </Suspense>
 
-        <OrbitControls
-          enablePan={false}
-          enableZoom={true}
-          minDistance={6.5}
-          maxDistance={16}
-          target={[0.2, 0.05, 0]}
-        />
+        <OrbitControls enablePan={false} enableZoom={true} minDistance={6.5} maxDistance={16} target={[0.2, 0.05, 0]} />
       </Canvas>
     </Box>
   );
