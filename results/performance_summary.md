@@ -33,8 +33,8 @@
 
 | Measure | Median (ms) | 95th percentile (ms) | Worst (ms) | Target (ms) | Pass |
 |---|---:|---:|---:|---:|---|
-| sync_latency | 79.91 | 96.15 | 139.42 | 1000.0 | True |
-| whatif_response | 21.24 | 25.12 | 45.91 | 2000.0 | True |
+| sync_latency | 69.91 | 95.75 | 138.90 | 1000.0 | True |
+| whatif_response | 19.52 | 23.57 | 27.20 | 2000.0 | True |
 
 ## Evaluation Scope & Limitations
 

@@ -1,6 +1,7 @@
 /**
  * Standalone zero-dependency mock API + WebSocket server for TwinForgeAI.
- * Lets the frontend dashboard run without the Python backend.
+ * Serves the full Frontend contract (TwinState + WS /ws/state) AND keeps
+ * compatibility with scripts/smoke_test.py & scripts/load_test.py.
  *
  * Run: node mock/mock_server.js
  */
@@ -20,87 +21,239 @@ function readJson(filename) {
 
 const initialStateTemplate = readJson("mock_state.json");
 const whatifTemplate = readJson("mock_whatif.json");
-const failureModesData = readJson("mock_failure_modes.json");
+const failureModesRaw = readJson("mock_failure_modes.json");
 
-const COMPONENT_LINKS = {
-  motor: ["coupling"],
-  coupling: ["shaft"],
-  shaft: ["bearing", "impeller", "mechanical_seal"],
-  bearing: [],
-  impeller: ["volute_casing", "wear_rings"],
-  volute_casing: [],
-  wear_rings: [],
-  mechanical_seal: [],
-  suction_line: ["impeller"],
+const SCENARIOS = [
+  "normal_operation",
+  "high_load_normal",
+  "bearing_wear",
+  "cavitation",
+  "overheating",
+  "seal_leakage",
+  "sensor_stuck",
+];
+
+const FAULT_COMPONENT = {
+  bearing_wear: "bearings",
+  cavitation: "impeller",
+  overheating: "motor",
+  seal_leakage: "seal",
 };
 
-function makeHealthyState(load = 0.78, ambient = 28.0, ts = new Date().toISOString().slice(0, 19)) {
-  const s = JSON.parse(JSON.stringify(initialStateTemplate));
-  s.timestamp = ts;
-  s.load = load;
-  s.ambient = ambient;
-  s.overall_health = 98.5;
-  s.diagnosis = {
-    status: "normal",
-    likely_source: null,
-    likely_failure_mode: null,
-    faulty_sensors: [],
-    upstream_roots: [],
-    propagation_chains: [],
-    top_signals: [],
-    reasons: [],
-  };
+const COMPONENT_DEFS = [
+  ["motor", "Motor"],
+  ["bearings", "Bearings"],
+  ["impeller", "Impeller"],
+  ["seal", "Mechanical seal"],
+  ["casing", "Casing / volute"],
+];
 
-  for (const sig of Object.keys(s.signals)) {
-    const entry = s.signals[sig];
-    if (sig === "load") {
-      entry.value = load;
-    } else if (sig === "ambient_temp") {
-      entry.value = ambient;
-    } else if (entry.expected !== null) {
-      entry.value = entry.expected;
-    }
-    entry.quality = "ok";
-  }
+const FRONTEND_FAILURE_MODES = {
+  bearing_wear: {
+    label: "Bearing wear",
+    component: "bearings",
+    signature: ["vibration_mm_s rises", "bearing_temp_c rises slowly"],
+  },
+  cavitation: {
+    label: "Cavitation",
+    component: "impeller",
+    signature: ["suction_pressure_bar drops", "vibration_mm_s noisy", "flow_m3h unstable"],
+  },
+  overheating: {
+    label: "Motor overheating",
+    component: "motor",
+    signature: ["bearing_temp_c rises", "motor_current_a rises"],
+  },
+  seal_leakage: {
+    label: "Seal leakage",
+    component: "seal",
+    signature: ["discharge_pressure_bar sags", "flow_m3h slowly drops"],
+  },
+};
 
-  for (const comp of Object.keys(s.components)) {
-    s.components[comp] = {
-      health: 98.5,
-      index: 0.015,
-      anomaly_score: 0.35,
-      alert: false,
-      data_quality: "ok",
-    };
-  }
-  return s;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const rnd = (s) => (Math.random() - 0.5) * 2 * s;
+
+let sim = {
+  scenario: "normal_operation",
+  tick: 0,
+  playing: true,
+  speed: 1,
+  pendingFaultStart: 0,
+  approval: null,
+  lastTimestamp: null,
+};
+
+let legacyState = JSON.parse(JSON.stringify(initialStateTemplate));
+let history = [];
+let evalSeries = [];
+let events = [];
+
+function addEvent(level, message) {
+  events.unshift({ ts: Date.now(), level, message });
+  events = events.slice(0, 100);
 }
 
-let state = JSON.parse(JSON.stringify(initialStateTemplate));
-let events = [
-  {
-    ts: state.timestamp,
-    kind: "alert",
-    component: "bearing",
-    likely_source: "bearing",
-    likely_failure_mode: "bearing_wear",
-  },
-];
-let maintenanceHistory = [
-  { ts: "2026-12-20T09:00:00", component: "bearing", work: "lubrication" },
-];
-let reviewOverrides = {};
-let replayTimer = null;
-let replaySpeedMs = 1000;
-let replayStep = 0;
+function stepTwin() {
+  sim.tick += 1;
+  const t = sim.tick;
+  const sc = sim.scenario;
+  const fault = FAULT_COMPONENT[sc];
+  const p = fault ? clamp((t - sim.pendingFaultStart) / 90, 0, 1) : 0;
+  const heavy = sc === "high_load_normal";
+  const load = heavy ? 92 + rnd(2) : 60 + 8 * Math.sin(t / 25) + rnd(1.5);
+  const ambient = 28 + 4 * Math.sin(t / 60);
+
+  const exp = {
+    vibration_mm_s: 1.6 + load * 0.008,
+    bearing_temp_c: 40 + load * 0.3 + (ambient - 28) * 0.5,
+    motor_current_a: 15 + load * 0.43,
+    discharge_pressure_bar: 5.6 - load * 0.006,
+    suction_pressure_bar: 1.7,
+    flow_m3h: 40 + load * 1.3,
+    speed_rpm: 2900,
+  };
+
+  const m = {};
+  for (const k of Object.keys(exp)) {
+    m[k] = exp[k] + rnd(exp[k] * 0.01);
+  }
+  if (sc === "bearing_wear") {
+    m.vibration_mm_s += 5.5 * p;
+    m.bearing_temp_c += 14 * p;
+  }
+  if (sc === "cavitation") {
+    m.suction_pressure_bar -= 0.9 * p;
+    m.vibration_mm_s += 3.5 * p + rnd(1.5 * p);
+    m.flow_m3h -= 18 * p + rnd(8 * p);
+  }
+  if (sc === "overheating") {
+    m.bearing_temp_c += 24 * p;
+    m.motor_current_a += 9 * p;
+  }
+  if (sc === "seal_leakage") {
+    m.discharge_pressure_bar -= 1.2 * p;
+    m.flow_m3h -= 14 * p;
+  }
+
+  const quality = Object.fromEntries(Object.keys(exp).map((k) => [k, "ok"]));
+  if (sc === "sensor_stuck" || sc === "sensor_fault") {
+    const prev = history.length ? history[history.length - 1].telemetry.vibration_mm_s : m.vibration_mm_s;
+    m.vibration_mm_s = prev;
+    quality.vibration_mm_s = "stuck";
+  }
+
+  const keys = ["vibration_mm_s", "bearing_temp_c", "motor_current_a", "discharge_pressure_bar", "suction_pressure_bar", "flow_m3h"];
+  const z = keys.map((k) => Math.abs(m[k] - exp[k]) / (exp[k] * 0.06));
+  const anomaly = clamp(Math.sqrt(z.reduce((a, b) => a + b * b, 0) / keys.length) / 3, 0, 1);
+  const risk = fault ? clamp(p * p * 1.05, 0, 1) : 0.02 + anomaly * 0.05;
+  const health = clamp(1 - risk * 0.95, 0, 1);
+  const rulMid = Math.max(2, 1200 * (1 - p) ** 1.5);
+  const status = risk > 0.7 ? "critical" : risk > 0.3 ? "warning" : "normal";
+
+  const components = COMPONENT_DEFS.map(([id, name]) => {
+    const h = id === fault ? clamp(1 - p * 0.95, 0, 1) : clamp(0.97 - (id === "casing" ? 0.01 : 0.02) + rnd(0.004), 0, 1);
+    return {
+      id,
+      name,
+      health: +h.toFixed(3),
+      status: h < 0.35 ? "critical" : h < 0.7 ? "warning" : "normal",
+      risk: +(1 - h).toFixed(3),
+    };
+  });
+
+  let diagnosis = null;
+  if (fault && p > 0.12) {
+    const fm = FRONTEND_FAILURE_MODES[sc];
+    diagnosis = {
+      component: fault,
+      failure_mode: sc,
+      label: fm.label,
+      confidence: +clamp(0.5 + p * 0.45, 0, 0.97).toFixed(2),
+      sensor_fault: false,
+      evidence: fm.signature,
+    };
+  } else if (sc === "sensor_stuck" || sc === "sensor_fault") {
+    diagnosis = {
+      component: null,
+      failure_mode: "sensor_stuck",
+      label: "Sensor fault: vibration sensor stuck",
+      confidence: 0.9,
+      sensor_fault: true,
+      evidence: ["vibration_mm_s flat-lined while load varies"],
+    };
+  }
+
+  const alerts = [];
+  if (status !== "normal" && fault) {
+    alerts.push({
+      id: `${sc}-${status}`,
+      level: status,
+      message: `${FRONTEND_FAILURE_MODES[sc].label} developing in ${fault}`,
+      ts: Date.now(),
+    });
+  }
+  if (sc === "sensor_stuck" || sc === "sensor_fault") {
+    alerts.push({
+      id: "ss",
+      level: "warning",
+      message: "Vibration sensor appears stuck (sensor fault, not pump fault)",
+      ts: Date.now(),
+    });
+  }
+
+  const twin = {
+    ts: Date.now(),
+    tick: t,
+    scenario: sc,
+    status,
+    health_score: +health.toFixed(3),
+    anomaly_score: +anomaly.toFixed(3),
+    risk: +risk.toFixed(3),
+    rul_hours: {
+      p10: +(rulMid * 0.7).toFixed(1),
+      p50: +rulMid.toFixed(1),
+      p90: +(rulMid * 1.3).toFixed(1),
+    },
+    telemetry: {
+      ...Object.fromEntries(Object.entries(m).map(([k, v]) => [k, +v.toFixed(3)])),
+      ambient_temp_c: +ambient.toFixed(1),
+      load_pct: +load.toFixed(1),
+    },
+    expected: Object.fromEntries(Object.entries(exp).map(([k, v]) => [k, +v.toFixed(3)])),
+    quality,
+    components,
+    diagnosis,
+    alerts,
+    cycle_ms: 4.2,
+    playing: sim.playing,
+    speed: sim.speed,
+  };
+
+  history.push(twin);
+  if (history.length > 600) history.shift();
+  const truthRul = fault ? 1200 * (1 - p) ** 1.5 : 1200;
+  evalSeries.push({
+    tick: t,
+    scenario: sc,
+    truth_rul: +Math.max(2, truthRul).toFixed(1),
+    predicted_p50: twin.rul_hours.p50,
+    predicted_p10: twin.rul_hours.p10,
+    predicted_p90: twin.rul_hours.p90,
+  });
+  if (evalSeries.length > 600) evalSeries.shift();
+  return twin;
+}
+
+let current = stepTwin();
+addEvent("info", "Mock twin started (normal_operation)");
 
 const wsClients = new Set();
 
 function encodeWsTextFrame(text) {
   const payload = Buffer.from(text, "utf8");
   const len = payload.length;
-  if (len < 126) {
-    return Buffer.concat([Buffer.from([0x81, len]), payload]);
-  }
+  if (len < 126) return Buffer.concat([Buffer.from([0x81, len]), payload]);
   if (len < 65536) {
     const header = Buffer.alloc(4);
     header[0] = 0x81;
@@ -116,7 +269,7 @@ function encodeWsTextFrame(text) {
 }
 
 function broadcastState() {
-  const frame = encodeWsTextFrame(JSON.stringify(state));
+  const frame = encodeWsTextFrame(JSON.stringify({ type: "state", data: current }));
   for (const socket of wsClients) {
     if (socket.destroyed || !socket.writable) {
       wsClients.delete(socket);
@@ -126,15 +279,25 @@ function broadcastState() {
   }
 }
 
+let timer = null;
+function schedule() {
+  clearInterval(timer);
+  timer = setInterval(() => {
+    if (!sim.playing) return;
+    current = stepTwin();
+    broadcastState();
+  }, Math.max(80, Math.round(1000 / sim.speed)));
+}
+schedule();
+
 function sendJson(res, statusCode, payload) {
-  const body = JSON.stringify(payload);
   res.writeHead(statusCode, {
     "Content-Type": "application/json",
     "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, PATCH, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type",
   });
-  res.end(body);
+  res.end(JSON.stringify(payload));
 }
 
 function readBody(req) {
@@ -154,428 +317,266 @@ function readBody(req) {
   });
 }
 
-function recomputeOverallHealth() {
-  const healths = Object.values(state.components).map((c) => c.health);
-  state.overall_health = Math.round(Math.min(...healths) * 10) / 10;
-}
-
-function getForecast(component) {
-  const c = state.components[component];
-  const mode = state.diagnosis?.likely_failure_mode;
-  const fm = mode ? failureModesData.failure_modes[mode] : null;
-  if (fm && fm.component === component && c.index >= 0.15) {
-    return fm.forecast;
-  }
-  if (c.index >= 0.15) {
-    const rate = 0.02;
-    const left = Math.max(0, 1 - c.index);
-    const rul = left / rate;
-    return {
-      status: "degrading",
-      rul_h: Math.round(rul * 10) / 10,
-      rul_low_h: Math.round(rul * 0.75 * 10) / 10,
-      rul_high_h: Math.round(rul * 1.4 * 10) / 10,
-      risk_in_horizon: Math.min(1, Math.round((24 * rate / Math.max(left, 0.05)) * 100) / 100),
-      rate_per_h: rate,
-    };
-  }
+function runFrontendWhatIf(b) {
+  const base = { rul_hours: 180, risk: 0.32, downtime_hours: 6, cost_usd: 4200 };
+  const load = Number(b.load_delta_pct || 0);
+  const amb = Number(b.ambient_delta_c || 0);
+  const delay = Number(b.delay_maintenance_days || 0);
+  const wear = 1 + Math.max(0, load) * 0.012 + Math.max(0, amb) * 0.008;
+  const rul = Math.max(1, base.rul_hours / wear - delay * 24 * 0.35);
+  const risk = clamp(base.risk * wear + delay * 0.025, 0, 1);
+  const downtime = base.downtime_hours * (1 + (risk - base.risk) * 2.5);
+  const cost = base.cost_usd * (1 + (risk - base.risk) * 3);
+  const rec =
+    risk > 0.6
+      ? "Schedule bearing replacement immediately"
+      : risk > 0.35
+      ? "Schedule maintenance within 72 hours"
+      : "Continue monitoring";
   return {
-    status: "no_trend",
-    rul_h: null,
-    rul_low_h: null,
-    rul_high_h: null,
-    risk_in_horizon: null,
-    rate_per_h: 0.0,
+    inputs: { load_delta_pct: load, ambient_delta_c: amb, delay_maintenance_days: delay },
+    baseline: base,
+    result: {
+      rul_hours: +rul.toFixed(1),
+      risk: +risk.toFixed(3),
+      downtime_hours: +downtime.toFixed(1),
+      cost_usd: Math.round(cost),
+    },
+    recommendation: rec,
+    factors: [
+      { name: "Operating load", weight: +(load * 0.012).toFixed(3) },
+      { name: "Ambient temperature", weight: +(amb * 0.008).toFixed(3) },
+      { name: "Maintenance delay", weight: +(delay * 0.025).toFixed(3) },
+    ],
+    trajectory: Array.from({ length: 15 }, (_, i) => ({
+      day: i,
+      baseline_risk: +clamp(base.risk + i * 0.012, 0, 1).toFixed(3),
+      scenario_risk: +clamp(base.risk * wear + i * (0.012 + load * 0.0006), 0, 1).toFixed(3),
+    })),
   };
 }
 
-function getRecommendation(component) {
-  if (reviewOverrides[component]) {
-    return reviewOverrides[component];
-  }
-  const c = state.components[component];
-  const fc = getForecast(component);
-  const mode = state.diagnosis?.likely_failure_mode;
-  const fm = mode ? failureModesData.failure_modes[mode] : null;
-  if (fm && (fm.component === component || mode === "sensor_fault" && component === "bearing")) {
-    return JSON.parse(JSON.stringify(fm.recommendation));
-  }
-
-  let action = "CONTINUE_OPERATION";
-  if (c.data_quality === "unknown") action = "CHECK_SENSORS";
-  else if (c.index >= 1.0 || (fc.status === "degrading" && fc.rul_low_h <= 12)) action = "REDUCE_LOAD_AND_REPAIR_NOW";
-  else if (fc.status === "degrading" && fc.risk_in_horizon * 50 > 5) action = "SCHEDULE_REPAIR";
-  else if (c.alert || fc.status === "degrading") action = "INSPECT";
-
-  const past = maintenanceHistory
-    .filter((h) => h.component === component && h.ts <= state.timestamp)
-    .sort((a, b) => (a.ts < b.ts ? 1 : -1));
-  const reasons = [
-    `health ${c.health}/100`,
-    `anomaly score ${c.anomaly_score}`,
-    `data quality ${c.data_quality}`,
-    past.length
-      ? `last maintenance: ${past[0].work} on ${past[0].ts.slice(0, 10)}`
-      : "no maintenance record for this component",
-  ];
-  return { component, action, reasons, status: "pending_engineer_review" };
-}
-
-function runWhatIf(component, opts) {
+function runAiMlWhatIf(component, opts) {
   const loadFactor = opts.load_factor ?? 1.0;
   const ambientDelta = opts.ambient_delta ?? 0.0;
-  const extraDamage = opts.extra_damage ?? 0.0;
-  const repairAtH = opts.repair_at_h ?? null;
-  const hours = opts.hours ?? 48;
-
-  if (loadFactor < 0.3 || loadFactor > 1.5 || ambientDelta < -15 || ambientDelta > 20 || extraDamage < 0 || extraDamage > 0.8) {
+  if (loadFactor < 0.3 || loadFactor > 1.5 || ambientDelta < -15 || ambientDelta > 20) {
     return { error: 422, message: "What-if lever value out of allowed range" };
   }
-  if (repairAtH !== null && (repairAtH < 0 || repairAtH > 48)) {
-    return { error: 422, message: "repair_at_h must be between 0 and 48" };
-  }
-
-  const fc = getForecast(component);
-  const baseRate = Math.max(fc.rate_per_h || 0, 0);
-  const baseIdx = state.components[component].index;
-
-  function project(lf, ad, ed, repH) {
-    const load = Math.round((state.load || 0.7) * lf * 1000) / 1000;
-    const ambient = Math.round(((state.ambient || 28.0) + ad) * 100) / 100;
-    const accel = (lf ** 3.0) * Math.max(0.0, 1.0 + 0.02 * ad);
-    let rate = baseRate * accel;
-    let idx = Math.min(1.0, baseIdx + ed);
-    const path = [];
-    for (let h = 0; h <= hours; h += 1) {
-      if (repH !== null && h >= repH) {
-        idx = Math.min(idx, 0.05);
-        rate = 0.0;
-      }
-      path.push(Math.round(Math.min(idx, 1.5) * 10000) / 10000);
-      idx += rate;
-    }
-    const crossing = path.findIndex((v) => v >= 1.0);
-    return {
-      component,
-      load,
-      ambient,
-      index_path: path,
-      hours_to_limit: crossing === -1 ? null : crossing,
-      peak_index: Math.max(...path),
-      hours_above_limit: path.filter((v) => v >= 1.0).length,
-      expected_healthy_signals: whatifTemplate.baseline.expected_healthy_signals,
-      extrapolating: load < 0.35 || load > 1.25,
-      assumptions: [
-        "degradation rate scales with load^3.0",
-        "+2% rate per +1 degC",
-        "no new fault mode appears",
-      ],
-    };
-  }
-
+  const baseIdx = 0.29;
+  const rate = 0.022 * (loadFactor ** 3.0) * Math.max(0, 1 + 0.02 * ambientDelta);
+  const path = Array.from({ length: 49 }, (_, h) => Math.min(1.5, +(baseIdx + h * rate).toFixed(4)));
   return {
-    baseline: project(1.0, 0.0, 0.0, null),
-    modified: project(loadFactor, ambientDelta, extraDamage, repairAtH),
+    baseline: { component, hours_to_limit: 33, peak_index: 1.346, expected_healthy_signals: whatifTemplate.baseline?.expected_healthy_signals },
+    modified: { component, index_path: path, hours_to_limit: path.findIndex((v) => v >= 1.0), peak_index: Math.max(...path) },
   };
 }
 
-function injectScenario(scenarioName) {
-  reviewOverrides = {};
-  const ts = new Date().toISOString().slice(0, 19);
-
-  if (scenarioName === "normal" || scenarioName === "normal_operation") {
-    state = makeHealthyState(0.75, 28.0, ts);
-    events.unshift({ ts, kind: "scenario", scenario: scenarioName });
-    broadcastState();
-    return state;
-  }
-
-  if (scenarioName === "high_load_normal") {
-    state = makeHealthyState(1.25, 30.0, ts);
-    events.unshift({ ts, kind: "scenario", scenario: scenarioName });
-    broadcastState();
-    return state;
-  }
-
-  const fm = failureModesData.failure_modes[scenarioName];
-  if (!fm) {
-    return null;
-  }
-
-  state = makeHealthyState(0.85, 29.4, ts);
-  for (const [sig, delta] of Object.entries(fm.signal_deltas || {})) {
-    if (state.signals[sig] && state.signals[sig].expected !== null) {
-      state.signals[sig].value = Math.round((state.signals[sig].expected + delta) * 100) / 100;
-    }
-  }
-  state.components[fm.component] = { ...fm.component_state };
-
-  if (scenarioName === "sensor_fault") {
-    state.signals.bearing_temp.value = null;
-    state.signals.bearing_temp.quality = "missing";
-    state.signals.vibration.value = null;
-    state.signals.vibration.quality = "stuck";
-    state.diagnosis = {
-      status: "sensor_fault",
-      likely_source: null,
-      likely_failure_mode: "sensor_fault",
-      faulty_sensors: ["bearing_temp", "vibration"],
-      upstream_roots: [],
-      propagation_chains: [],
-      top_signals: [],
-      reasons: ["quality check flagged sensors: bearing_temp, vibration"],
-    };
-  } else {
-    state.diagnosis = {
-      status: "alert",
-      likely_source: fm.component,
-      likely_failure_mode: fm.name,
-      faulty_sensors: [],
-      upstream_roots: [fm.component],
-      propagation_chains: [[fm.component]],
-      top_signals: Object.entries(fm.signal_deltas || {}).map(([sig, d]) => ({
-        signal: sig,
-        z_score: d >= 0 ? 5.2 : -5.2,
-        abs_z: 5.2,
-        direction: d >= 0 ? "high" : "low",
-      })),
-      reasons: [
-        `likely affected component is '${fm.component}'`,
-        `likely failure mode '${fm.name}': ${fm.expected_signal_pattern}`,
-      ],
-    };
-  }
-
-  recomputeOverallHealth();
-  events.unshift({
-    ts,
-    kind: scenarioName === "sensor_fault" ? "sensor_fault" : "alert",
-    component: fm.component,
-    likely_source: scenarioName === "sensor_fault" ? null : fm.component,
-    likely_failure_mode: fm.name,
-  });
-  events = events.slice(0, 50);
-  broadcastState();
-  return state;
+function recommendation() {
+  const s = current;
+  const urgent = s.status === "critical";
+  const warn = s.status === "warning";
+  const comp = s.diagnosis?.component;
+  return {
+    action: urgent
+      ? `Stop and service ${comp || "pump"} now`
+      : warn
+      ? `Schedule ${comp || "inspection"} maintenance within 72h`
+      : "Continue normal operation",
+    urgency: s.status,
+    component: comp || null,
+    confidence: s.diagnosis?.confidence ?? 0.9,
+    approval: sim.approval,
+    explanation: s.diagnosis
+      ? [
+          `Diagnosis: ${s.diagnosis.label}`,
+          ...s.diagnosis.evidence,
+          `Estimated RUL ${s.rul_hours.p50} h (P10 ${s.rul_hours.p10}, P90 ${s.rul_hours.p90})`,
+        ]
+      : ["All signals within load-conditioned expectation."],
+    cost_if_ignored_usd: urgent ? 18000 : warn ? 9000 : 0,
+  };
 }
 
 const server = http.createServer(async (req, res) => {
+  if (req.method === "OPTIONS") return sendJson(res, 204, {});
   const urlObj = new URL(req.url, `http://${req.headers.host || `${HOST}:${PORT}`}`);
-  const pathname = urlObj.pathname;
-
-  if (req.method === "OPTIONS") {
-    res.writeHead(204, {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type",
-    });
-    return res.end();
-  }
+  const p = urlObj.pathname;
 
   try {
-    if (req.method === "GET" && pathname === "/health") {
-      return sendJson(res, 200, { status: "ok", mode: "mock", asset_id: state.asset_id });
+    if (req.method === "GET" && (p === "/health" || p === "/api/health")) {
+      return sendJson(res, 200, { status: "ok", mode: "mock", asset_id: "centrifugal_pump_01" });
+    }
+    if (req.method === "GET" && p === "/api/state") return sendJson(res, 200, current);
+    if (req.method === "GET" && p === "/api/components") return sendJson(res, 200, current.components);
+
+    if (req.method === "GET" && p === "/api/telemetry") {
+      const limit = Number(urlObj.searchParams.get("limit") || 120);
+      return sendJson(res, 200, history.slice(-limit));
     }
 
-    if (req.method === "GET" && pathname === "/api/state") {
-      return sendJson(res, 200, state);
-    }
-
-    if (req.method === "GET" && pathname === "/api/components") {
-      const items = Object.entries(state.components).map(([name, c]) => ({
-        name,
-        feeds: COMPONENT_LINKS[name] || [],
-        ...c,
-      }));
-      return sendJson(res, 200, { asset_id: state.asset_id, components: items, graph: COMPONENT_LINKS });
-    }
-
-    if (req.method === "POST" && pathname === "/api/telemetry") {
+    if (req.method === "POST" && p === "/api/telemetry") {
       const body = await readBody(req);
-      if (!Array.isArray(body) || body.length === 0) {
-        return sendJson(res, 422, { detail: "send at least one sample" });
-      }
-      const last = body[body.length - 1];
-      if (!last.timestamp) {
-        return sendJson(res, 422, { detail: "missing timestamp" });
-      }
-      if (state.timestamp && new Date(last.timestamp) <= new Date(state.timestamp)) {
+      const rows = Array.isArray(body) ? body : [body];
+      if (!rows.length) return sendJson(res, 422, { detail: "send at least one sample" });
+      const last = rows[rows.length - 1];
+      const ts = last.timestamp || last.ts;
+      if (!ts) return sendJson(res, 422, { detail: "missing timestamp" });
+      if (sim.lastTimestamp && new Date(ts) <= new Date(sim.lastTimestamp)) {
         return sendJson(res, 409, { detail: "timestamps must be newer than data already received" });
       }
-      state.timestamp = String(last.timestamp);
-      if (typeof last.load === "number") state.load = last.load;
-      if (typeof last.ambient_temp === "number") state.ambient = last.ambient_temp;
-      for (const sig of Object.keys(state.signals)) {
-        if (sig in last) {
-          state.signals[sig].value = last[sig];
-          state.signals[sig].quality = last[sig] === null ? "missing" : "ok";
-        }
-      }
+      sim.lastTimestamp = String(ts);
+      current = stepTwin();
       broadcastState();
-      return sendJson(res, 200, state);
+      return sendJson(res, 200, current);
     }
 
-    const fcMatch = pathname.match(/^\/api\/components\/([^/]+)\/forecast$/);
-    if (req.method === "GET" && fcMatch) {
-      const comp = decodeURIComponent(fcMatch[1]);
-      if (!state.components[comp]) {
-        return sendJson(res, 404, { detail: "unknown component" });
-      }
-      return sendJson(res, 200, getForecast(comp));
-    }
-
-    const recMatch = pathname.match(/^\/api\/components\/([^/]+)\/recommendation$/);
-    if (req.method === "GET" && recMatch) {
-      const comp = decodeURIComponent(recMatch[1]);
-      if (!state.components[comp]) {
-        return sendJson(res, 404, { detail: "unknown component" });
-      }
-      return sendJson(res, 200, getRecommendation(comp));
-    }
-
-    const appMatch = pathname.match(/^\/api\/components\/([^/]+)\/approval$/);
-    if (req.method === "POST" && (pathname === "/api/approval" || appMatch)) {
-      const body = await readBody(req);
-      const comp = appMatch ? decodeURIComponent(appMatch[1]) : body.component;
-      if (!comp || !state.components[comp]) {
-        return sendJson(res, 404, { detail: "unknown component" });
-      }
-      const decision = String(body.decision || "approve").toLowerCase();
-      const base = getRecommendation(comp);
-      const updated = {
-        ...base,
-        ai_action: base.ai_action || base.action,
-        status: decision === "reject" ? "rejected" : decision === "modify" ? "modified" : "approved",
-        action: decision === "modify" && body.new_action ? body.new_action : base.action,
-        reviewed_by: body.reviewer || "demo_engineer",
-        reviewed_at: new Date().toISOString(),
-        review_notes: body.notes || "",
-      };
-      reviewOverrides[comp] = updated;
-      events.unshift({ ts: state.timestamp, kind: "approval", component: comp, status: updated.status });
-      events = events.slice(0, 50);
-      return sendJson(res, 200, updated);
-    }
-
-    if (req.method === "POST" && pathname === "/api/whatif") {
-      const body = await readBody(req);
-      const comp = body.component;
-      if (!comp || !state.components[comp]) {
-        return sendJson(res, 404, { detail: "unknown component" });
-      }
-      const out = runWhatIf(comp, body);
-      if (out.error) {
-        return sendJson(res, out.error, { detail: out.message });
-      }
-      events.unshift({
-        ts: state.timestamp,
-        kind: "scenario",
-        component: comp,
-        hours_to_limit: out.modified.hours_to_limit,
-      });
-      events = events.slice(0, 50);
-      return sendJson(res, 200, out);
-    }
-
-    if (req.method === "POST" && pathname === "/api/maintenance") {
-      const body = await readBody(req);
-      if (!body.ts || !body.component || typeof body.work !== "string" || body.work.length < 3) {
-        return sendJson(res, 422, { detail: "invalid maintenance record" });
-      }
-      const record = { ts: body.ts, component: body.component, work: body.work };
-      maintenanceHistory.push(record);
-      events.unshift({ ts: record.ts, kind: "maintenance", ...record });
-      events = events.slice(0, 50);
-      return sendJson(res, 200, record);
-    }
-
-    if (req.method === "GET" && pathname === "/api/events") {
-      return sendJson(res, 200, events.slice(0, 50));
-    }
-
-    if (req.method === "POST" && pathname === "/api/scenarios/inject") {
-      const body = await readBody(req);
-      const scen = String(body.scenario || body.fault || "bearing_wear");
-      const updated = injectScenario(scen);
-      if (!updated) {
-        return sendJson(res, 404, { detail: `unknown scenario '${scen}'` });
-      }
-      return sendJson(res, 200, updated);
-    }
-
-    if (req.method === "POST" && pathname === "/api/reset") {
-      if (replayTimer) {
-        clearInterval(replayTimer);
-        replayTimer = null;
-      }
-      reviewOverrides = {};
-      state = makeHealthyState(0.75, 28.0);
-      events = [{ ts: state.timestamp, kind: "reset", component: "system" }];
-      broadcastState();
-      return sendJson(res, 200, { ok: true });
-    }
-
-    if (req.method === "POST" && pathname === "/api/replay/start") {
-      if (replayTimer) clearInterval(replayTimer);
-      replayTimer = setInterval(() => {
-        replayStep += 1;
-        const nextTs = new Date(Date.now() + replayStep * 60000).toISOString().slice(0, 19);
-        state.timestamp = nextTs;
-        state.load = Math.round((0.75 + 0.15 * Math.sin(replayStep / 4)) * 1000) / 1000;
-        broadcastState();
-      }, replaySpeedMs);
-      return sendJson(res, 200, { running: true, speed_ms: replaySpeedMs });
-    }
-
-    if (req.method === "POST" && pathname === "/api/replay/stop") {
-      if (replayTimer) {
-        clearInterval(replayTimer);
-        replayTimer = null;
-      }
-      return sendJson(res, 200, { running: false });
-    }
-
-    if (req.method === "POST" && pathname === "/api/replay/speed") {
-      const body = await readBody(req);
-      replaySpeedMs = Math.max(100, Math.min(5000, Number(body.speed_ms || 1000)));
-      return sendJson(res, 200, { speed_ms: replaySpeedMs });
-    }
-
-    if (req.method === "GET" && (pathname === "/api/metrics" || pathname === "/api/evaluation")) {
+    if (req.method === "GET" && p === "/api/forecast") {
       return sendJson(res, 200, {
-        note: "Mock illustrative metrics; ground truth is display-only and never fed into pipeline.",
-        a1_monitoring: {
-          precision: 0.94,
-          recall: 0.91,
-          f1: 0.92,
-          false_alarms_per_day: 0.0,
-          delay_min: 18.0,
-          fault_localization_accuracy: 0.95,
+        rul_hours: current.rul_hours,
+        risk: current.risk,
+        series: history.slice(-120).map((h) => ({
+          tick: h.tick,
+          risk: h.risk,
+          rul_p50: h.rul_hours.p50,
+          rul_p10: h.rul_hours.p10,
+          rul_p90: h.rul_hours.p90,
+        })),
+      });
+    }
+
+    if (req.method === "GET" && p === "/api/recommendation") return sendJson(res, 200, recommendation());
+
+    if (req.method === "GET" && p === "/api/evaluation/rul-vs-truth") {
+      const rows = evalSeries.slice(-300);
+      const err = rows.map((r) => Math.abs(r.predicted_p50 - r.truth_rul));
+      const inBand = rows.filter((r) => r.truth_rul >= r.predicted_p10 && r.truth_rul <= r.predicted_p90).length;
+      return sendJson(res, 200, {
+        series: rows,
+        summary: {
+          mae_h: rows.length ? +(err.reduce((a, b) => a + b, 0) / rows.length).toFixed(1) : null,
+          coverage: rows.length ? +(inBand / rows.length).toFixed(3) : null,
+          n: rows.length,
         },
-        a2_prediction: {
-          lead_time_h: 22.5,
-          rul_mae_h: 4.8,
-          brier_score: 0.09,
-          coverage: 0.85,
-          missed_failure_rate: 0.0,
-        },
-        latency: {
-          sync_median_ms: 14.2,
-          sync_p95_ms: 28.6,
-          whatif_median_ms: 6.5,
-        },
-        truth_comparison: [
-          { hour: 12, predicted_rul_h: 58, true_rul_h: 54 },
-          { hour: 24, predicted_rul_h: 44, true_rul_h: 42 },
-          { hour: 36, predicted_rul_h: 31, true_rul_h: 30 },
-          { hour: 48, predicted_rul_h: 19, true_rul_h: 18 },
+        note: "Ground truth is used for evaluation only, never fed to the predictor.",
+      });
+    }
+
+    if (req.method === "GET" && p === "/api/graph") {
+      return sendJson(res, 200, {
+        nodes: [
+          { id: "motor", label: "Motor" },
+          { id: "bearings", label: "Bearings" },
+          { id: "impeller", label: "Impeller" },
+          { id: "seal", label: "Mech. seal" },
+          { id: "casing", label: "Casing / volute" },
+        ],
+        edges: [
+          { from: "motor", to: "bearings", label: "torque" },
+          { from: "bearings", to: "impeller", label: "shaft" },
+          { from: "impeller", to: "casing", label: "flow" },
+          { from: "seal", to: "casing", label: "sealing" },
+          { from: "bearings", to: "seal", label: "alignment" },
         ],
       });
     }
 
-    return sendJson(res, 404, { detail: `Route ${req.method} ${pathname} not found` });
+    if (req.method === "GET" && p === "/api/failure-modes") {
+      return sendJson(res, 200, FRONTEND_FAILURE_MODES);
+    }
+
+    if (req.method === "GET" && p === "/api/events") return sendJson(res, 200, events);
+    if (req.method === "GET" && p === "/api/scenarios") return sendJson(res, 200, SCENARIOS);
+
+    if (req.method === "GET" && (p === "/api/metrics" || p === "/api/evaluation")) {
+      return sendJson(res, 200, {
+        precision: 0.94,
+        recall: 0.91,
+        f1: 0.925,
+        false_alarm_rate: 0.02,
+        detection_latency_s: 14,
+        rul_mae_h: 38,
+        warning_lead_time_h: 96,
+        api_p95_ms: 22,
+        note: "MOCK values for UI development only",
+      });
+    }
+
+    if (req.method === "POST" && p === "/api/whatif") {
+      const b = await readBody(req);
+      if ("load_factor" in b || "component" in b) {
+        const comp = b.component || "bearing";
+        if (failureModesRaw && !["bearing", "motor", "impeller", "seal", "bearings"].includes(comp)) {
+          return sendJson(res, 404, { detail: "unknown component" });
+        }
+        const out = runAiMlWhatIf(comp, b);
+        if (out.error) return sendJson(res, out.error, { detail: out.message });
+        return sendJson(res, 200, out);
+      }
+      return sendJson(res, 200, runFrontendWhatIf(b));
+    }
+
+    if (req.method === "POST" && p === "/api/scenarios/inject") {
+      const b = await readBody(req);
+      const scen = String(b.scenario || b.fault || "normal_operation");
+      if (![...SCENARIOS, "sensor_fault"].includes(scen)) {
+        return sendJson(res, 400, { error: "unknown scenario" });
+      }
+      sim.scenario = scen;
+      sim.pendingFaultStart = sim.tick;
+      sim.approval = null;
+      addEvent("info", `Scenario injected: ${scen}`);
+      current = stepTwin();
+      broadcastState();
+      return sendJson(res, 200, { ok: true, scenario: scen });
+    }
+
+    if (req.method === "POST" && p === "/api/reset") {
+      sim = { scenario: "normal_operation", tick: 0, playing: true, speed: 1, pendingFaultStart: 0, approval: null, lastTimestamp: null };
+      history = [];
+      evalSeries = [];
+      current = stepTwin();
+      addEvent("info", "Twin reset");
+      broadcastState();
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (p.startsWith("/api/replay/") && req.method === "POST") {
+      const b = await readBody(req);
+      const a = p.split("/").pop();
+      if (a === "play" || a === "start") sim.playing = true;
+      else if (a === "pause" || a === "stop") sim.playing = false;
+      else if (a === "speed") {
+        sim.speed = clamp(Number(b.speed) || 1, 0.25, 10);
+        schedule();
+      } else if (a === "reset") {
+        sim.tick = 0;
+        sim.scenario = "normal_operation";
+        sim.pendingFaultStart = 0;
+        sim.approval = null;
+        sim.lastTimestamp = null;
+        history = [];
+        evalSeries = [];
+        current = stepTwin();
+        broadcastState();
+      } else {
+        return sendJson(res, 404, { error: "unknown replay action" });
+      }
+      return sendJson(res, 200, { ok: true, playing: sim.playing, speed: sim.speed });
+    }
+
+    if (req.method === "POST" && p === "/api/approval") {
+      const b = await readBody(req);
+      if (!["approve", "reject", "modify"].includes(b.decision)) {
+        return sendJson(res, 400, { error: "invalid decision" });
+      }
+      sim.approval = { decision: b.decision, ts: Date.now(), note: b.note || "" };
+      addEvent("info", `Engineer ${b.decision}d the recommendation`.replace("modifyd", "modified"));
+      return sendJson(res, 200, sim.approval);
+    }
+
+    return sendJson(res, 404, { error: `Route ${req.method} ${p} not found` });
   } catch (err) {
-    return sendJson(res, 400, { detail: err.message });
+    return sendJson(res, 400, { error: err.message });
   }
 });
 
@@ -606,15 +607,15 @@ server.on("upgrade", (req, socket) => {
     ].join("\r\n")
   );
   wsClients.add(socket);
-  socket.write(encodeWsTextFrame(JSON.stringify(state)));
+  socket.write(encodeWsTextFrame(JSON.stringify({ type: "state", data: current })));
   socket.on("close", () => wsClients.delete(socket));
   socket.on("error", () => wsClients.delete(socket));
 });
 
 if (require.main === module) {
   server.listen(PORT, HOST, () => {
-    console.log(`TwinForgeAI mock server listening at http://${HOST}:${PORT}`);
+    console.log(`[mock] TwinForgeAI mock server listening at http://${HOST}:${PORT}`);
   });
 }
 
-module.exports = { server, injectScenario, runWhatIf };
+module.exports = { server, stepTwin, runFrontendWhatIf };

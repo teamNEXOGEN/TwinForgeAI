@@ -336,7 +336,7 @@
     "cost_saved_vs_run_to_failure": 45.0,
     "timing_margin_h": -6.1296,
     "maintained_before_failure": false,
-    "response_time_ms": 20.95127499978844,
+    "response_time_ms": 19.130472999677295,
     "within_target": true
   }
 }
