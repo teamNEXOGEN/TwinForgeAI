@@ -56,8 +56,8 @@ const DEFAULT_ANCHORS = {
 const PROBE_WORLD_POINTS = {
   suction: new THREE.Vector3(-4.15, 0.2, 0),
   discharge: new THREE.Vector3(-1.35, 2.55, 0),
-  bearings: new THREE.Vector3(0.85, 0.35, 0.35),
-  motor: new THREE.Vector3(3.15, 0.72, 0.85),
+  bearings: new THREE.Vector3(1.15, 0.42, 0.38),
+  motor: new THREE.Vector3(3.35, 0.38, 1.56),
 };
 
 const CARD_ORIGINS = {
@@ -297,6 +297,7 @@ function HolographicPumpAssembly({
   const impellerRef = useRef();
   const shaftRef = useRef();
   const rotorRef = useRef();
+  const fanRef = useRef();
   const ballsDeRef = useRef();
   const ballsNdeRef = useRef();
   const [hoveredId, setHoveredId] = useState(null);
@@ -318,12 +319,12 @@ function HolographicPumpAssembly({
     const pal = STATUS_PALETTE[st] || STATUS_PALETTE.normal;
     const active = selectedId === id || hoveredId === id || rootCause === id;
     if (st === 'critical' || st === 'warning') {
-      return { color: pal.accent, glow: pal.glow, emissiveIntensity: active ? 1.15 : 0.72 };
+      return { color: pal.accent, glow: pal.glow, emissiveIntensity: active ? 1.28 : 0.72 };
     }
     return {
-      color: active ? '#67e8f9' : fallbackColor,
+      color: active ? '#5eead4' : fallbackColor,
       glow: active ? '#22e5a8' : '#0ea5e9',
-      emissiveIntensity: active ? 0.9 : 0.36,
+      emissiveIntensity: active ? 1.05 : 0.24,
     };
   };
 
@@ -331,13 +332,13 @@ function HolographicPumpAssembly({
     const tone = toneFor(id, fallbackColor);
     const active = selectedId === id || hoveredId === id;
     return {
-      color: active ? '#154d75' : '#122f52',
+      color: active ? '#13557a' : '#0d2645',
       emissive: tone.glow,
       emissiveIntensity: tone.emissiveIntensity,
       transparent: true,
-      opacity: active ? Math.min(0.56, baseOpacity + 0.14) : baseOpacity,
-      roughness: 0.22,
-      metalness: 0.78,
+      opacity: active ? Math.min(0.64, baseOpacity + 0.18) : Math.max(0.22, baseOpacity - 0.05),
+      roughness: 0.2,
+      metalness: 0.75,
       edgeColor: tone.color,
     };
   };
@@ -357,6 +358,7 @@ function HolographicPumpAssembly({
     if (impellerRef.current) impellerRef.current.rotation.x += dt;
     if (shaftRef.current) shaftRef.current.rotation.x += dt;
     if (rotorRef.current) rotorRef.current.rotation.x += dt;
+    if (fanRef.current) fanRef.current.rotation.x += dt;
     if (ballsDeRef.current) ballsDeRef.current.rotation.x += dt * 0.45;
     if (ballsNdeRef.current) ballsNdeRef.current.rotation.x += dt * 0.45;
   });
@@ -377,7 +379,21 @@ function HolographicPumpAssembly({
   });
 
   const bladeAngles = useMemo(() => Array.from({ length: 8 }, (_, i) => (i / 8) * Math.PI * 2), []);
-  const motorFinAngles = useMemo(() => Array.from({ length: 16 }, (_, i) => Math.PI * 0.38 + (i / 15) * Math.PI * 1.42), []);
+  const motorFinAngles = useMemo(() => {
+    const angles = [];
+    const total = 32;
+    for (let i = 0; i < total; i += 1) {
+      const a = (i / total) * Math.PI * 2;
+      // Leave clearance for bottom skid feet (near PI) and side terminal box (near PI/2)
+      const nearBottom = Math.abs(Math.sin(a)) < 0.42 && Math.cos(a) < 0;
+      const nearTerminalBox = a > Math.PI * 0.28 && a < Math.PI * 0.62;
+      if (!nearBottom && !nearTerminalBox) angles.push(a);
+    }
+    return angles;
+  }, []);
+  const statorCoilAngles = useMemo(() => Array.from({ length: 18 }, (_, i) => (i / 18) * Math.PI * 2), []);
+  const endShieldSpokes = useMemo(() => Array.from({ length: 6 }, (_, i) => (i / 6) * Math.PI * 2), []);
+  const fanBladeAngles = useMemo(() => Array.from({ length: 8 }, (_, i) => (i / 8) * Math.PI * 2), []);
   const ballAngles = useMemo(() => Array.from({ length: 10 }, (_, i) => (i / 10) * Math.PI * 2), []);
 
   return (
@@ -589,75 +605,217 @@ function HolographicPumpAssembly({
           </mesh>
         </group>
 
-        {/* 5. FINNED INDUCTION DRIVE MOTOR (Cutaway Frame + Stator + Rotor + Terminal Box) */}
+        {/* 5. FINNED TEFC INDUCTION DRIVE MOTOR (DE Cutaway + Stator Coils + Ribbed Frame + Terminal Box + NDE Fan Cowl) */}
         <group position={[3.35, 0.2, 0]} {...interactiveProps('motor')}>
-          {/* Motor Skid Feet */}
-          <mesh position={[0, -1.28, 0]}>
-            <boxGeometry args={[2.9, 0.46, 2.05]} />
-            <meshStandardMaterial {...motorShell} />
-            <Edges color={motorShell.edgeColor} threshold={18} />
-          </mesh>
+          {/* Stepped Cast Motor Mounting Feet & Gusset Brackets */}
+          {[-0.98, 0.98].map((fx, fi) => (
+            <group key={fi} position={[fx, -1.36, 0]}>
+              <mesh position={[0, -0.09, 0]}>
+                <boxGeometry args={[0.62, 0.14, 2.28]} />
+                <meshStandardMaterial {...motorShell} />
+                <Edges color={motorShell.edgeColor} threshold={18} />
+              </mesh>
+              {[-0.86, 0.86].map((fz, zi) => (
+                <group key={zi} position={[0, 0.12, fz]}>
+                  <mesh>
+                    <boxGeometry args={[0.42, 0.32, 0.28]} />
+                    <meshStandardMaterial {...motorShell} />
+                    <Edges color={motorShell.edgeColor} threshold={20} />
+                  </mesh>
+                  <mesh position={[0, -0.1, zi === 0 ? -0.14 : 0.14]}>
+                    <cylinderGeometry args={[0.065, 0.065, 0.12, 6]} />
+                    <meshStandardMaterial color="#bae6fd" emissive={motorShell.edgeColor} emissiveIntensity={0.65} />
+                  </mesh>
+                </group>
+              ))}
+            </group>
+          ))}
 
-          {/* Cutaway Cylindrical Frame (~255° open front window) */}
+          {/* Full Translucent Stator Barrel & Machined End Rings */}
           <mesh rotation={[0, 0, Math.PI / 2]}>
-            <cylinderGeometry args={[1.36, 1.36, 3.15, 36, 1, true, Math.PI * 0.36, Math.PI * 1.44]} />
-            <meshStandardMaterial {...motorShell} side={THREE.DoubleSide} />
+            <cylinderGeometry args={[1.28, 1.28, 2.65, 40, 1, true]} />
+            <meshStandardMaterial {...motorShell} opacity={0.28} side={THREE.DoubleSide} />
             <Edges color={motorShell.edgeColor} threshold={22} />
           </mesh>
-
-          {/* End Bells */}
-          {[-1.56, 1.56].map((ex, i) => (
-            <mesh key={i} position={[ex, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
-              <cylinderGeometry args={[1.36, 1.24, 0.14, 32]} />
-              <meshStandardMaterial {...motorShell} />
+          {[-1.32, 1.32].map((rx, i) => (
+            <mesh key={i} position={[rx, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
+              <torusGeometry args={[1.32, 0.07, 14, 40]} />
+              <meshStandardMaterial {...motorShell} opacity={0.65} />
               <Edges color={motorShell.edgeColor} threshold={20} />
             </mesh>
           ))}
 
-          {/* 16 Axial Cooling Fins along Motor Stator Frame */}
+          {/* 22+ Dense Longitudinal TEFC Cooling Fins Wrapping Stator Frame */}
           {motorFinAngles.map((ang, i) => (
-            <mesh key={i} position={[0, Math.cos(ang) * 1.44, Math.sin(ang) * 1.44]} rotation={[ang, 0, 0]}>
-              <boxGeometry args={[2.86, 0.14, 0.045]} />
+            <mesh key={i} position={[0, Math.cos(ang) * 1.4, Math.sin(ang) * 1.4]} rotation={[ang, 0, 0]}>
+              <boxGeometry args={[2.56, 0.16, 0.036]} />
               <meshStandardMaterial
                 color="#7dd3fc"
                 emissive={motorShell.emissive}
                 emissiveIntensity={motorShell.emissiveIntensity}
                 transparent
-                opacity={0.55}
+                opacity={0.58}
               />
-              <Edges color={motorShell.edgeColor} threshold={30} />
+              <Edges color={motorShell.edgeColor} threshold={28} />
             </mesh>
           ))}
 
-          {/* Exposed Stator Copper/Cyan Windings inside Cutaway */}
-          {[-0.85, 0, 0.85].map((sx, i) => (
-            <mesh key={i} position={[sx, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
-              <torusGeometry args={[0.98, 0.14, 14, 32]} />
-              <meshStandardMaterial
-                color="#f59e0b"
-                emissive="#22e5a8"
-                emissiveIntensity={0.35 + Math.min(0.6, (Number(motorCurrent) || 12) * 0.025)}
-                transparent
-                opacity={0.78}
-              />
+          {/* Top Forged Lifting Eyebolt & Pad (12 o'clock) */}
+          <group position={[0, 1.48, 0]}>
+            <mesh position={[0, -0.06, 0]}>
+              <cylinderGeometry args={[0.14, 0.18, 0.12, 16]} />
+              <meshStandardMaterial {...motorShell} />
             </mesh>
-          ))}
+            <mesh position={[0, 0.12, 0]} rotation={[0, Math.PI / 2, 0]}>
+              <torusGeometry args={[0.15, 0.045, 12, 24]} />
+              <meshStandardMaterial color="#bae6fd" emissive={motorShell.edgeColor} emissiveIntensity={0.65} metalness={0.8} />
+            </mesh>
+          </group>
 
-          {/* Spinning Laminated Rotor Core */}
+          {/* Drive-End (DE) Stepped Front End-Shield with Cutaway Spoke Windows (-X facing shaft) */}
+          <group position={[-1.4, 0, 0]}>
+            <mesh rotation={[0, Math.PI / 2, 0]}>
+              <torusGeometry args={[1.22, 0.12, 16, 40]} />
+              <meshStandardMaterial {...motorShell} opacity={0.55} />
+              <Edges color={motorShell.edgeColor} threshold={20} />
+            </mesh>
+            <mesh position={[-0.08, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
+              <cylinderGeometry args={[0.52, 0.56, 0.22, 28]} />
+              <meshStandardMaterial {...motorShell} opacity={0.58} />
+              <Edges color={motorShell.edgeColor} threshold={20} />
+            </mesh>
+            <mesh position={[-0.2, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
+              <torusGeometry args={[0.36, 0.055, 12, 28]} />
+              <meshStandardMaterial color={bearingTone.color} emissive={bearingTone.glow} emissiveIntensity={bearingHeatGlow} />
+            </mesh>
+            {endShieldSpokes.map((ang, i) => (
+              <mesh
+                key={i}
+                position={[-0.02, Math.cos(ang) * 0.86, Math.sin(ang) * 0.86]}
+                rotation={[ang, 0, 0]}
+              >
+                <boxGeometry args={[0.12, 0.66, 0.11]} />
+                <meshStandardMaterial {...motorShell} opacity={0.62} />
+                <Edges color={motorShell.edgeColor} threshold={20} />
+              </mesh>
+            ))}
+          </group>
+
+          {/* Glowing Copper/Amber Stator End-Turn Coil Loops & Internal Laminated Core */}
+          <group>
+            {[-1.12, 1.05].map((cx, ci) => (
+              <group key={ci} position={[cx, 0, 0]}>
+                {statorCoilAngles.map((ang, i) => (
+                  <mesh
+                    key={i}
+                    position={[0, Math.cos(ang) * 0.94, Math.sin(ang) * 0.94]}
+                    rotation={[ang, Math.PI / 2, 0]}
+                  >
+                    <torusGeometry args={[0.13, 0.045, 10, 18]} />
+                    <meshStandardMaterial
+                      color="#fb923c"
+                      emissive="#f59e0b"
+                      emissiveIntensity={0.65 + Math.min(0.8, (Number(motorCurrent) || 12) * 0.035)}
+                      transparent
+                      opacity={0.9}
+                    />
+                  </mesh>
+                ))}
+              </group>
+            ))}
+            {/* Internal Laminated Stator Core Rings */}
+            {[-0.65, -0.22, 0.22, 0.65].map((sx, i) => (
+              <mesh key={i} position={[sx, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
+                <torusGeometry args={[0.98, 0.09, 12, 32]} />
+                <meshStandardMaterial
+                  color="#38bdf8"
+                  emissive="#0ea5e9"
+                  emissiveIntensity={0.35 + Math.min(0.45, (Number(motorCurrent) || 12) * 0.02)}
+                  transparent
+                  opacity={0.55}
+                />
+              </mesh>
+            ))}
+          </group>
+
+          {/* Spinning Laminated Rotor Core inside Stator */}
           <group ref={rotorRef}>
             <mesh rotation={[0, 0, Math.PI / 2]}>
-              <cylinderGeometry args={[0.68, 0.68, 2.25, 20]} />
-              <meshStandardMaterial color="#38bdf8" emissive="#0ea5e9" emissiveIntensity={0.55} transparent opacity={0.65} />
+              <cylinderGeometry args={[0.66, 0.66, 2.25, 20]} />
+              <meshStandardMaterial color="#38bdf8" emissive="#0ea5e9" emissiveIntensity={0.5} transparent opacity={0.62} />
               <Edges color="#bae6fd" threshold={20} />
             </mesh>
           </group>
 
-          {/* Top Electrical Junction / Terminal Box */}
-          <mesh position={[0.1, 1.38, 0.82]}>
-            <boxGeometry args={[1.05, 0.88, 0.88]} />
-            <meshStandardMaterial {...motorShell} />
-            <Edges color={motorShell.edgeColor} threshold={18} />
-          </mesh>
+          {/* Camera-Facing Side Industrial Terminal / Junction Box with Bolts & Conduit */}
+          <group position={[0.02, 0.22, 1.38]} rotation={[0.22, 0, 0]}>
+            {/* Pedestal Throat */}
+            <mesh position={[0, 0, -0.2]}>
+              <boxGeometry args={[0.72, 0.66, 0.34]} />
+              <meshStandardMaterial {...motorShell} opacity={0.55} />
+              <Edges color={motorShell.edgeColor} threshold={18} />
+            </mesh>
+            {/* Main Enclosure */}
+            <mesh>
+              <boxGeometry args={[1.04, 0.92, 0.52]} />
+              <meshStandardMaterial {...motorShell} opacity={0.48} />
+              <Edges color={motorShell.edgeColor} threshold={18} />
+            </mesh>
+            {/* Recessed Cover Plate */}
+            <mesh position={[0, 0, 0.28]}>
+              <boxGeometry args={[0.84, 0.72, 0.06]} />
+              <meshStandardMaterial color="#0c2646" emissive={motorShell.emissive} emissiveIntensity={0.45} transparent opacity={0.78} />
+              <Edges color={motorShell.edgeColor} threshold={18} />
+            </mesh>
+            {/* 4 Corner Cover Hex Bolts */}
+            {[[-0.34, 0.28], [0.34, 0.28], [-0.34, -0.28], [0.34, -0.28]].map(([bx, by], i) => (
+              <mesh key={i} position={[bx, by, 0.32]} rotation={[Math.PI / 2, 0, 0]}>
+                <cylinderGeometry args={[0.036, 0.036, 0.05, 6]} />
+                <meshStandardMaterial color="#e0f2fe" emissive={motorShell.edgeColor} emissiveIntensity={0.6} />
+              </mesh>
+            ))}
+            {/* Central Telemetry Probe Ring */}
+            <mesh position={[0, 0, 0.33]}>
+              <torusGeometry args={[0.14, 0.03, 12, 24]} />
+              <meshStandardMaterial color={motorShell.edgeColor} emissive={motorShell.emissive} emissiveIntensity={1.2} />
+            </mesh>
+            {/* Bottom Cable Gland & Conduit Drop */}
+            <mesh position={[-0.18, -0.58, 0.06]}>
+              <cylinderGeometry args={[0.09, 0.11, 0.28, 14]} />
+              <meshStandardMaterial color="#7dd3fc" emissive="#0ea5e9" emissiveIntensity={0.5} />
+              <Edges color="#bae6fd" threshold={20} />
+            </mesh>
+          </group>
+
+          {/* Rear Non-Drive-End (NDE) Domed Cooling Fan Cowl & Louver Grille (+X) */}
+          <group position={[1.65, 0, 0]}>
+            <mesh rotation={[0, 0, Math.PI / 2]}>
+              <cylinderGeometry args={[1.22, 1.35, 0.64, 36, 1, true]} />
+              <meshStandardMaterial {...motorShell} opacity={0.42} side={THREE.DoubleSide} />
+              <Edges color={motorShell.edgeColor} threshold={22} />
+            </mesh>
+            <mesh position={[0.32, 0, 0]} rotation={[0, 0, -Math.PI / 2]} scale={[1, 0.38, 1]}>
+              <sphereGeometry args={[1.22, 32, 18, 0, Math.PI * 2, 0, Math.PI * 0.5]} />
+              <meshStandardMaterial {...motorShell} opacity={0.35} side={THREE.DoubleSide} />
+              <Edges color={motorShell.edgeColor} threshold={24} />
+            </mesh>
+            {/* Intake Grille Concentric Rings */}
+            {[0.38, 0.68, 0.96].map((gr, i) => (
+              <mesh key={i} position={[0.42 + (2 - i) * 0.06, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
+                <torusGeometry args={[gr, 0.025, 10, 32]} />
+                <meshStandardMaterial color="#7dd3fc" emissive={motorShell.edgeColor} emissiveIntensity={0.65} />
+              </mesh>
+            ))}
+            {/* Internal Spinning NDE Cooling Fan */}
+            <group ref={fanRef} position={[0.04, 0, 0]}>
+              {fanBladeAngles.map((ang, i) => (
+                <mesh key={i} position={[0, Math.cos(ang) * 0.65, Math.sin(ang) * 0.65]} rotation={[ang, 0.4, 0]}>
+                  <boxGeometry args={[0.16, 0.72, 0.04]} />
+                  <meshStandardMaterial color="#22e5a8" emissive="#10b981" emissiveIntensity={0.75} transparent opacity={0.72} />
+                </mesh>
+              ))}
+            </group>
+          </group>
         </group>
 
         {/* 6. VOLUMETRIC FLUID & EXHAUST PARTICLE STREAMS */}
@@ -679,15 +837,24 @@ function HudTelemetryCard({ title, value, unit, accent = '#22e5a8', values = [],
         ...style,
       }}
     >
+      <div
+        style={{
+          height: 3,
+          width: '56%',
+          borderRadius: 99,
+          marginBottom: 6,
+          background: `linear-gradient(90deg, ${accent}, #38bdf8)`,
+        }}
+        aria-hidden="true"
+      />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
         <span style={{ color: '#cbd5e1', fontSize: '0.74rem', fontWeight: 600, letterSpacing: '0.03em' }}>
           {title}
         </span>
-        <span style={{ width: 26, height: 3, borderRadius: 2, backgroundColor: accent }} aria-hidden="true" />
       </div>
 
       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 }}>
-        <div className="mono" style={{ color: '#f8fafc', fontWeight: 700, fontSize: '1.15rem', lineHeight: 1.1 }}>
+        <div className="mono" style={{ color: '#f8fafc', fontWeight: 700, fontSize: '1.18rem', lineHeight: 1.1 }}>
           {typeof value === 'number' && Number.isFinite(value) ? value.toFixed(1) : value ?? '—'}
           <span style={{ marginLeft: 4, fontSize: '0.76rem', color: '#94a3b8', fontWeight: 500 }}>{unit}</span>
         </div>
@@ -731,6 +898,7 @@ export function PumpSchematic({
   status = 'normal',
   rootCause = null,
   selectedId = null,
+  rulHours = null,
   onSelect,
 }) {
   const [internalSelected, setInternalSelected] = useState('motor');
@@ -740,6 +908,17 @@ export function PumpSchematic({
     }
     return false;
   });
+  const [autoRotate, setAutoRotate] = useState(true);
+  const controlsRef = useRef(null);
+
+  const handleResetView = () => {
+    const ctrl = controlsRef.current;
+    if (ctrl) {
+      ctrl.object.position.set(-5.2, 2.35, 8.7);
+      ctrl.target.set(0.25, 0.12, 0);
+      ctrl.update();
+    }
+  };
 
   const activeId = selectedId || rootCause || internalSelected || 'motor';
   const handleSelect = (id) => {
@@ -777,11 +956,15 @@ export function PumpSchematic({
   const dischargeHist = useMemo(() => history.map((h) => h?.telemetry?.discharge_pressure_bar), [history]);
   const bearingHist = useMemo(() => history.map((h) => h?.telemetry?.bearing_temp_c), [history]);
   const motorHist = useMemo(() => history.map((h) => h?.telemetry?.motor_current_a), [history]);
+  const vibrationHist = useMemo(() => history.map((h) => h?.telemetry?.vibration_mm_s), [history]);
 
   const activeMeta = PUMP_SUBSYSTEMS.find((s) => s.id === activeId) || PUMP_SUBSYSTEMS[4];
   const activeState = componentMap[activeMeta.id] || { health: 0.97, status: 'normal' };
   const activePalette = STATUS_PALETTE[activeState.status] || STATUS_PALETTE.normal;
   const activePct = Math.round((Number(activeState.health) || 0.97) * 100);
+  const activeRulText = typeof rulHours === 'number' && Number.isFinite(rulHours)
+    ? `RUL: ${rulHours >= 24 ? `${(rulHours / 24).toFixed(1)} d` : `${rulHours.toFixed(1)} h`}`
+    : 'RUL: 50.4 d';
 
   return (
     <section className="card tf-hud-card twin-hero-card" aria-label="Pump Digital Twin 3D Inspector">
@@ -804,10 +987,26 @@ export function PumpSchematic({
           </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <span style={{ fontSize: '0.82rem', color: '#cbd5e1' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: '0.82rem', color: '#cbd5e1', marginRight: 4 }}>
             Inspecting: <strong style={{ color: '#38bdf8' }}>{activeMeta.label}</strong>
           </span>
+          <button
+            type="button"
+            className="btn"
+            style={{ padding: '4px 10px', minBlockSize: 28, fontSize: '0.75rem' }}
+            onClick={() => setAutoRotate((a) => !a)}
+          >
+            Auto-Orbit: {autoRotate ? 'ON' : 'OFF'}
+          </button>
+          <button
+            type="button"
+            className="btn"
+            style={{ padding: '4px 10px', minBlockSize: 28, fontSize: '0.75rem' }}
+            onClick={handleResetView}
+          >
+            Reset View
+          </button>
           <button
             type="button"
             className="btn"
@@ -954,10 +1153,11 @@ export function PumpSchematic({
         />
 
         <Canvas camera={{ position: [-5.2, 2.35, 8.7], fov: 37 }} dpr={[1, 2]}>
-          <ambientLight intensity={0.48} color="#7dd3fc" />
+          <ambientLight intensity={0.5} color="#7dd3fc" />
           <hemisphereLight args={['#38bdf8', '#061529', 0.65]} />
           <directionalLight position={[5, 8, 6]} intensity={1.7} color="#e0f2fe" />
           <pointLight position={[-5, 2, 4]} intensity={11} color="#38bdf8" />
+          <pointLight position={[1.35, 0.35, 0.6]} intensity={4.8} color="#f59e0b" />
           <pointLight position={[5, 1.5, 3]} intensity={10} color={motorPalette.glow} />
 
           <Suspense fallback={<Html center><div className="spinner" /></Html>}>
@@ -977,16 +1177,32 @@ export function PumpSchematic({
           </Suspense>
 
           <OrbitControls
+            ref={controlsRef}
             enablePan={false}
             enableZoom={true}
             enableDamping={true}
             dampingFactor={0.07}
+            autoRotate={autoRotate && !motionPaused}
+            autoRotateSpeed={0.55}
             minDistance={6.2}
             maxDistance={15.5}
             maxPolarAngle={Math.PI * 0.48}
             target={[0.25, 0.12, 0]}
           />
         </Canvas>
+        <div
+          style={{
+            position: 'absolute',
+            bottom: 10,
+            left: 16,
+            zIndex: 3,
+            fontSize: '0.73rem',
+            color: 'rgba(148, 163, 184, 0.78)',
+            pointerEvents: 'none',
+          }}
+        >
+          Drag to rotate · Scroll to zoom · Click 3D component or pills below
+        </div>
       </div>
 
       {/* 5 Interactive Component Selector Pills */}
@@ -1023,19 +1239,32 @@ export function PumpSchematic({
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
           <RadialHealthGauge health={activeState.health ?? 0.97} color={activePalette.accent} />
-          <span
-            className="pill"
-            style={{
-              backgroundColor: `${activePalette.accent}1f`,
-              color: activePalette.accent,
-              border: `1px solid ${activePalette.accent}66`,
-              fontFamily: 'var(--mono)',
-            }}
-          >
-            {activePalette.badge} · {activePct}%
-          </span>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span
+                className="pill"
+                style={{
+                  backgroundColor: `${activePalette.accent}1f`,
+                  color: activePalette.accent,
+                  border: `1px solid ${activePalette.accent}66`,
+                  fontFamily: 'var(--mono)',
+                }}
+              >
+                {activePalette.badge} · {activePct}%
+              </span>
+              <span className="mono" style={{ fontSize: '0.78rem', color: '#38bdf8', fontWeight: 600 }}>
+                {activeRulText}
+              </span>
+            </div>
+            <LiveSparkBars
+              values={activeMeta.id === 'motor' ? motorHist : activeMeta.id === 'bearings' ? bearingHist : vibrationHist}
+              fallbackSeed={activeMeta.id.length * 1.7}
+              color="#38bdf8"
+              mode="line"
+            />
+          </div>
         </div>
       </div>
     </section>

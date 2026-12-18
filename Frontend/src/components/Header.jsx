@@ -1,9 +1,19 @@
+import { useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useTwin } from '../TwinContext.jsx';
 import { ASSET_META, SCENARIO_LABELS, STATUS_LABELS } from '../constants.js';
 
 export function Header() {
   const { state, wsStatus } = useTwin();
+  const [utcTime, setUtcTime] = useState(() => `${new Date().toISOString().slice(11, 19)} UTC`);
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      setUtcTime(`${new Date().toISOString().slice(11, 19)} UTC`);
+    }, 1000);
+    return () => clearInterval(id);
+  }, []);
+
   const link = ({ isActive }) => (isActive ? 'active' : '');
   const statusKey = state?.status || 'normal';
   const scenarioText = state ? (SCENARIO_LABELS[state.scenario] || state.scenario) : 'Normal operation';
@@ -39,6 +49,7 @@ export function Header() {
           <span className="dot" aria-hidden="true" />
           {wsStatus === 'open' ? 'Live' : wsStatus}
         </span>
+        <span className="muted mono" style={{ fontSize: '0.76rem' }}>{utcTime}</span>
       </div>
     </header>
   );

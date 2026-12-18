@@ -121,6 +121,7 @@ export function Dashboard() {
           status={state.status}
           rootCause={state.diagnosis?.component}
           selectedId={selectedComp}
+          rulHours={state.rul_hours}
           onSelect={setSelectedComp}
         />
 

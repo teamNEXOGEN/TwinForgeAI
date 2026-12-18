@@ -30,6 +30,7 @@ it('renders live telemetry, component pills, and subsystem inspector in the holo
       }}
       status="critical"
       selectedId="motor"
+      rulHours={240}
       onSelect={onSelect}
     />,
   );
@@ -39,9 +40,13 @@ it('renders live telemetry, component pills, and subsystem inspector in the holo
   expect(screen.getByText(/2\.1/)).toBeInTheDocument();
   expect(screen.getByText(/84\.2/)).toBeInTheDocument();
   expect(screen.getByTestId('subsystem-inspector')).toHaveTextContent('Drive Motor');
+  expect(screen.getByTestId('subsystem-inspector')).toHaveTextContent('RUL: 10.0 d');
 
   await userEvent.click(screen.getByRole('tab', { name: 'Shaft Bearings' }));
   expect(onSelect).toHaveBeenCalledWith('bearings');
+
+  await userEvent.click(screen.getByRole('button', { name: /Auto-Orbit: ON/i }));
+  expect(screen.getByRole('button', { name: /Auto-Orbit: OFF/i })).toBeInTheDocument();
 
   await userEvent.click(screen.getByRole('button', { name: /3D Motion/i }));
   expect(screen.getByRole('button', { name: /Resume 3D Motion/i })).toBeInTheDocument();
