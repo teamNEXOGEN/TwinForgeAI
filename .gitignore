@@ -31,6 +31,8 @@ Frontend/dist/
 
 # Local SQLite, logs & temporary outputs
 *.db
+*.db-shm
+*.db-wal
 *.db-journal
 *.tmp
 *.log
