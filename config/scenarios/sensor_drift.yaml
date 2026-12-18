@@ -1,0 +1,13 @@
+name: sensor_drift
+challenge: advanced_sensor_fault
+description: "Isolated single-channel sensor drift on bearing_temp without corroborating vibration change."
+hours: 48
+seed: 403
+fault: null
+disruption:
+  kind: drift
+  signal: bearing_temp
+  start_fraction: 0.4
+  drift_total: 18.0
+expected_outcome:
+  classification: sensor_fault

@@ -1,0 +1,36 @@
+# Byte-compiled / Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Virtual environments & env secrets
+.venv/
+venv/
+ENV/
+.env
+.env.*
+!.env.example
+
+# Testing & coverage caches
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.ruff_cache/
+.mypy_cache/
+
+# Node / Frontend artifacts (if built separately)
+node_modules/
+frontend/dist/
+
+# Local SQLite & temporary outputs
+*.db-journal
+*.tmp
+*.log
+.DS_Store
+Thumbs.db

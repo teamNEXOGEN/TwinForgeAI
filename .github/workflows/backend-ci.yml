@@ -1,0 +1,44 @@
+name: Backend CI
+
+on:
+  push:
+    branches: [main, Backend]
+  pull_request:
+    branches: [main, Backend]
+
+jobs:
+  test-backend:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12 and Node 22
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate deploy script and mock server
+        run: |
+          bash -n deploy/run_linux.sh
+          node --check mock/mock_server.js
+
+      - name: Run backend tests if present
+        run: |
+          if [ -d backend/tests ] && [ -n "$(find backend/tests -name 'test_*.py' -print -quit)" ]; then
+            python -m pip install --upgrade pip
+            pip install fastapi "uvicorn[standard]" pydantic httpx pytest numpy pandas scipy scikit-learn pyyaml joblib
+            PYTHONPATH=.:src pytest backend/tests/ -v
+          else
+            echo "backend/tests not present in this layout; running smoke check against mock_server.js"
+            MOCK_PORT=18199 node mock/mock_server.js &
+            SERVER_PID=$!
+            sleep 1
+            PYTHONPATH=src python3 scripts/smoke_test.py --url http://127.0.0.1:18199
+            kill "$SERVER_PID"
+          fi

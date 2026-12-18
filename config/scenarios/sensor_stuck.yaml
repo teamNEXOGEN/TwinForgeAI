@@ -1,0 +1,13 @@
+name: sensor_stuck
+challenge: stress_S5
+description: "Healthy pump with stuck vibration channel; must be flagged as stuck and never crash."
+hours: 24
+seed: 401
+fault: null
+disruption:
+  kind: stuck
+  signal: vibration
+  start_fraction: 0.4
+expected_outcome:
+  crashed: false
+  flag: stuck

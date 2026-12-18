@@ -1,0 +1,16 @@
+# Maintenance cost and downtime assumptions (ASSUMPTIONS: abstract relative units)
+
+lead_time_h: 12
+
+cost_units:
+  inspect_cost: 1
+  repair_cost: 5
+  failure_cost: 50
+
+downtime_hours:
+  planned_repair_h: 4.0
+  unplanned_failure_h: 24.0
+
+notes:
+  - "Costs are abstract relative weights, not currency."
+  - "Used by decide/rules.py and decide/optimizer.py."

@@ -1,0 +1,301 @@
+"""Learned causal RUL & calibrated horizon-risk forecaster using CQR intervals."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+import math
+from pathlib import Path
+from typing import Any
+
+import joblib
+import numpy as np
+from sklearn.ensemble import HistGradientBoostingRegressor
+
+from ..utils.model_io import safe_joblib_load
+from .calibration import RiskCalibrator
+
+
+PUMP_COMPONENT_INDEX: dict[str, int] = {
+    "motor": 0,
+    "coupling": 1,
+    "shaft": 2,
+    "bearing": 3,
+    "impeller": 4,
+    "volute_casing": 5,
+    "wear_rings": 6,
+    "mechanical_seal": 7,
+    "suction_line": 8,
+}
+
+
+def _fast_slope(arr: np.ndarray, sample_seconds: float) -> float:
+    """Compute fast causal OLS/robust slope in units per hour over a 1D array."""
+    n = len(arr)
+    if n < 2:
+        return 0.0
+    # Subsample evenly up to 60 points for speed and noise damping
+    step = max(1, n // 60)
+    sub = arr[::step]
+    m = len(sub)
+    if m < 2:
+        return 0.0
+    x = np.arange(m, dtype=float) * (step * float(sample_seconds) / 3600.0)
+    xm = float(x.mean())
+    ym = float(sub.mean())
+    dx = x - xm
+    denom = float(np.dot(dx, dx))
+    if denom <= 1e-12:
+        return 0.0
+    return float(np.dot(dx, sub - ym) / denom)
+
+
+def extract_rul_features(
+    y_series: Sequence[float] | np.ndarray,
+    sample_seconds: float = 60.0,
+    component: str | None = None,
+) -> np.ndarray:
+    """Extract strictly causal trailing degradation-index features at the current timestep."""
+    arr = np.asarray(y_series, dtype=float)
+    arr = arr[~np.isnan(arr)]
+    comp_id = float(PUMP_COMPONENT_INDEX.get(str(component), -1)) if component else -1.0
+    if len(arr) == 0:
+        return np.zeros(22, dtype=float)
+
+    n = len(arr)
+    sp_h = 3600.0 / max(float(sample_seconds), 1.0)
+    w1 = max(2, int(round(1.0 * sp_h)))
+    w2 = max(2, int(round(2.0 * sp_h)))
+    w4 = max(2, int(round(4.0 * sp_h)))
+    w8 = max(2, int(round(8.0 * sp_h)))
+    w12 = max(2, int(round(12.0 * sp_h)))
+    w24 = max(2, int(round(24.0 * sp_h)))
+
+    y_now = float(arr[-1])
+    y_max = float(np.max(arr[-w24:]))
+    y_2h_ago = float(arr[-min(n, w2)])
+    y_4h_ago = float(arr[-min(n, w4)])
+    y_8h_ago = float(arr[-min(n, w8)])
+    y_mean_2h = float(np.mean(arr[-w2:]))
+    y_mean_4h = float(np.mean(arr[-w4:]))
+    y_mean_8h = float(np.mean(arr[-w8:]))
+
+    s1 = _fast_slope(arr[-w1:], sample_seconds)
+    s2 = _fast_slope(arr[-w2:], sample_seconds)
+    s4 = _fast_slope(arr[-w4:], sample_seconds)
+    s8 = _fast_slope(arr[-w8:], sample_seconds)
+    s12 = _fast_slope(arr[-w12:], sample_seconds)
+
+    accel_2v8 = s2 - s8
+    accel_4v12 = s4 - s12
+    rel_rate = s4 / max(y_now, 0.05)
+
+    above_005 = np.flatnonzero(arr >= 0.05)
+    above_010 = np.flatnonzero(arr >= 0.10)
+    elapsed_005_h = (n - 1 - int(above_005[0])) / sp_h if len(above_005) else 0.0
+    elapsed_010_h = (n - 1 - int(above_010[0])) / sp_h if len(above_010) else 0.0
+
+    tail4 = arr[-min(n, w4):]
+    if len(tail4) >= 4:
+        x_t = np.arange(len(tail4), dtype=float) / sp_h
+        resid_std = float(np.std(tail4 - (tail4[0] + s4 * x_t)))
+    else:
+        resid_std = 0.0
+
+    eff_slope = max(s4, s8 * 0.8 + s2 * 0.2, 1e-4)
+    lin_rul_10 = max(0.0, 1.0 - y_now) / eff_slope
+    lin_rul_115 = max(0.0, 1.15 - y_now) / eff_slope
+
+    return np.asarray(
+        [
+            y_now,
+            y_max,
+            y_2h_ago,
+            y_4h_ago,
+            y_8h_ago,
+            y_mean_2h,
+            y_mean_4h,
+            y_mean_8h,
+            s1,
+            s2,
+            s4,
+            s8,
+            s12,
+            accel_2v8,
+            accel_4v12,
+            rel_rate,
+            elapsed_005_h,
+            elapsed_010_h,
+            resid_std,
+            min(lin_rul_10, 150.0),
+            min(lin_rul_115, 150.0),
+            comp_id,
+        ],
+        dtype=float,
+    )
+
+
+def _normal_cdf(z: np.ndarray) -> np.ndarray:
+    """Vectorized standard normal CDF using math.erf."""
+    return np.asarray([0.5 * (1.0 + math.erf(float(v) / math.sqrt(2.0))) for v in z], dtype=float)
+
+
+class RULForecaster:
+    """Conformalized Quantile Regression (CQR) + calibrated horizon-risk RUL predictor."""
+
+    def __init__(self, confidence: float = 0.90, horizon_h: float = 24.0, random_state: int = 42):
+        self.confidence = float(confidence)
+        self.horizon_h = float(horizon_h)
+        self.random_state = int(random_state)
+
+        common = dict(
+            max_iter=250,
+            max_depth=6,
+            learning_rate=0.05,
+            min_samples_leaf=20,
+            random_state=self.random_state,
+        )
+        self.model_med = HistGradientBoostingRegressor(loss="quantile", quantile=0.50, **common)
+        self.model_low = HistGradientBoostingRegressor(loss="quantile", quantile=0.05, **common)
+        self.model_high = HistGradientBoostingRegressor(loss="quantile", quantile=0.95, **common)
+        self.risk_calibrator = RiskCalibrator(method="isotonic")
+        self.cqr_scale: float = 1.0
+        self.is_fitted = False
+
+    def _raw_horizon_prob(
+        self,
+        rul_med: np.ndarray,
+        q_low: np.ndarray,
+        q_high: np.ndarray,
+    ) -> np.ndarray:
+        """Compute uncalibrated P(RUL <= horizon_h) from predictive spread."""
+        sigma_eff = np.maximum((q_high - q_low) / 3.29, 1.5)
+        z = (self.horizon_h - rul_med) / sigma_eff
+        return np.clip(_normal_cdf(z), 1e-4, 1.0 - 1e-4)
+
+    def fit(
+        self,
+        X_train: np.ndarray,
+        y_rul_train: np.ndarray,
+        X_val: np.ndarray | None = None,
+        y_rul_val: np.ndarray | None = None,
+    ) -> RULForecaster:
+        """Fit quantile RUL models on training runs and calibrate CQR + risk on validation runs."""
+        X_tr = np.asarray(X_train, dtype=float)
+        y_tr = np.maximum(0.0, np.asarray(y_rul_train, dtype=float))
+
+        self.model_med.fit(X_tr, y_tr)
+        self.model_low.fit(X_tr, y_tr)
+        self.model_high.fit(X_tr, y_tr)
+
+        X_cal = np.asarray(X_val, dtype=float) if X_val is not None else X_tr
+        y_cal = np.maximum(0.0, np.asarray(y_rul_val, dtype=float)) if y_rul_val is not None else y_tr
+
+        q_lo = np.maximum(0.0, self.model_low.predict(X_cal))
+        q_med = np.maximum(0.0, self.model_med.predict(X_cal))
+        q_hi = np.maximum(q_med, self.model_high.predict(X_cal))
+        q_lo = np.minimum(q_lo, q_med)
+
+        scale_denom = np.maximum.reduce([q_hi - q_lo, 0.15 * q_med, np.full_like(q_med, 1.0)])
+        nonconf = np.maximum(q_lo - y_cal, y_cal - q_hi) / scale_denom
+        n = len(nonconf)
+        level = min(0.99, self.confidence * (1.0 + 1.0 / max(n, 1)))
+        self.cqr_scale = float(max(0.0, np.quantile(nonconf, level)))
+
+        pad = self.cqr_scale * scale_denom
+        rul_lo = np.maximum(0.0, q_lo - pad)
+        rul_hi = np.maximum(q_med, q_hi + pad)
+
+        raw_risk_val = self._raw_horizon_prob(q_med, q_lo, q_hi)
+        y_bin_cal = (y_cal <= self.horizon_h).astype(int)
+        if len(np.unique(y_bin_cal)) >= 2:
+            self.risk_calibrator.fit(raw_risk_val, y_bin_cal)
+        else:
+            q_lo_tr = np.maximum(0.0, self.model_low.predict(X_tr))
+            q_med_tr = np.maximum(0.0, self.model_med.predict(X_tr))
+            q_hi_tr = np.maximum(q_med_tr, self.model_high.predict(X_tr))
+            raw_tr = self._raw_horizon_prob(q_med_tr, q_lo_tr, q_hi_tr)
+            self.risk_calibrator.fit(raw_tr, (y_tr <= self.horizon_h).astype(int))
+
+        self.is_fitted = True
+        return self
+
+    def predict(
+        self,
+        y_series: Sequence[float] | np.ndarray,
+        sample_seconds: float = 60.0,
+        component: str | None = None,
+    ) -> dict[str, float]:
+        """Predict RUL point estimate, conformalized interval, and calibrated horizon risk."""
+        if not self.is_fitted:
+            raise RuntimeError("RULForecaster must be fitted before predict()")
+
+        feats = extract_rul_features(
+            y_series, sample_seconds=sample_seconds, component=component
+        ).reshape(1, -1)
+        q_med = float(max(0.0, self.model_med.predict(feats)[0]))
+        q_lo = float(max(0.0, min(q_med, self.model_low.predict(feats)[0])))
+        q_hi = float(max(q_med, self.model_high.predict(feats)[0]))
+
+        scale_denom = max(q_hi - q_lo, 0.15 * q_med, 1.0)
+        pad = self.cqr_scale * scale_denom
+        rul_low = float(max(0.0, q_lo - pad))
+        rul_high = float(max(q_med, q_hi + pad))
+
+        raw_risk = float(
+            self._raw_horizon_prob(
+                np.array([q_med]), np.array([q_lo]), np.array([q_hi])
+            )[0]
+        )
+        risk = float(self.risk_calibrator.calibrate(raw_risk))
+        risk = float(np.clip(risk, 0.0, 1.0))
+
+        y_now = float(feats[0, 0])
+        if y_now >= 1.25:
+            q_med = 0.0
+            rul_low = 0.0
+            risk = 1.0
+
+        return {
+            "rul_h": round(q_med, 4),
+            "rul_low_h": round(min(rul_low, q_med), 4),
+            "rul_high_h": round(max(q_med, rul_high), 4),
+            "risk_in_horizon": round(risk, 4),
+        }
+
+    def save(self, model_dir: str | Path) -> Path:
+        """Persist fitted CQR forecaster and calibrator to disk."""
+        out_path = Path(model_dir) / "rul_forecaster.joblib"
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        joblib.dump(
+            {
+                "confidence": self.confidence,
+                "horizon_h": self.horizon_h,
+                "random_state": self.random_state,
+                "model_med": self.model_med,
+                "model_low": self.model_low,
+                "model_high": self.model_high,
+                "risk_calibrator": self.risk_calibrator,
+                "cqr_scale": self.cqr_scale,
+            },
+            out_path,
+        )
+        return out_path
+
+    @classmethod
+    def load(cls, model_dir: str | Path) -> RULForecaster | None:
+        """Reload persisted RULForecaster if present and compatible, else return None."""
+        payload = safe_joblib_load(Path(model_dir) / "rul_forecaster.joblib")
+        if not isinstance(payload, dict) or "model_med" not in payload:
+            return None
+        obj = cls(
+            confidence=float(payload["confidence"]),
+            horizon_h=float(payload["horizon_h"]),
+            random_state=int(payload["random_state"]),
+        )
+        obj.model_med = payload["model_med"]
+        obj.model_low = payload["model_low"]
+        obj.model_high = payload["model_high"]
+        obj.risk_calibrator = payload["risk_calibrator"]
+        obj.cqr_scale = float(payload["cqr_scale"])
+        obj.is_fitted = True
+        return obj

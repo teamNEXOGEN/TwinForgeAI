@@ -1,0 +1,79 @@
+"""Explainability helpers producing transparent reasons and stated assumptions."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from typing import Any
+
+
+def filter_past_maintenance(
+    history: Iterable[Mapping[str, Any]],
+    component: str,
+    current_timestamp: str,
+) -> list[Mapping[str, Any]]:
+    """Return only maintenance records for `component` dated at or before `current_timestamp`."""
+    return [
+        record
+        for record in history
+        if record.get("component") == component
+        and str(record.get("ts", "")) <= str(current_timestamp)
+    ]
+
+
+def build_reasons(
+    component: str,
+    state: Mapping[str, Any],
+    fc: Mapping[str, Any],
+    profile: Mapping[str, Any],
+    history: Iterable[Mapping[str, Any]] = (),
+) -> list[str]:
+    """Assemble factual reasons from current state, causal history, forecast, and costs."""
+    m = profile["maintenance"]
+    c = state["components"][component]
+    reasons = [
+        f"health {c['health']}/100",
+        f"anomaly score {c['anomaly_score']}",
+        f"data quality {c['data_quality']}",
+    ]
+
+    past = filter_past_maintenance(history, component, state.get("timestamp", ""))
+    if past:
+        last = max(past, key=lambda h: str(h.get("ts", "")))
+        reasons.append(f"last maintenance: {last['work']} on {str(last['ts'])[:10]}")
+    else:
+        reasons.append("no maintenance record for this component")
+
+    if fc.get("status") == "degrading":
+        risk = fc.get("risk_in_horizon")
+        rul_h = fc.get("rul_h")
+        rul_lo = fc.get("rul_low_h")
+        rul_hi = fc.get("rul_high_h")
+        if risk is not None:
+            wait_cost = float(risk) * float(m["failure_cost"])
+            reasons.append(
+                f"cost units: repair now {m['repair_cost']}, expected if we wait {wait_cost:.0f}"
+            )
+        if rul_h is not None and rul_lo is not None and rul_hi is not None:
+            reasons.append(
+                f"estimated RUL {float(rul_h):.0f} h (range {float(rul_lo):.0f}-{float(rul_hi):.0f})"
+            )
+        if risk is not None:
+            horizon_h = profile["predict"]["horizon_h"]
+            reasons.append(f"risk within {horizon_h} h: {float(risk):.0%}")
+
+    return reasons
+
+
+def explain_recommendation(recommendation: Mapping[str, Any]) -> dict[str, Any]:
+    """Format a structured explanation payload with explicit cost/model assumptions."""
+    return {
+        "component": recommendation.get("component"),
+        "action": recommendation.get("action"),
+        "status": recommendation.get("status"),
+        "reasons": list(recommendation.get("reasons", [])),
+        "assumptions": [
+            "cost units are abstract relative weights from config/profile, not currency",
+            "RUL range is heuristic until calibrated on held-out failure runs",
+            "only maintenance records at or before current data timestamp are considered",
+        ],
+    }

@@ -1,0 +1,16 @@
+name: overheating
+challenge: A2
+description: "Motor overheating: motor temperature and motor current rise beyond load/ambient expectation."
+hours: 72
+seed: 203
+fault: overheating
+target_component: motor
+shape: load_driven
+onset_h: 24
+fail_h: 66
+expected_signals:
+  motor_temp: rise
+  motor_current: rise
+expected_outcome:
+  likely_source: motor
+  likely_failure_mode: overheating

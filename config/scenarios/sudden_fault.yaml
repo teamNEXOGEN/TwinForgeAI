@@ -1,0 +1,12 @@
+name: sudden_fault
+challenge: stress_S1
+description: "Stress test S1: sudden step offset on bearing followed by slow drift."
+hours: 48
+seed: 301
+fault: bearing_wear
+target_component: bearing
+shape: step
+onset_h: 18
+fail_h: 44
+expected_outcome:
+  alert_on_component: bearing

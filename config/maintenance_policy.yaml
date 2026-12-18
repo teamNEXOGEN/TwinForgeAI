@@ -1,0 +1,31 @@
+# Ordered maintenance decision policy and human-in-the-loop rules
+
+rule_order:
+  - priority: 1
+    condition: "component.data_quality == 'unknown'"
+    action: CHECK_SENSORS
+    description: "Do not treat missing or dead sensors as healthy; verify instrumentation first."
+  - priority: 2
+    condition: "component.index >= 1.0 or (forecast.status == 'degrading' and forecast.rul_low_h <= maintenance.lead_time_h)"
+    action: REDUCE_LOAD_AND_REPAIR_NOW
+    description: "Asset reached functional limit or RUL lower bound is inside maintenance lead time."
+  - priority: 3
+    condition: "forecast.status == 'degrading' and (forecast.risk_in_horizon * maintenance.failure_cost) > maintenance.repair_cost"
+    action: SCHEDULE_REPAIR
+    description: "Expected cost of waiting exceeds planned repair cost."
+  - priority: 4
+    condition: "component.alert or forecast.status == 'degrading'"
+    action: INSPECT
+    description: "Persistent anomaly or developing degradation trend requires physical inspection."
+  - priority: 5
+    condition: "otherwise"
+    action: CONTINUE_OPERATION
+    description: "Operating normally within expected load and ambient envelope."
+
+human_review:
+  default_status: pending_engineer_review
+  require_engineer_approval: true
+  allowed_decisions:
+    - approve
+    - reject
+    - modify

@@ -1,0 +1,68 @@
+{
+  "summary": {
+    "total_runs": 5,
+    "passed_runs": 5,
+    "total_crashes": 0,
+    "mean_flag_recall": 0.9883333333333333,
+    "total_disruption_alarms": 0,
+    "score": 0.9941666666666666,
+    "all_passed": true
+  },
+  "scenarios": {
+    "sensor_dropout": {
+      "crashed": false,
+      "injected_samples": 120,
+      "flagged_samples": 120,
+      "flagged_injected": 120,
+      "flag_recall": 1.0,
+      "alarms_caused_by_disruption": 0,
+      "unknown_on_dead_rate": null,
+      "never_shows_healthy_when_dead": null,
+      "passed": true
+    },
+    "sensor_stuck": {
+      "crashed": false,
+      "injected_samples": 120,
+      "flagged_samples": 113,
+      "flagged_injected": 113,
+      "flag_recall": 0.9416666666666667,
+      "alarms_caused_by_disruption": 0,
+      "unknown_on_dead_rate": null,
+      "never_shows_healthy_when_dead": null,
+      "passed": true
+    },
+    "sensor_out_of_range": {
+      "crashed": false,
+      "injected_samples": 120,
+      "flagged_samples": 120,
+      "flagged_injected": 120,
+      "flag_recall": 1.0,
+      "alarms_caused_by_disruption": 0,
+      "unknown_on_dead_rate": null,
+      "never_shows_healthy_when_dead": null,
+      "passed": true
+    },
+    "sensor_spike": {
+      "crashed": false,
+      "injected_samples": 1,
+      "flagged_samples": 1,
+      "flagged_injected": 1,
+      "flag_recall": 1.0,
+      "alarms_caused_by_disruption": 0,
+      "unknown_on_dead_rate": null,
+      "never_shows_healthy_when_dead": null,
+      "passed": true
+    },
+    "total_bearing_loss": {
+      "crashed": false,
+      "injected_samples": 120,
+      "flagged_samples": 120,
+      "flagged_injected": 120,
+      "flag_recall": 1.0,
+      "alarms_caused_by_disruption": 0,
+      "unknown_on_dead_rate": 1.0,
+      "never_shows_healthy_when_dead": true,
+      "passed": true
+    }
+  }
+}

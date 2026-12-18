@@ -1,0 +1,19 @@
+[run]
+source = src/twinforge
+branch = True
+omit =
+    */__init__.py
+    tests/*
+    scripts/*
+
+[report]
+show_missing = True
+skip_covered = False
+precision = 2
+exclude_lines =
+    pragma: no cover
+    if __name__ == .__main__.:
+    raise NotImplementedError
+
+[xml]
+output = logs/aiml/coverage.xml
