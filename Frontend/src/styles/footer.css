@@ -1,0 +1,77 @@
+/* Team footer: brand colours come from the TwinForgeAI logo (blue #2962e9, orange #fe5c1e). */
+.tf-footer {
+  position: relative;
+  margin-block-start: auto;
+  padding: 20px 22px 18px;
+  border-top: 1px solid var(--border-hud);
+  background: linear-gradient(180deg, rgba(5, 16, 32, 0.4), rgba(3, 10, 20, 0.96));
+  overflow: hidden;
+}
+.tf-footer-glow {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: -1px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #2962e9 30%, #fe5c1e 70%, transparent);
+  box-shadow: 0 0 18px rgba(41, 98, 233, 0.55), 0 0 18px rgba(254, 92, 30, 0.4);
+  animation: tf-footer-shimmer 6s ease-in-out infinite alternate;
+}
+@keyframes tf-footer-shimmer { from { opacity: 0.55; } to { opacity: 1; } }
+
+.tf-footer-inner {
+  max-inline-size: 1280px;
+  margin-inline: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 28px;
+}
+.tf-footer-brand { display: flex; align-items: center; gap: 12px; }
+.tf-footer-logo {
+  height: 38px;
+  width: auto;
+  display: block;
+  filter: drop-shadow(0 0 10px rgba(41, 98, 233, 0.55)) drop-shadow(0 0 8px rgba(254, 92, 30, 0.35));
+  transition: transform 0.25s ease, filter 0.25s ease;
+}
+.tf-footer-brand:hover .tf-footer-logo { transform: scale(1.08) rotate(-2deg); }
+.tf-footer-team { font-weight: 800; font-size: 1.05rem; letter-spacing: 0.04em; color: var(--text); }
+.tf-blue { color: #5b8def; }
+.tf-orange { color: #ff7a45; }
+.tf-footer-sub { font-size: 0.72rem; color: var(--text-dim); margin-block-start: 2px; }
+
+.tf-footer-mid { display: flex; flex-wrap: wrap; gap: 8px; }
+.tf-chip {
+  padding: 3px 11px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  border-radius: 999px;
+  color: #bcd2ff;
+  border: 1px solid rgba(41, 98, 233, 0.55);
+  background: rgba(41, 98, 233, 0.12);
+}
+.tf-chip-alt { color: #ffcdb5; border-color: rgba(254, 92, 30, 0.55); background: rgba(254, 92, 30, 0.1); }
+.tf-chip-dim { color: var(--text-dim); border-color: var(--border); background: transparent; }
+
+.tf-footer-copy {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding-block-start: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 0.78rem;
+  color: var(--text-dim);
+}
+.tf-footer-note { font-size: 0.72rem; opacity: 0.75; }
+
+@media (max-width: 760px) {
+  .tf-footer-inner { flex-direction: column; align-items: flex-start; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tf-footer-glow { animation: none; }
+  .tf-footer-logo { transition: none; }
+}
