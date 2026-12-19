@@ -909,6 +909,24 @@ export function PumpSchematic({
     return false;
   });
   const [autoRotate, setAutoRotate] = useState(true);
+  // Sensor labels (the four floating cards + leader lines) are hidden by default so the pump is unobstructed.
+  const [showLabels, setShowLabels] = useState(() => {
+    try {
+      return window.localStorage.getItem('tf.showLabels') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleLabels = () =>
+    setShowLabels((v) => {
+      const next = !v;
+      try {
+        window.localStorage.setItem('tf.showLabels', next ? '1' : '0');
+      } catch {
+        /* storage unavailable: still works for this session */
+      }
+      return next;
+    });
   const controlsRef = useRef(null);
 
   const handleResetView = () => {
@@ -995,6 +1013,16 @@ export function PumpSchematic({
             type="button"
             className="btn"
             style={{ padding: '4px 10px', minBlockSize: 28, fontSize: '0.75rem' }}
+            onClick={toggleLabels}
+            aria-pressed={showLabels}
+            data-testid="toggle-labels"
+          >
+            Show Labels: {showLabels ? 'ON' : 'OFF'}
+          </button>
+          <button
+            type="button"
+            className="btn"
+            style={{ padding: '4px 10px', minBlockSize: 28, fontSize: '0.75rem' }}
             onClick={() => setAutoRotate((a) => !a)}
           >
             Auto-Orbit: {autoRotate ? 'ON' : 'OFF'}
@@ -1020,6 +1048,8 @@ export function PumpSchematic({
 
       {/* 3D Holographic Viewport + Projected Leader Lines + Floating HUD Cards */}
       <div className="twin-stage" role="img" aria-label="Holographic 3D centrifugal pump visualization">
+        {showLabels && (
+        <>
         <svg
           viewBox="0 0 1000 480"
           preserveAspectRatio="none"
@@ -1151,6 +1181,8 @@ export function PumpSchematic({
           seed={7.7}
           style={{ bottom: 32, right: 26 }}
         />
+        </>
+        )}
 
         <Canvas camera={{ position: [-5.2, 2.35, 8.7], fov: 37 }} dpr={[1, 2]}>
           <ambientLight intensity={0.5} color="#7dd3fc" />
