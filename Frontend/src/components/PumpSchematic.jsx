@@ -54,10 +54,10 @@ const DEFAULT_ANCHORS = {
 };
 
 const PROBE_WORLD_POINTS = {
-  suction: new THREE.Vector3(-4.05, 0.2, 0),
+  suction: new THREE.Vector3(-4.15, 0.2, 0),
   discharge: new THREE.Vector3(-1.35, 2.55, 0),
-  bearings: new THREE.Vector3(0.95, 0.35, 0.36),
-  motor: new THREE.Vector3(3.05, 0.38, 1.54),
+  bearings: new THREE.Vector3(1.15, 0.42, 0.38),
+  motor: new THREE.Vector3(3.35, 0.38, 1.56),
 };
 
 const CARD_ORIGINS = {
@@ -69,10 +69,10 @@ const CARD_ORIGINS = {
 
 function createCurvedBladeGeometry() {
   const shape = new THREE.Shape();
-  shape.moveTo(0.28, -0.02);
-  shape.bezierCurveTo(0.55, 0.22, 0.88, 0.34, 1.14, 0.14);
-  shape.lineTo(1.11, 0.075);
-  shape.bezierCurveTo(0.86, 0.25, 0.55, 0.14, 0.28, -0.075);
+  shape.moveTo(0.36, -0.045);
+  shape.bezierCurveTo(0.58, 0.14, 0.86, 0.22, 1.12, 0.04);
+  shape.lineTo(1.09, -0.055);
+  shape.bezierCurveTo(0.84, 0.1, 0.58, 0.03, 0.36, -0.12);
   shape.closePath();
 
   const geom = new THREE.ExtrudeGeometry(shape, {
@@ -80,26 +80,11 @@ function createCurvedBladeGeometry() {
     bevelEnabled: true,
     bevelSegments: 2,
     steps: 1,
-    bevelSize: 0.01,
-    bevelThickness: 0.01,
+    bevelSize: 0.015,
+    bevelThickness: 0.015,
   });
   geom.translate(0, 0, -0.21);
   return geom;
-}
-
-function createSpiralVoluteGeometry() {
-  // Span top discharge (+0.5*PI) -> back (-Z, PI) -> bottom (1.5*PI) -> lower-front lip (1.82*PI),
-  // leaving the front-upper-mid quadrant (+Z facing camera) wide open to expose the impeller.
-  const pts = [];
-  const steps = 44;
-  for (let i = 0; i <= steps; i += 1) {
-    const u = i / steps;
-    const theta = Math.PI * 0.52 + u * Math.PI * 1.32;
-    const r = 1.56 - u * 0.32;
-    pts.push(new THREE.Vector3(0, Math.sin(theta) * r, Math.cos(theta) * r));
-  }
-  const curve = new THREE.CatmullRomCurve3(pts);
-  return new THREE.TubeGeometry(curve, 56, 0.42, 22, false);
 }
 
 function LiveSparkBars({ values = [], fallbackSeed = 1, color = '#22e5a8', mode = 'bars' }) {
@@ -181,29 +166,29 @@ function FlowParticles({ count = 95, axis = 'suction', color = '#38bdf8', paused
       const progress = (((t * s.speed + s.offset) % 1) + 1) % 1;
 
       if (axis === 'suction') {
-        const taper = 1 - progress * 0.46;
+        const taper = 1 - progress * 0.42;
         dummy.position.set(
-          -5.8 + progress * 4.35,
-          0.2 + Math.cos(s.angle + t * 2.9) * s.radius * taper,
-          Math.sin(s.angle + t * 2.9) * s.radius * taper
+          -5.5 + progress * 3.8,
+          0.2 + Math.cos(s.angle + t * 2.4) * s.radius * taper,
+          Math.sin(s.angle + t * 2.4) * s.radius * taper
         );
       } else if (axis === 'discharge') {
-        const spread = 0.78 + progress * 0.55;
+        const spread = 0.72 + progress * 0.35;
         dummy.position.set(
-          -1.35 + Math.sin(progress * Math.PI * 0.75 + s.angle) * 0.2,
-          0.95 + progress * 2.9,
-          Math.cos(s.angle + t * 3.2) * s.radius * spread
+          -1.35 + Math.sin(progress * Math.PI * 0.7 + s.angle) * 0.22,
+          0.95 + progress * 2.75,
+          Math.cos(s.angle + t * 3.1) * s.radius * spread
         );
       } else {
-        const fan = 0.75 + progress * 2.1;
+        const fan = 0.8 + progress * 1.9;
         dummy.position.set(
-          4.25 + progress * 3.7,
-          0.28 + progress * 0.45 + Math.sin(progress * Math.PI * 2 + s.angle) * 0.26 * fan,
-          Math.cos(s.angle + t * 1.8) * s.radius * fan
+          4.55 + progress * 3.55,
+          0.25 + Math.sin(progress * Math.PI * 2 + s.angle) * 0.32 * fan,
+          Math.cos(s.angle + t * 1.7) * s.radius * fan
         );
       }
 
-      const scale = Math.sin(progress * Math.PI) * 0.96 + 0.18;
+      const scale = Math.sin(progress * Math.PI) * 0.92 + 0.16;
       dummy.scale.setScalar(scale);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
@@ -214,55 +199,24 @@ function FlowParticles({ count = 95, axis = 'suction', color = '#38bdf8', paused
 
   return (
     <instancedMesh ref={meshRef} args={[null, null, count]}>
-      <sphereGeometry args={[0.048, 8, 8]} />
-      <meshBasicMaterial
-        color={color}
-        transparent
-        opacity={0.9}
-        blending={THREE.AdditiveBlending}
-        depthWrite={false}
-      />
+      <sphereGeometry args={[0.052, 8, 8]} />
+      <meshBasicMaterial color={color} transparent opacity={0.86} />
     </instancedMesh>
   );
 }
 
 function BlueprintFloor() {
-  const traces = useMemo(() => {
-    const buildLine = (pts, color) => {
-      const geom = new THREE.BufferGeometry().setFromPoints(pts.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
-      const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.85 });
-      return { geom, mat };
-    };
-    return [
-      buildLine([[-4.6, 0.015, 1.55], [4.5, 0.015, 1.55], [4.85, 0.015, 1.2], [4.85, 0.015, -1.25]], '#38bdf8'),
-      buildLine([[-4.4, 0.018, -1.5], [4.2, 0.018, -1.5]], '#0ea5e9'),
-      buildLine([[0.8, 0.02, 1.25], [0.8, 0.02, 1.72], [3.1, 0.02, 1.72], [3.1, 0.02, 1.32]], '#f59e0b'),
-      buildLine([[-1.4, 0.02, 1.3], [-1.4, 0.02, 1.68], [-3.6, 0.02, 1.68]], '#22e5a8'),
-    ];
-  }, []);
-
-  useEffect(() => () => traces.forEach((t) => { t.geom.dispose(); t.mat.dispose(); }), [traces]);
-
   return (
-    <group position={[0.05, -1.75, 0]}>
-      <gridHelper args={[16, 28, '#1d6fa5', '#0b2240']} />
+    <group position={[0.15, -1.75, 0]}>
+      <gridHelper args={[16, 26, '#1e6bb8', '#0c2748']} />
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.015, 0]}>
-        <planeGeometry args={[14.8, 7.6]} />
-        <meshBasicMaterial color="#041225" transparent opacity={0.62} />
+        <planeGeometry args={[14.5, 7.6]} />
+        <meshBasicMaterial color="#051428" transparent opacity={0.55} />
       </mesh>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.005, 0]}>
-        <ringGeometry args={[5.55, 5.6, 72]} />
+        <ringGeometry args={[5.4, 5.46, 64]} />
         <meshBasicMaterial color="#38bdf8" transparent opacity={0.22} />
       </mesh>
-      {traces.map((t, idx) => (
-        <line key={idx} geometry={t.geom} material={t.mat} />
-      ))}
-      {[[0.8, 0.025, 1.72, '#f59e0b'], [3.1, 0.025, 1.72, '#22e5a8'], [-1.4, 0.025, 1.68, '#22e5a8'], [-3.6, 0.025, 1.68, '#38bdf8']].map(([x, y, z, col], i) => (
-        <mesh key={i} position={[x, y, z]}>
-          <sphereGeometry args={[0.055, 10, 10]} />
-          <meshBasicMaterial color={col} />
-        </mesh>
-      ))}
     </group>
   );
 }
@@ -349,12 +303,8 @@ function HolographicPumpAssembly({
   const [hoveredId, setHoveredId] = useState(null);
 
   const bladeGeom = useMemo(() => createCurvedBladeGeometry(), []);
-  const voluteGeom = useMemo(() => createSpiralVoluteGeometry(), []);
 
-  useEffect(() => () => {
-    bladeGeom.dispose();
-    voluteGeom.dispose();
-  }, [bladeGeom, voluteGeom]);
+  useEffect(() => () => bladeGeom.dispose(), [bladeGeom]);
 
   useEffect(() => {
     document.body.style.cursor = hoveredId ? 'pointer' : 'auto';
@@ -378,27 +328,26 @@ function HolographicPumpAssembly({
     };
   };
 
-  const makeShell = (id, baseOpacity = 0.18, fallbackColor = '#38bdf8') => {
+  const makeShell = (id, baseOpacity = 0.34, fallbackColor = '#38bdf8') => {
     const tone = toneFor(id, fallbackColor);
     const active = selectedId === id || hoveredId === id;
     return {
-      color: active ? '#13557a' : '#0a223e',
+      color: active ? '#13557a' : '#0d2645',
       emissive: tone.glow,
       emissiveIntensity: tone.emissiveIntensity,
       transparent: true,
-      depthWrite: false,
-      opacity: active ? Math.min(0.32, baseOpacity + 0.1) : Math.max(0.11, baseOpacity - 0.04),
-      roughness: 0.18,
-      metalness: 0.72,
+      opacity: active ? Math.min(0.64, baseOpacity + 0.18) : Math.max(0.22, baseOpacity - 0.05),
+      roughness: 0.2,
+      metalness: 0.75,
       edgeColor: tone.color,
     };
   };
 
-  const casingShell = makeShell('casing', 0.18, '#60a5fa');
-  const impellerTone = toneFor('impeller', '#7dd3fc');
-  const sealShell = makeShell('seal', 0.18, '#38bdf8');
+  const casingShell = makeShell('casing', 0.3, '#38bdf8');
+  const impellerTone = toneFor('impeller', '#67e8f9');
+  const sealShell = makeShell('seal', 0.34, '#38bdf8');
   const bearingTone = toneFor('bearings', '#fbbf24');
-  const motorShell = makeShell('motor', 0.17, '#60a5fa');
+  const motorShell = makeShell('motor', 0.32, '#38bdf8');
 
   const speedFactor = paused ? 0 : Math.max(0.2, (Number(rpm) || 2900) / 2900);
   const flowFactor = Math.max(0.35, Math.min(1.6, (Number(flowRate) || 135) / 135));
@@ -452,222 +401,170 @@ function HolographicPumpAssembly({
       <HudAnchorProjector anchorRefs={anchorRefs} rootRef={rootRef} />
       <group ref={rootRef} position={[-0.1, -0.15, 0]}>
         {/* Heavy Machined Pump Skid Baseplate & Anchor Pads */}
-        <group position={[0.25, -1.52, 0]}>
+        <group position={[0.45, -1.52, 0]}>
           <mesh>
-            <boxGeometry args={[8.1, 0.14, 2.45]} />
-            <meshStandardMaterial color="#091f38" transparent opacity={0.78} metalness={0.68} roughness={0.32} />
+            <boxGeometry args={[8.9, 0.16, 2.55]} />
+            <meshStandardMaterial color="#0b223d" transparent opacity={0.82} metalness={0.65} roughness={0.35} />
             <Edges scale={1.002} color="#38bdf8" threshold={15} />
           </mesh>
-          {[[-3.55, 0.13, 1.02], [-3.55, 0.13, -1.02], [4.05, 0.13, 1.02], [4.05, 0.13, -1.02]].map((pos, i) => (
+          {[[-3.9, 0.14, 1.05], [-3.9, 0.14, -1.05], [4.4, 0.14, 1.05], [4.4, 0.14, -1.05]].map((pos, i) => (
             <mesh key={i} position={pos}>
-              <cylinderGeometry args={[0.095, 0.095, 0.14, 6]} />
-              <meshStandardMaterial color="#38bdf8" emissive="#0ea5e9" emissiveIntensity={0.65} />
+              <cylinderGeometry args={[0.1, 0.1, 0.14, 6]} />
+              <meshStandardMaterial color="#38bdf8" emissive="#0ea5e9" emissiveIntensity={0.6} />
             </mesh>
           ))}
         </group>
 
         {/* 1. VOLUTE CASING, SUCTION & DISCHARGE NOZZLES */}
         <group {...interactiveProps('casing')}>
-          {/* Flared Twin Cast Pump L-Feet & Gusset Pedestals */}
-          {[-0.64, 0.64].map((fz, i) => (
-            <group key={i} position={[-1.35, -1.12, fz]}>
-              <mesh position={[0, -0.26, 0]}>
-                <boxGeometry args={[0.92, 0.14, 0.44]} />
-                <meshStandardMaterial {...casingShell} opacity={0.55} />
-                <Edges color={casingShell.edgeColor} threshold={18} />
-              </mesh>
-              <mesh position={[0, 0.12, 0]}>
-                <boxGeometry args={[0.42, 0.66, 0.28]} />
-                <meshStandardMaterial {...casingShell} opacity={0.46} />
-                <Edges color={casingShell.edgeColor} threshold={18} />
-              </mesh>
-              <mesh position={[-0.28, -0.17, fz > 0 ? 0.08 : -0.08]}>
-                <cylinderGeometry args={[0.055, 0.055, 0.1, 6]} />
-                <meshStandardMaterial color="#bae6fd" emissive={casingShell.edgeColor} emissiveIntensity={0.7} />
-              </mesh>
-            </group>
-          ))}
+          {/* Cast Pump Support Pedestal */}
+          <mesh position={[-1.35, -1.05, 0]}>
+            <boxGeometry args={[1.05, 0.85, 1.55]} />
+            <meshStandardMaterial {...casingShell} />
+            <Edges color={casingShell.edgeColor} threshold={18} />
+          </mesh>
 
-          {/* Horizontal Suction Nozzle & Twin 8-Bolt ANSI Flanges (-X) */}
-          <group position={[-3.35, 0.2, 0]}>
+          {/* Horizontal Suction Nozzle & 8-Bolt ANSI Flange (-X) */}
+          <group position={[-3.25, 0.2, 0]}>
             <mesh rotation={[0, 0, Math.PI / 2]}>
-              <cylinderGeometry args={[0.68, 0.76, 2.38, 32, 1, true]} />
-              <meshPhysicalMaterial {...casingShell} clearcoat={0.55} side={THREE.DoubleSide} />
+              <cylinderGeometry args={[0.76, 0.82, 2.45, 32, 1, true]} />
+              <meshStandardMaterial {...casingShell} side={THREE.DoubleSide} />
               <Edges color="#7dd3fc" threshold={22} />
             </mesh>
-            {/* Outer Intake Flange */}
             <BoltFlange
-              position={[-1.18, 0, 0]}
+              position={[-1.22, 0, 0]}
               rotation={[0, 0, Math.PI / 2]}
+              radius={1.08}
+              shellProps={casingShell}
+              edgeColor={casingShell.edgeColor}
+            />
+          </group>
+
+          {/* Cutaway Spiral Volute Scroll (~265° arc exposing curved impeller inside) */}
+          <group position={[-1.35, 0.2, 0]}>
+            <mesh rotation={[0, Math.PI / 2, -Math.PI * 0.62]}>
+              <torusGeometry args={[1.38, 0.44, 24, 52, Math.PI * 1.48]} />
+              <meshStandardMaterial {...casingShell} side={THREE.DoubleSide} />
+              <Edges color={casingShell.edgeColor} threshold={20} />
+            </mesh>
+            {/* Volute Back Shroud Wall */}
+            <mesh position={[0.38, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
+              <cylinderGeometry args={[1.76, 1.76, 0.12, 36]} />
+              <meshStandardMaterial {...casingShell} />
+              <Edges color={casingShell.edgeColor} threshold={22} />
+            </mesh>
+
+            {/* Tangential Top Discharge Neck & 8-Bolt Flange (+Y) */}
+            <mesh position={[0, 1.85, 0]}>
+              <cylinderGeometry args={[0.62, 0.78, 1.25, 28, 1, true]} />
+              <meshStandardMaterial {...casingShell} side={THREE.DoubleSide} />
+              <Edges color="#7dd3fc" threshold={22} />
+            </mesh>
+            <BoltFlange
+              position={[0, 2.48, 0]}
               radius={0.96}
               shellProps={casingShell}
               edgeColor={casingShell.edgeColor}
             />
-            {/* Inner Volute-Throat Flange Ring right before Impeller Eye */}
-            <BoltFlange
-              position={[1.12, 0, 0]}
-              rotation={[0, 0, Math.PI / 2]}
-              radius={1.06}
-              bolts={10}
-              shellProps={casingShell}
-              edgeColor="#bae6fd"
-            />
-          </group>
-
-          {/* Cutaway Spiral Volute Scroll & Split-Case Bolt Ring */}
-          <group position={[-1.35, 0.2, 0]}>
-            <mesh geometry={voluteGeom}>
-              <meshPhysicalMaterial {...casingShell} clearcoat={0.6} side={THREE.DoubleSide} />
-              <Edges color={casingShell.edgeColor} threshold={12} />
-            </mesh>
-            {/* Cutaway Front Shroud Rim (matching open +Z front window) */}
-            <mesh position={[-0.32, 0, 0]} rotation={[0, Math.PI / 2, Math.PI * 0.52]}>
-              <torusGeometry args={[1.38, 0.075, 14, 44, Math.PI * 1.32]} />
-              <meshStandardMaterial color="#bae6fd" emissive={casingShell.emissive} emissiveIntensity={0.7} transparent opacity={0.75} />
-              <Edges color="#e0f2fe" threshold={16} />
-            </mesh>
-            {/* Volute Back Shroud Wall (translucent X-ray disc) */}
-            <mesh position={[0.38, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
-              <cylinderGeometry args={[1.68, 1.68, 0.09, 36]} />
-              <meshStandardMaterial {...casingShell} opacity={0.14} />
-              <Edges color={casingShell.edgeColor} threshold={16} />
-            </mesh>
-
-            {/* Tangential Top Discharge Neck & 8-Bolt Flange (+Y) */}
-            <mesh position={[0, 1.9, -0.05]}>
-              <cylinderGeometry args={[0.56, 0.72, 1.25, 28, 1, true]} />
-              <meshPhysicalMaterial {...casingShell} clearcoat={0.55} side={THREE.DoubleSide} />
-              <Edges color="#7dd3fc" threshold={14} />
-            </mesh>
-            <BoltFlange
-              position={[0, 2.54, -0.05]}
-              radius={0.92}
-              shellProps={casingShell}
-              edgeColor="#bae6fd"
-            />
           </group>
         </group>
 
-        {/* 2. ROTATING CENTRIFUGAL IMPELLER (8 Swept Logarithmic-Spiral Radial Vanes) */}
-        <group position={[-1.4, 0.2, 0]} {...interactiveProps('impeller')}>
+        {/* 2. ROTATING CENTRIFUGAL IMPELLER (8 Extruded Backward-Swept Vanes) */}
+        <group position={[-1.38, 0.2, 0]} {...interactiveProps('impeller')}>
           <group ref={impellerRef}>
             {/* Impeller Back Shroud Plate */}
-            <mesh position={[0.21, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
-              <cylinderGeometry args={[1.18, 1.18, 0.06, 32]} />
+            <mesh position={[0.19, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
+              <cylinderGeometry args={[1.18, 1.18, 0.08, 32]} />
               <meshStandardMaterial
                 color="#0ea5e9"
                 emissive={impellerTone.glow}
                 emissiveIntensity={impellerTone.emissiveIntensity}
                 transparent
-                depthWrite={false}
-                opacity={0.28}
-                metalness={0.8}
+                opacity={0.48}
+                metalness={0.75}
               />
-              <Edges color={impellerTone.color} threshold={15} />
-            </mesh>
-            {/* Cutaway Front Shroud Rim */}
-            <mesh position={[-0.22, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
-              <torusGeometry args={[1.13, 0.028, 10, 36]} />
-              <meshStandardMaterial color="#bae6fd" emissive={impellerTone.color} emissiveIntensity={0.85} transparent opacity={0.68} />
+              <Edges color={impellerTone.color} threshold={20} />
             </mesh>
             {/* Conical Inlet Nose Hub pointing toward suction */}
-            <mesh position={[-0.18, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
-              <coneGeometry args={[0.32, 0.56, 24]} />
+            <mesh position={[-0.14, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
+              <coneGeometry args={[0.38, 0.56, 24]} />
               <meshStandardMaterial
-                color="#e0f2fe"
+                color="#bae6fd"
                 emissive={impellerTone.glow}
-                emissiveIntensity={0.75}
-                metalness={0.85}
-                roughness={0.18}
+                emissiveIntensity={0.65}
+                metalness={0.8}
+                roughness={0.2}
               />
-              <Edges color="#ffffff" threshold={18} />
             </mesh>
-            {/* 8 Properly Oriented Radial Backward-Swept Vanes */}
+            {/* 8 Curved Backward-Swept Vanes */}
             {bladeAngles.map((ang, i) => (
-              <group key={i} rotation={[ang, 0, 0]}>
-                <group rotation={[0, Math.PI / 2, 0]}>
-                  <mesh geometry={bladeGeom}>
-                    <meshStandardMaterial
-                      color="#bae6fd"
-                      emissive={impellerTone.color}
-                      emissiveIntensity={impellerTone.emissiveIntensity}
-                      transparent
-                      opacity={0.72}
-                      roughness={0.18}
-                      metalness={0.82}
-                    />
-                    <Edges color="#f0f9ff" threshold={18} />
-                  </mesh>
-                </group>
+              <group key={i} rotation={[ang, Math.PI / 2, 0]}>
+                <mesh geometry={bladeGeom}>
+                  <meshStandardMaterial
+                    color="#7dd3fc"
+                    emissive={impellerTone.color}
+                    emissiveIntensity={impellerTone.emissiveIntensity}
+                    transparent
+                    opacity={0.82}
+                    roughness={0.25}
+                    metalness={0.7}
+                  />
+                  <Edges color="#e0f2fe" threshold={25} />
+                </mesh>
               </group>
             ))}
           </group>
         </group>
 
         {/* 3. MECHANICAL SEAL & STUFFING BOX CHAMBER */}
-        <group position={[-0.44, 0.2, 0]} {...interactiveProps('seal')}>
+        <group position={[-0.35, 0.2, 0]} {...interactiveProps('seal')}>
           <mesh rotation={[0, 0, Math.PI / 2]}>
-            <cylinderGeometry args={[0.68, 0.68, 0.72, 28, 1, true]} />
+            <cylinderGeometry args={[0.72, 0.72, 0.78, 28, 1, true]} />
             <meshStandardMaterial {...sealShell} side={THREE.DoubleSide} />
             <Edges color={sealShell.edgeColor} threshold={20} />
           </mesh>
           {/* Primary Carbon / SiC Seal Ring */}
           <mesh position={[-0.12, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
             <torusGeometry args={[0.42, 0.08, 14, 28]} />
-            <meshStandardMaterial color={sealShell.edgeColor} emissive={sealShell.emissive} emissiveIntensity={1.15} />
+            <meshStandardMaterial color={sealShell.edgeColor} emissive={sealShell.emissive} emissiveIntensity={1.1} />
           </mesh>
           {/* Compression Spring Rings */}
           {[-0.02, 0.08, 0.18, 0.28].map((px, i) => (
             <mesh key={i} position={[px, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
               <torusGeometry args={[0.34, 0.032, 10, 24]} />
-              <meshStandardMaterial color="#bae6fd" emissive="#38bdf8" emissiveIntensity={0.68} />
+              <meshStandardMaterial color="#bae6fd" emissive="#38bdf8" emissiveIntensity={0.65} />
             </mesh>
           ))}
         </group>
 
-        {/* 4. STEPPED DRIVE SHAFT, RIBBED COUPLING DRUM & BALL BEARINGS */}
+        {/* 4. STEPPED DRIVE SHAFT, BALL BEARINGS & COUPLING */}
         <group {...interactiveProps('bearings')}>
           {/* Stepped Rotating Stainless Shaft */}
-          <group ref={shaftRef} position={[1.05, 0.2, 0]} rotation={[0, 0, Math.PI / 2]}>
+          <group ref={shaftRef} position={[1.15, 0.2, 0]} rotation={[0, 0, Math.PI / 2]}>
             <mesh>
-              <cylinderGeometry args={[0.22, 0.22, 4.75, 24]} />
-              <meshStandardMaterial color="#cbd5e1" emissive="#0284c7" emissiveIntensity={0.25} metalness={0.88} roughness={0.18} />
+              <cylinderGeometry args={[0.23, 0.23, 4.9, 24]} />
+              <meshStandardMaterial color="#cbd5e1" emissive="#0284c7" emissiveIntensity={0.22} metalness={0.88} roughness={0.18} />
             </mesh>
           </group>
 
-          {/* Ribbed Copper/Steel Rotor Coupling Drum inside Middle Frame Window */}
-          <group position={[0.24, 0.2, 0]}>
+          {/* Bearing Pedestal Cutaway Housing */}
+          <group position={[0.85, 0.2, 0]}>
+            <mesh position={[0, -1.0, 0]}>
+              <boxGeometry args={[1.45, 1.35, 1.35]} />
+              <meshStandardMaterial color="#0d2847" transparent opacity={0.42} metalness={0.65} roughness={0.35} />
+              <Edges color={bearingTone.color} threshold={20} />
+            </mesh>
             <mesh rotation={[0, 0, Math.PI / 2]}>
-              <cylinderGeometry args={[0.44, 0.44, 0.56, 24]} />
-              <meshStandardMaterial color="#94a3b8" emissive="#f59e0b" emissiveIntensity={0.24} metalness={0.82} roughness={0.25} />
-              <Edges color="#bae6fd" threshold={22} />
-            </mesh>
-            {[-0.2, -0.1, 0, 0.1, 0.2].map((rx, i) => (
-              <mesh key={i} position={[rx, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
-                <torusGeometry args={[0.45, 0.024, 10, 24]} />
-                <meshStandardMaterial color="#fed7aa" emissive="#f59e0b" emissiveIntensity={0.55} />
-              </mesh>
-            ))}
-          </group>
-
-          {/* Bearing Pedestal Cutaway Cradle Housing */}
-          <group position={[0.52, 0.2, 0]}>
-            <mesh position={[0, -0.96, 0]}>
-              <boxGeometry args={[1.65, 1.32, 1.28]} />
-              <meshStandardMaterial color="#0b2442" transparent depthWrite={false} opacity={0.14} metalness={0.65} roughness={0.35} />
-              <Edges color={bearingTone.color} threshold={16} />
-            </mesh>
-            <mesh position={[0.46, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
-              <cylinderGeometry args={[0.74, 0.74, 0.85, 28, 1, true]} />
-              <meshStandardMaterial color="#163559" transparent depthWrite={false} opacity={0.16} side={THREE.DoubleSide} />
-              <Edges color={bearingTone.color} threshold={16} />
+              <cylinderGeometry args={[0.78, 0.78, 1.38, 28, 1, true]} />
+              <meshStandardMaterial color="#163559" transparent opacity={0.32} side={THREE.DoubleSide} />
+              <Edges color={bearingTone.color} threshold={20} />
             </mesh>
 
             {/* Twin Copper/Amber Rolling-Element Ball Bearings (DE + NDE) */}
-            {[0.24, 0.68].map((bx, bIdx) => (
+            {[-0.42, 0.42].map((bx, bIdx) => (
               <group key={bIdx} position={[bx, 0, 0]}>
                 <mesh rotation={[0, Math.PI / 2, 0]}>
-                  <torusGeometry args={[0.56, 0.082, 14, 32]} />
+                  <torusGeometry args={[0.58, 0.085, 14, 32]} />
                   <meshStandardMaterial
                     color={bearingTone.color}
                     emissive={bearingTone.glow}
@@ -675,7 +572,7 @@ function HolographicPumpAssembly({
                   />
                 </mesh>
                 <mesh rotation={[0, Math.PI / 2, 0]}>
-                  <torusGeometry args={[0.3, 0.058, 12, 28]} />
+                  <torusGeometry args={[0.31, 0.06, 12, 28]} />
                   <meshStandardMaterial
                     color="#fed7aa"
                     emissive={bearingTone.glow}
@@ -684,8 +581,8 @@ function HolographicPumpAssembly({
                 </mesh>
                 <group ref={bIdx === 0 ? ballsDeRef : ballsNdeRef}>
                   {ballAngles.map((a, i) => (
-                    <mesh key={i} position={[0, Math.cos(a) * 0.43, Math.sin(a) * 0.43]}>
-                      <sphereGeometry args={[0.072, 10, 10]} />
+                    <mesh key={i} position={[0, Math.cos(a) * 0.445, Math.sin(a) * 0.445]}>
+                      <sphereGeometry args={[0.075, 10, 10]} />
                       <meshStandardMaterial
                         color="#fde68a"
                         emissive={bearingTone.glow}
@@ -699,10 +596,17 @@ function HolographicPumpAssembly({
               </group>
             ))}
           </group>
+
+          {/* Flexible Shaft Coupling Hub */}
+          <mesh position={[1.76, 0.2, 0]} rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[0.46, 0.46, 0.34, 24]} />
+            <meshStandardMaterial color="#38bdf8" transparent opacity={0.55} metalness={0.7} />
+            <Edges color="#bae6fd" threshold={20} />
+          </mesh>
         </group>
 
         {/* 5. FINNED TEFC INDUCTION DRIVE MOTOR (DE Cutaway + Stator Coils + Ribbed Frame + Terminal Box + NDE Fan Cowl) */}
-        <group position={[3.05, 0.2, 0]} {...interactiveProps('motor')}>
+        <group position={[3.35, 0.2, 0]} {...interactiveProps('motor')}>
           {/* Stepped Cast Motor Mounting Feet & Gusset Brackets */}
           {[-0.98, 0.98].map((fx, fi) => (
             <group key={fi} position={[fx, -1.36, 0]}>
@@ -730,14 +634,14 @@ function HolographicPumpAssembly({
           {/* Full Translucent Stator Barrel & Machined End Rings */}
           <mesh rotation={[0, 0, Math.PI / 2]}>
             <cylinderGeometry args={[1.28, 1.28, 2.65, 40, 1, true]} />
-            <meshStandardMaterial {...motorShell} depthWrite={false} opacity={0.14} side={THREE.DoubleSide} />
-            <Edges color={motorShell.edgeColor} threshold={14} />
+            <meshStandardMaterial {...motorShell} opacity={0.28} side={THREE.DoubleSide} />
+            <Edges color={motorShell.edgeColor} threshold={22} />
           </mesh>
           {[-1.32, 1.32].map((rx, i) => (
             <mesh key={i} position={[rx, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
               <torusGeometry args={[1.32, 0.07, 14, 40]} />
-              <meshStandardMaterial {...motorShell} depthWrite={false} opacity={0.35} />
-              <Edges color={motorShell.edgeColor} threshold={16} />
+              <meshStandardMaterial {...motorShell} opacity={0.65} />
+              <Edges color={motorShell.edgeColor} threshold={20} />
             </mesh>
           ))}
 
@@ -750,10 +654,9 @@ function HolographicPumpAssembly({
                 emissive={motorShell.emissive}
                 emissiveIntensity={motorShell.emissiveIntensity}
                 transparent
-                depthWrite={false}
-                opacity={0.24}
+                opacity={0.58}
               />
-              <Edges color={motorShell.edgeColor} threshold={22} />
+              <Edges color={motorShell.edgeColor} threshold={28} />
             </mesh>
           ))}
 
@@ -916,9 +819,9 @@ function HolographicPumpAssembly({
         </group>
 
         {/* 6. VOLUMETRIC FLUID & EXHAUST PARTICLE STREAMS */}
-        <FlowParticles axis="suction" color="#38bdf8" count={150} paused={paused} rateScale={flowFactor} />
-        <FlowParticles axis="discharge" color="#22d3ee" count={100} paused={paused} rateScale={flowFactor} />
-        <FlowParticles axis="exhaust" color="#22e5a8" count={130} paused={paused} rateScale={speedFactor} />
+        <FlowParticles axis="suction" color="#38bdf8" count={110} paused={paused} rateScale={flowFactor} />
+        <FlowParticles axis="discharge" color="#22d3ee" count={85} paused={paused} rateScale={flowFactor} />
+        <FlowParticles axis="exhaust" color={motorShell.edgeColor} count={95} paused={paused} rateScale={speedFactor} />
       </group>
     </>
   );
@@ -967,42 +870,24 @@ function RadialHealthGauge({ health = 0.97, color = '#22e5a8' }) {
   const c = 2 * Math.PI * r;
   const offset = c * (1 - pct / 100);
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-      <svg width="56" height="56" viewBox="0 0 54 54" aria-label={`Subsystem health ${pct}%`}>
-        <circle cx="27" cy="27" r={r} fill="none" stroke="rgba(148, 163, 184, 0.2)" strokeWidth="4.5" />
-        <circle
-          cx="27"
-          cy="27"
-          r={r}
-          fill="none"
-          stroke={color}
-          strokeWidth="4.5"
-          strokeLinecap="round"
-          strokeDasharray={c}
-          strokeDashoffset={offset}
-          transform="rotate(-90 27 27)"
-        />
-        <text x="27" y="29" textAnchor="middle" fill="#f8fafc" fontSize="11.5" fontWeight="700" fontFamily="monospace">
-          {pct}%
-        </text>
-        <text x="27" y="37" textAnchor="middle" fill="#94a3b8" fontSize="5.2" fontWeight="600">
-          HEALTH
-        </text>
-      </svg>
-      <svg width="64" height="40" viewBox="0 0 64 40" aria-hidden="true">
-        <path d="M 8 34 A 24 24 0 0 1 56 34" fill="none" stroke="rgba(148, 163, 184, 0.22)" strokeWidth="6" strokeLinecap="round" />
-        <path
-          d="M 8 34 A 24 24 0 0 1 56 34"
-          fill="none"
-          stroke={color}
-          strokeWidth="6"
-          strokeLinecap="round"
-          strokeDasharray="75.4"
-          strokeDashoffset={(75.4 * (1 - pct / 100)).toFixed(1)}
-        />
-        <circle cx="32" cy="34" r="3" fill="#e2e8f0" />
-      </svg>
-    </div>
+    <svg width="54" height="54" viewBox="0 0 54 54" aria-label={`Subsystem health ${pct}%`}>
+      <circle cx="27" cy="27" r={r} fill="none" stroke="rgba(148, 163, 184, 0.2)" strokeWidth="4.5" />
+      <circle
+        cx="27"
+        cy="27"
+        r={r}
+        fill="none"
+        stroke={color}
+        strokeWidth="4.5"
+        strokeLinecap="round"
+        strokeDasharray={c}
+        strokeDashoffset={offset}
+        transform="rotate(-90 27 27)"
+      />
+      <text x="27" y="31" textAnchor="middle" fill="#f8fafc" fontSize="11.5" fontWeight="700" fontFamily="monospace">
+        {pct}%
+      </text>
+    </svg>
   );
 }
 
@@ -1047,8 +932,8 @@ export function PumpSchematic({
   const handleResetView = () => {
     const ctrl = controlsRef.current;
     if (ctrl) {
-      ctrl.object.position.set(-4.85, 2.35, 8.1);
-      ctrl.target.set(0.15, 0.1, 0);
+      ctrl.object.position.set(-5.2, 2.35, 8.7);
+      ctrl.target.set(0.25, 0.12, 0);
       ctrl.update();
     }
   };
@@ -1299,12 +1184,12 @@ export function PumpSchematic({
         </>
         )}
 
-        <Canvas camera={{ position: [-4.85, 2.35, 8.1], fov: 35 }} dpr={[1, 2]}>
-          <ambientLight intensity={0.55} color="#7dd3fc" />
-          <hemisphereLight args={['#38bdf8', '#061529', 0.7]} />
-          <directionalLight position={[5, 8, 6]} intensity={1.8} color="#e0f2fe" />
-          <pointLight position={[-5, 2, 4]} intensity={12} color="#38bdf8" />
-          <pointLight position={[1.15, 0.35, 0.6]} intensity={5.4} color="#f59e0b" />
+        <Canvas camera={{ position: [-5.2, 2.35, 8.7], fov: 37 }} dpr={[1, 2]}>
+          <ambientLight intensity={0.5} color="#7dd3fc" />
+          <hemisphereLight args={['#38bdf8', '#061529', 0.65]} />
+          <directionalLight position={[5, 8, 6]} intensity={1.7} color="#e0f2fe" />
+          <pointLight position={[-5, 2, 4]} intensity={11} color="#38bdf8" />
+          <pointLight position={[1.35, 0.35, 0.6]} intensity={4.8} color="#f59e0b" />
           <pointLight position={[5, 1.5, 3]} intensity={10} color={motorPalette.glow} />
 
           <Suspense fallback={<Html center><div className="spinner" /></Html>}>
@@ -1330,11 +1215,11 @@ export function PumpSchematic({
             enableDamping={true}
             dampingFactor={0.07}
             autoRotate={autoRotate && !motionPaused}
-            autoRotateSpeed={0.4}
-            minDistance={5.8}
-            maxDistance={15.0}
+            autoRotateSpeed={0.55}
+            minDistance={6.2}
+            maxDistance={15.5}
             maxPolarAngle={Math.PI * 0.48}
-            target={[0.15, 0.1, 0]}
+            target={[0.25, 0.12, 0]}
           />
         </Canvas>
         <div
