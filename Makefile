@@ -1,7 +1,7 @@
 PYTHON ?= python3
 PYTHONPATH ?= src
 
-.PHONY: help setup data train replay evaluate stress test integration clean backend backend-aiml frontend
+.PHONY: help setup data train replay evaluate stress test integration clean backend backend-aiml frontend dev
 
 help:
 	@echo "TwinForgeAI targets:"
@@ -15,6 +15,7 @@ help:
 	@echo "  backend      Start FastAPI backend (simulated engine) on :8000"
 	@echo "  backend-aiml Start FastAPI backend with real AI/ML twinforge engine on :8000"
 	@echo "  frontend     Start Vite frontend dev server on :5173"
+	@echo "  dev          Start backend-aiml first, then frontend cleanly together"
 	@echo "  clean        Remove Python bytecode caches"
 
 setup:
@@ -56,3 +57,6 @@ backend-aiml:
 
 frontend:
 	cd Frontend && npm run dev -- --host 0.0.0.0 --port 5173
+
+dev:
+	$(PYTHON) scripts/dev.py
