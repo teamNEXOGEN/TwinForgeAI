@@ -1,7 +1,7 @@
 PYTHON ?= python3
 PYTHONPATH ?= src
 
-.PHONY: help setup data train replay evaluate stress test integration clean
+.PHONY: help setup data train replay evaluate stress test integration clean backend backend-aiml frontend
 
 help:
 	@echo "TwinForgeAI targets:"
@@ -12,6 +12,9 @@ help:
 	@echo "  evaluate     Run held-out evaluation benchmarks (A1/A2/A3)"
 	@echo "  stress       Run S1-S7 stress tests, robustness, and latency checks"
 	@echo "  test         Run all unit and integration tests"
+	@echo "  backend      Start FastAPI backend (simulated engine) on :8000"
+	@echo "  backend-aiml Start FastAPI backend with real AI/ML twinforge engine on :8000"
+	@echo "  frontend     Start Vite frontend dev server on :5173"
 	@echo "  clean        Remove Python bytecode caches"
 
 setup:
@@ -44,3 +47,12 @@ integration:
 
 clean:
 	find . -type d -name "__pycache__" -exec rm -rf {} +
+
+backend:
+	cd Backend && $(PYTHON) -m uvicorn backend.app.main:app --host 0.0.0.0 --port 8000
+
+backend-aiml:
+	cd Backend && TWINFORGE_ENGINE=twinforge $(PYTHON) -m uvicorn backend.app.main:app --host 0.0.0.0 --port 8000
+
+frontend:
+	cd Frontend && npm run dev -- --host 0.0.0.0 --port 5173

@@ -13,8 +13,8 @@ services:
       backend:
         condition: service_healthy
     volumes:
-      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
-      - ./Frontend/dist:/usr/share/nginx/html:ro   # run `npm run build` in Frontend first
+      - ../nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../Frontend/dist:/usr/share/nginx/html:ro   # run `npm run build` in Frontend first
     ports:
       - "80:80"
 volumes:
