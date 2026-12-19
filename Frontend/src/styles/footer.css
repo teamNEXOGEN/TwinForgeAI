@@ -1,4 +1,5 @@
-/* Team footer: brand colours come from the TwinForgeAI logo (blue #2962e9, orange #fe5c1e). */
+/* Team footer: colours come from the NeXOGeN logo (navy + red #e8283c).
+   The logo sits on a white tile so its navy stays readable on the dark theme. */
 .tf-footer {
   position: relative;
   margin-block-start: auto;
@@ -12,8 +13,8 @@
   inset-inline: 0;
   inset-block-start: -1px;
   height: 2px;
-  background: linear-gradient(90deg, transparent, #2962e9 30%, #fe5c1e 70%, transparent);
-  box-shadow: 0 0 18px rgba(41, 98, 233, 0.55), 0 0 18px rgba(254, 92, 30, 0.4);
+  background: linear-gradient(90deg, transparent, #5b7bb8 30%, #e8283c 70%, transparent);
+  box-shadow: 0 0 18px rgba(91, 123, 184, 0.5), 0 0 18px rgba(232, 40, 60, 0.45);
   animation: tf-footer-shimmer 6s ease-in-out infinite alternate;
 }
 @keyframes tf-footer-shimmer { from { opacity: 0.55; } to { opacity: 1; } }
@@ -27,33 +28,25 @@
   justify-content: space-between;
   gap: 14px 28px;
 }
-.tf-footer-brand { display: flex; align-items: center; gap: 12px; }
+.tf-footer-brand { display: flex; align-items: center; gap: 14px; }
 .tf-footer-logo {
-  height: 38px;
+  height: 48px;
   width: auto;
   display: block;
-  filter: drop-shadow(0 0 10px rgba(41, 98, 233, 0.55)) drop-shadow(0 0 8px rgba(254, 92, 30, 0.35));
-  transition: transform 0.25s ease, filter 0.25s ease;
+  padding: 3px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25), 0 0 16px rgba(232, 40, 60, 0.35), 0 0 14px rgba(91, 123, 184, 0.35);
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
 }
-.tf-footer-brand:hover .tf-footer-logo { transform: scale(1.08) rotate(-2deg); }
-.tf-footer-team { font-weight: 800; font-size: 1.05rem; letter-spacing: 0.04em; color: var(--text); }
-.tf-blue { color: #5b8def; }
-.tf-orange { color: #ff7a45; }
+.tf-footer-brand:hover .tf-footer-logo {
+  transform: scale(1.07);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.4), 0 0 22px rgba(232, 40, 60, 0.55), 0 0 18px rgba(91, 123, 184, 0.5);
+}
+.tf-footer-team { font-weight: 800; font-size: 1.12rem; letter-spacing: 0.05em; color: var(--text); }
+.tf-light { color: #f1f5f9; }
+.tf-red { color: #ff4458; }
 .tf-footer-sub { font-size: 0.72rem; color: var(--text-dim); margin-block-start: 2px; }
-
-.tf-footer-mid { display: flex; flex-wrap: wrap; gap: 8px; }
-.tf-chip {
-  padding: 3px 11px;
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  border-radius: 999px;
-  color: #bcd2ff;
-  border: 1px solid rgba(41, 98, 233, 0.55);
-  background: rgba(41, 98, 233, 0.12);
-}
-.tf-chip-alt { color: #ffcdb5; border-color: rgba(254, 92, 30, 0.55); background: rgba(254, 92, 30, 0.1); }
-.tf-chip-dim { color: var(--text-dim); border-color: var(--border); background: transparent; }
 
 .tf-footer-copy {
   flex-basis: 100%;
