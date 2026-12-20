@@ -29,3 +29,11 @@ it('3D view shows a stopped badge only when tripped', () => {
   rerender(<PumpSchematic components={[]} telemetry={{}} tripped />);
   expect(screen.getByTestId('pump-stopped-badge')).toBeInTheDocument();
 });
+
+it('header and badge say shut down (not tripped) for a seal leak shutdown', () => {
+  useTwin.mockReturnValue({ state: { ...tripped, scenario: 'seal_leakage', trip: { reason: 'Leak shutdown', kind: 'shutdown' } }, wsStatus: 'open' });
+  render(<MemoryRouter><Header /></MemoryRouter>);
+  expect(screen.getByTestId('status-pill')).toHaveTextContent(/Shut down/);
+  render(<PumpSchematic components={[]} telemetry={{}} tripped tripKind="shutdown" />);
+  expect(screen.getByTestId('pump-stopped-badge')).toHaveTextContent(/leak shutdown/);
+});

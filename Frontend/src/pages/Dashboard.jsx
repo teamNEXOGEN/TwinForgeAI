@@ -46,9 +46,9 @@ export function Dashboard() {
       <main className="page">
         {state.pump_state === 'tripped' && state.trip && (
           <div className="trip-banner" role="alert" data-testid="trip-banner">
-            <strong>PUMP TRIPPED AND STOPPED</strong>
+            <strong>{state.trip.kind === 'shutdown' ? 'PUMP SHUT DOWN' : 'PUMP TRIPPED AND STOPPED'}</strong>
             <span>{state.trip.reason}</span>
-            <span className="trip-banner-sub">Lock out and inspect before restart. Use Reset to bring the demo pump back.</span>
+            <span className="trip-banner-sub">{state.trip.kind === 'shutdown' ? 'Isolate, drain and replace the seal before restart.' : 'Lock out and inspect before restart.'} Use Reset to bring the demo pump back.</span>
           </div>
         )}
         <div className="page-head">
@@ -131,6 +131,7 @@ export function Dashboard() {
           selectedId={selectedComp}
           rulHours={state.rul_hours}
           tripped={state.pump_state === 'tripped'}
+          tripKind={state.trip?.kind}
           onSelect={setSelectedComp}
         />
 

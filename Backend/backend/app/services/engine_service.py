@@ -90,7 +90,10 @@ class EngineService:
             self._last_status = state["status"]
         tripped = state.get("pump_state") == "tripped"
         if tripped and not self._trip_logged:
-            self.repo.add_event("critical", f"Protection trip: {state['trip']['reason']}. Pump stopped.")
+            if state["trip"].get("kind") == "shutdown":
+                self.repo.add_event("critical", f"{state['trip']['reason']}. Pump stopped.")
+            else:
+                self.repo.add_event("critical", f"Protection trip: {state['trip']['reason']}. Pump stopped.")
         self._trip_logged = tripped
         for k, q in state["quality"].items():
             key = f"{k}:{q}"

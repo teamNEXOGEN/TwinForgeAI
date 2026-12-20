@@ -43,7 +43,7 @@ export function Header() {
         {state && (
           <span className={`pill ${statusKey}`} data-testid="status-pill">
             <span className="dot" aria-hidden="true" />
-            {tripped ? 'Tripped · pump stopped' : STATUS_LABELS[statusKey] || statusKey}
+            {tripped ? (state.trip?.kind === 'shutdown' ? 'Shut down · pump stopped' : 'Tripped · pump stopped') : STATUS_LABELS[statusKey] || statusKey}
           </span>
         )}
         <span className={`pill ${wsStatus}`} data-testid="ws-pill">

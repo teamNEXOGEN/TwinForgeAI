@@ -900,6 +900,7 @@ export function PumpSchematic({
   selectedId = null,
   rulHours = null,
   tripped = false,
+  tripKind = 'trip',
   onSelect,
 }) {
   const [internalSelected, setInternalSelected] = useState('motor');
@@ -1051,7 +1052,7 @@ export function PumpSchematic({
       <div className="twin-stage" role="img" aria-label="Holographic 3D centrifugal pump visualization">
         {tripped && (
           <div className="twin-tripped-badge" role="status" data-testid="pump-stopped-badge">
-            PUMP STOPPED · protection trip
+            PUMP STOPPED · {tripKind === 'shutdown' ? 'leak shutdown' : 'protection trip'}
           </div>
         )}
         {showLabels && (

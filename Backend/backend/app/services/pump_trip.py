@@ -6,7 +6,8 @@ system stopping the machine:
   bearing_wear : worn bearing -> shaft rubbing -> impeller damage + motor overload -> motor trips
   overheating  : winding over-temperature -> insulation breakdown -> thermal protection opens
   cavitation   : vapour bubbles erode the impeller -> violent vibration / low flow -> pump shuts down
-  seal_leakage : mechanical seal fails -> heavy leakage -> pump is shut down to stop the leak
+  seal_leakage : mechanical seal wears -> leak grows -> pump KEEPS RUNNING with a critical alert;
+                 it is shut down (leak shutdown, not a protection trip) only at total failure
 
 Both engines use this module, so the demo behaves the same with `engine: simulated` and `engine: twinforge`.
 """
@@ -27,6 +28,7 @@ TRIPPABLE: dict[str, dict[str, Any]] = {
         "component": "bearings",
         "dead": ("bearings", "impeller", "motor"),
         "temp_limit": 85.0,
+        "kind": "trip",
         "reason": "Motor overload trip: bearing seizure drove winding over-temperature",
         "label": "Bearing seizure, motor overload trip",
         "chain": "Failure chain: bearing wear -> shaft and impeller damage -> motor overload",
@@ -36,6 +38,7 @@ TRIPPABLE: dict[str, dict[str, Any]] = {
         "component": "motor",
         "dead": ("motor",),
         "temp_limit": 70.0,
+        "kind": "trip",
         "reason": "Motor thermal protection trip: winding over-temperature and insulation failure",
         "label": "Winding over-temperature, motor thermal trip",
         "chain": "Failure chain: winding overheating -> insulation breakdown -> thermal protection opened",
@@ -45,6 +48,7 @@ TRIPPABLE: dict[str, dict[str, Any]] = {
         "component": "impeller",
         "dead": ("impeller",),
         "temp_limit": None,
+        "kind": "trip",
         "reason": "Pump shutdown on low flow and severe vibration: cavitation has destroyed the impeller",
         "label": "Impeller cavitation damage, low-flow trip",
         "chain": "Failure chain: low suction pressure -> cavitation -> impeller erosion -> flow collapse",
@@ -54,10 +58,12 @@ TRIPPABLE: dict[str, dict[str, Any]] = {
         "component": "seal",
         "dead": ("seal",),
         "temp_limit": None,
-        "reason": "Pump shutdown: mechanical seal failure, heavy leakage",
+        "kind": "shutdown",
+        "health_trip": False,   # a leaking seal at 0% health does not stop the pump by itself
+        "reason": "Leak shutdown: mechanical seal failed, heavy leakage (stopped to prevent flooding and bearing damage)",
         "label": "Mechanical seal failure, leakage shutdown",
         "chain": "Failure chain: seal face wear -> leakage -> loss of discharge pressure and flow",
-        "action": "Pump tripped and stopped: isolate and drain the pump, replace the mechanical seal and check shaft sleeve wear before restart",
+        "action": "Pump shut down: isolate and drain the pump, replace the mechanical seal and check shaft sleeve wear before restart",
     },
 }
 # secondary effects that feed back into other sensors (applied by the engines before estimation)
@@ -93,14 +99,14 @@ def should_trip(
         return True
     if components:
         root = next((c for c in components if c["id"] == meta["component"]), None)
-        if root is not None and root["health"] <= ROOT_DEAD_HEALTH:
+        if root is not None and meta.get("health_trip", True) and root["health"] <= ROOT_DEAD_HEALTH:
             return True
     return False
 
 
 def trip_info(scenario: str, tick: int) -> dict[str, Any]:
     meta = TRIPPABLE[scenario]
-    return {"component": meta["component"], "reason": meta["reason"], "tick": tick}
+    return {"component": meta["component"], "reason": meta["reason"], "tick": tick, "kind": meta.get("kind", "trip")}
 
 
 def stopped_state(prev: dict[str, Any], *, tick: int, scenario: str, trip: dict[str, Any]) -> dict[str, Any]:
@@ -135,9 +141,9 @@ def stopped_state(prev: dict[str, Any], *, tick: int, scenario: str, trip: dict[
         diagnosis={
             "component": meta["component"], "failure_mode": scenario, "label": meta["label"], "confidence": 0.97,
             "sensor_fault": False,
-            "evidence": ["Protection relay opened: pump is stopped (0 rpm, 0 A, no flow)", meta["chain"], trip["reason"]],
+            "evidence": [("Pump shut down after seal failure (0 rpm, 0 A, no flow)" if meta.get("kind") == "shutdown" else "Protection relay opened: pump is stopped (0 rpm, 0 A, no flow)"), meta["chain"], trip["reason"]],
         },
-        alerts=[{"id": f"trip-{trip['tick']}", "level": "critical", "message": f"PUMP TRIPPED: {trip['reason']}", "ts": now_ms}],
+        alerts=[{"id": f"trip-{trip['tick']}", "level": "critical", "message": f"{'PUMP SHUT DOWN' if meta.get('kind') == 'shutdown' else 'PUMP TRIPPED'}: {trip['reason']}", "ts": now_ms}],
         cycle_ms=0.0,
     )
     return s
@@ -157,7 +163,7 @@ def tripped_recommendation(state: dict[str, Any], failure_usd: float) -> dict[st
         "component": meta["component"],
         "confidence": 0.97,
         "explanation": [
-            f"Protection trip: {state['trip']['reason']}",
+            f"{'Leak shutdown' if meta.get('kind') == 'shutdown' else 'Protection trip'}: {state['trip']['reason']}",
             "Do NOT restart until the cause has been found and repaired",
             meta["chain"],
         ],

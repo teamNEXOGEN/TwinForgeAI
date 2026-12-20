@@ -102,7 +102,7 @@ def test_every_fault_ends_with_the_pump_stopped(scenario):
     assert word in e.recommendation()["action"].lower()
 
 
-@pytest.mark.parametrize("scenario", list(FAULT_ENDINGS))
+@pytest.mark.parametrize("scenario", [k for k in FAULT_ENDINGS if k != "seal_leakage"])
 def test_a_dead_root_component_never_keeps_running(scenario):
     """The reported bug: motor health hit 0 but the motor was still turning."""
     root = FAULT_ENDINGS[scenario][0]
@@ -157,3 +157,37 @@ def test_adapter_engine_also_trips_for_every_fault():
                 assert s["pump_state"] == "tripped", scenario
     a.reset()
     assert a.current()["pump_state"] == "running"
+
+
+# ---- seal leakage: keeps running while the leak grows, shuts down only at total failure ----------------
+def test_seal_leak_keeps_running_with_a_critical_alert_then_shuts_down():
+    e = SimulatedEngine(seed=42); e.inject("seal_leakage")
+    states = [e.step() for _ in range(100)]
+    i = first_trip(states)
+    before = states[:i]
+    assert i > 60
+    crit_running = [s for s in before if s["status"] == "critical"]
+    assert len(crit_running) >= 3                                   # critical alert while still running
+    assert all(s["telemetry"]["speed_rpm"] > 0 and s["pump_state"] == "running" for s in crit_running)
+    t = states[i]
+    assert t["trip"]["kind"] == "shutdown" and "shutdown" in t["trip"]["reason"].lower()
+    assert "TRIPPED" not in t["alerts"][0]["message"] and "SHUT DOWN" in t["alerts"][0]["message"]
+    assert t["telemetry"]["speed_rpm"] == 0
+    rec = e.recommendation()
+    assert "tripped" not in rec["action"].lower() and "seal" in rec["action"].lower()
+
+
+def test_other_faults_are_protection_trips():
+    for sc in ("bearing_wear", "overheating", "cavitation"):
+        e = SimulatedEngine(seed=42); e.inject(sc)
+        states = [e.step() for _ in range(100)]
+        assert states[first_trip(states)]["trip"]["kind"] == "trip"
+
+
+def test_api_seal_shutdown_event_is_not_called_a_protection_trip(client, helpers):
+    helpers.inject(client, "seal_leakage", 100)
+    s = client.get("/api/state").json()
+    assert s["pump_state"] == "tripped" and s["trip"]["kind"] == "shutdown"
+    events = [e["message"] for e in client.get("/api/events?limit=100").json()]
+    assert sum("Leak shutdown" in m for m in events) == 1
+    assert not any("Protection trip" in m for m in events)

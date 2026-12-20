@@ -44,6 +44,7 @@ class TripInfo(BaseModel):
     reason: str
     tick: int
     ticks_since_trip: int = 0
+    kind: Literal["trip", "shutdown"] = "trip"
 
 
 class TwinState(BaseModel):
