@@ -13,6 +13,14 @@ import numpy as np
 
 from ..schemas.telemetry import SENSOR_KEYS
 from .agent_service import AgentService, ensure_aiml_src_on_path
+from .pump_trip import (
+    cascade_strength,
+    mark_running,
+    should_trip,
+    stopped_state,
+    trip_info,
+    tripped_recommendation,
+)
 from .simulated_engine import (
     FAULTS,
     FAULT_TICKS,
@@ -109,6 +117,7 @@ class TwinForgeAdapter:
 
         self._episode = 0
         self._tick = 0
+        self._trip: dict[str, Any] | None = None
         self._scenario = "normal_operation"
         self._start_tick = 0
         self._held_stuck: float | None = None
@@ -145,6 +154,7 @@ class TwinForgeAdapter:
         self._tick = 0
         self._scenario = "normal_operation"
         self._start_tick = 0
+        self._trip = None
         self._held_stuck = None
         self._last_telemetry = {}
         self._history.clear()
@@ -166,6 +176,7 @@ class TwinForgeAdapter:
         self._episode += 1
         self._scenario = name
         self._start_tick = self._tick
+        self._trip = None
         self._held_stuck = self._last_telemetry.get("vibration_mm_s") if name == "sensor_stuck" else None
         self.aiml.reset()
         # Keep rolling continuity visually on chart, advance 1 step in new scenario.
@@ -175,6 +186,11 @@ class TwinForgeAdapter:
 
     def step(self) -> dict[str, Any]:
         self._tick += 1
+        if self._trip is not None:
+            # Pump has tripped: nothing runs any more, only temperatures decay.
+            self._current = stopped_state(self._current, tick=self._tick, scenario=self._scenario, trip=self._trip)
+            self._history.append(self._current)
+            return self._current
         self._current = self._run_sim_step(record_truth=True)
         return self._current
 
@@ -223,6 +239,15 @@ class TwinForgeAdapter:
         if fault_meta is not None:
             progress = _clamp((t - self._start_tick) / FAULT_TICKS, 0.0, 1.0)
             signals = self._apply_fault(signals, sc, np.array([progress]), self._np_rng)
+            if sc == "bearing_wear":
+                # Secondary damage: rubbing shaft hurts the impeller and overloads the motor.
+                c = cascade_strength(progress)
+                signals["vibration"] = signals["vibration"] + 1.5 * c
+                signals["flow_rate"] = signals["flow_rate"] - 8.0 * c
+                signals["discharge_pressure"] = signals["discharge_pressure"] - 0.5 * c
+                signals["motor_current"] = signals["motor_current"] + 4.0 * c
+                signals["motor_temp"] = signals["motor_temp"] + 38.0 * c
+                signals["rpm"] = signals["rpm"] - 40.0 * c
         elif sc == "sensor_stuck":
             prev_vib = self._last_telemetry.get("vibration_mm_s", float(signals["vibration"][0]))
             signals["vibration"][0] = prev_vib
@@ -248,6 +273,8 @@ class TwinForgeAdapter:
             speed_rpm=float(signals["rpm"][0]),
         )
 
+        tripped_now = should_trip(sc, progress, float(signals["motor_temp"][0]) if "motor_temp" in signals else None)
+
         if record_truth:
             truth_rul = max(0.5, (1.0 - progress) * FAULT_TICKS * HOURS_PER_TICK) if fault_meta else NOMINAL_LIFE_H
             detected = (state["diagnosis"] is not None and not state["diagnosis"]["sensor_fault"]) or state["status"] != "normal"
@@ -262,6 +289,11 @@ class TwinForgeAdapter:
                 detected=detected,
                 warned=state["status"] != "normal",
             )
+        if tripped_now:
+            self._trip = trip_info(sc, self._tick)
+            state = stopped_state(state, tick=self._tick, scenario=sc, trip=self._trip)
+            if self._history:
+                self._history[-1] = state  # replace this tick's running snapshot
         return state
 
     def _process_aiml_row(
@@ -311,7 +343,7 @@ class TwinForgeAdapter:
             worst_z = max((float(s.get("anomaly_score", 0.0)) for s in sub), default=0.0)
             any_alert = any(bool(s.get("alert", False)) for s in sub)
             comp_indices[bid] = worst_idx
-            h = _clamp(1.0 - min(worst_idx, 1.0) * 0.95, 0.0, 1.0)
+            h = _clamp(1.0 - min(worst_idx, 1.0), 0.0, 1.0)
             r = _clamp(1.0 - h, 0.0, 1.0)
             if any_alert and r < self.thr["warning_risk"]:
                 r = self.thr["warning_risk"] + 0.05
@@ -420,6 +452,8 @@ class TwinForgeAdapter:
             "cycle_ms": round((time.perf_counter() - t0) * 1000.0, 3),
             "playing": True,
             "speed": 1.0,
+            "pump_state": "running",
+            "trip": None,
         }
         self._last_telemetry = {k: v for k, v in measured.items() if v is not None}
         self._history.append(state)
@@ -427,6 +461,8 @@ class TwinForgeAdapter:
 
     def recommendation(self) -> dict[str, Any]:
         s = self._current
+        if s.get("pump_state") == "tripped" and s.get("trip"):
+            return tripped_recommendation(s, self.costs["failure_usd"])
         dx = s["diagnosis"]
         comp = dx["component"] if dx and not dx["sensor_fault"] else None
         if dx and dx["sensor_fault"]:

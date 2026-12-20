@@ -23,6 +23,7 @@ from typing import Any, Optional
 import numpy as np
 
 from ..schemas.telemetry import SENSOR_KEYS
+from .pump_trip import cascade_strength, should_trip, stopped_state, trip_info, tripped_recommendation
 
 # ---- constants ---------------------------------------------------------------
 HOURS_PER_TICK = 8.0        # time compression: one tick stands for 8 operating hours
@@ -187,6 +188,7 @@ class SimulatedEngine:
         self.costs = costs or {"planned_maintenance_usd": 4200, "planned_downtime_hours": 6, "failure_usd": 18000, "failure_downtime_hours": 48}
         self.thr = thresholds or {"warning_risk": 0.30, "critical_risk": 0.70}
         self.baseline = Baseline(seed)
+        self._trip: Optional[dict] = None
         self.truth = TruthLog()
         self._history: deque[dict] = deque(maxlen=history_size)
         self.sim = _Sim()
@@ -212,6 +214,7 @@ class SimulatedEngine:
 
     def reset(self) -> dict:
         self.rng = random.Random(self.seed)
+        self._trip = None
         episode = self.sim.episode + 1
         self.sim = _Sim(episode=episode)
         self._history.clear()
@@ -225,6 +228,7 @@ class SimulatedEngine:
         if name not in SCENARIOS:
             raise KeyError(name)
         held = self._last_telemetry.get("vibration_mm_s") if name == "sensor_stuck" else None
+        self._trip = None
         self.sim = _Sim(tick=self.sim.tick, scenario=name, start=self.sim.tick, episode=self.sim.episode + 1, held=held)
         self._reset_estimators()  # a new episode starts with fresh estimator memory
         self._current = self.step()
@@ -249,6 +253,13 @@ class SimulatedEngine:
             progress = _clamp((t - s.start) / FAULT_TICKS, 0, 1)
             for sensor, sign in fault["sig"]:
                 m[sensor] += sign * LIMITS[sensor] * progress
+            if s.scenario == "bearing_wear":
+                # Secondary damage: rubbing shaft hurts the impeller and overloads the motor.
+                c = cascade_strength(progress)
+                m["vibration_mm_s"] += 0.3 * LIMITS["vibration_mm_s"] * c
+                m["flow_m3h"] -= 0.5 * LIMITS["flow_m3h"] * c
+                m["discharge_pressure_bar"] -= 0.4 * LIMITS["discharge_pressure_bar"] * c
+                m["motor_current_a"] += 0.7 * LIMITS["motor_current_a"] * c
             if s.scenario == "cavitation":  # cavitation is also noisy
                 m["vibration_mm_s"] += self.rng.gauss(0, 0.3 * progress)
                 m["flow_m3h"] += self.rng.gauss(0, 2.0 * progress)
@@ -264,6 +275,10 @@ class SimulatedEngine:
 
     def step(self) -> dict:
         self.sim.tick += 1
+        if self._trip is not None:  # pump already tripped: nothing runs, temperatures decay
+            self._current = stopped_state(self._current, tick=self.sim.tick, scenario=self.sim.scenario, trip=self._trip)
+            self._history.append(self._current)
+            return self._current
         measured, load, amb, truth = self._generate()
         state = self.process(measured, load, amb, speed_rpm=2900.0, scenario=self.sim.scenario)
         pred = state["rul_hours"]
@@ -271,6 +286,11 @@ class SimulatedEngine:
         progress_seen = truth["progress"] >= 0.15
         self.truth.add(tick=state["tick"], episode=self.sim.episode, scenario=self.sim.scenario, truth_rul=truth["rul"], progress=truth["progress"],
                        fault_active=progress_seen, pred=pred, detected=detected, warned=state["status"] != "normal")
+        if should_trip(self.sim.scenario, truth["progress"]):
+            self._trip = trip_info(self.sim.scenario, self.sim.tick)
+            state = stopped_state(state, tick=self.sim.tick, scenario=self.sim.scenario, trip=self._trip)
+            if self._history:
+                self._history[-1] = state
         return state
 
     def ingest(self, reading: dict[str, Any]) -> dict:
@@ -421,7 +441,7 @@ class SimulatedEngine:
             "telemetry": {**{k: (None if measured.get(k) is None else round(measured[k], 3)) for k in SENSOR_KEYS},
                           "speed_rpm": round(speed_rpm, 1), "ambient_temp_c": round(ambient, 1), "load_pct": round(load, 1)},
             "expected": {k: round(v, 3) for k, v in expected.items()}, "quality": quality, "components": components,
-            "diagnosis": diagnosis, "alerts": alerts, "cycle_ms": 0.0, "playing": True, "speed": 1.0,
+            "diagnosis": diagnosis, "alerts": alerts, "cycle_ms": 0.0, "playing": True, "speed": 1.0, "pump_state": "running", "trip": None,
         }
         state["cycle_ms"] = round((time.perf_counter() - t0) * 1000, 3)
         self._last_telemetry = {k: v for k, v in measured.items() if v is not None}
@@ -449,6 +469,8 @@ class SimulatedEngine:
     # ---- decisions & analysis ------------------------------------------------------
     def recommendation(self) -> dict:
         s = self._current
+        if s.get("pump_state") == "tripped" and s.get("trip"):
+            return tripped_recommendation(s, self.costs["failure_usd"])
         dx = s["diagnosis"]
         comp = dx["component"] if dx and not dx["sensor_fault"] else None
         c = self.costs

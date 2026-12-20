@@ -70,6 +70,7 @@ class EngineService:
         self.playback = PlaybackState(playing=settings.autostart, speed=settings.default_speed)
         self._last_status = self.engine.current()["status"]
         self._flagged: set[str] = set()
+        self._trip_logged = self.engine.current().get("pump_state") == "tripped"
 
     # ---- state -------------------------------------------------------------------
     def _decorate(self, state: dict) -> dict:
@@ -87,6 +88,10 @@ class EngineService:
             dx = state["diagnosis"]["label"] if state["diagnosis"] else "no diagnosis"
             self.repo.add_event(LEVEL[state["status"]], f"Status changed: {self._last_status} -> {state['status']} ({dx})")
             self._last_status = state["status"]
+        tripped = state.get("pump_state") == "tripped"
+        if tripped and not self._trip_logged:
+            self.repo.add_event("critical", f"Protection trip: {state['trip']['reason']}. Pump stopped.")
+        self._trip_logged = tripped
         for k, q in state["quality"].items():
             key = f"{k}:{q}"
             if q != "ok" and key not in self._flagged:

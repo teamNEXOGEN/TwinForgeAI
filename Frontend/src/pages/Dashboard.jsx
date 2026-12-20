@@ -20,6 +20,7 @@ import ComponentGraphView from '../components/ComponentGraphView.jsx';
 import ExportReportButton from '../components/ExportReportButton.jsx';
 import { formatNumber, formatPercent } from '../utils/format.js';
 import { computePumpHydraulics } from '../utils/pumpMetrics.js';
+import '../styles/trip.css';
 
 export function Dashboard() {
   const { state, history, stale, ageMs } = useTwin();
@@ -43,6 +44,13 @@ export function Dashboard() {
     <>
       <StaleDataBanner stale={stale} ageMs={ageMs} />
       <main className="page">
+        {state.pump_state === 'tripped' && state.trip && (
+          <div className="trip-banner" role="alert" data-testid="trip-banner">
+            <strong>PUMP TRIPPED AND STOPPED</strong>
+            <span>{state.trip.reason}</span>
+            <span className="trip-banner-sub">Lock out and inspect before restart. Use Reset to bring the demo pump back.</span>
+          </div>
+        )}
         <div className="page-head">
           <div>
             <h1>Centrifugal Water Pump Operations Twin</h1>
@@ -122,6 +130,7 @@ export function Dashboard() {
           rootCause={state.diagnosis?.component}
           selectedId={selectedComp}
           rulHours={state.rul_hours}
+          tripped={state.pump_state === 'tripped'}
           onSelect={setSelectedComp}
         />
 

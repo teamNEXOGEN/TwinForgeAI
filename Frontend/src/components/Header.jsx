@@ -15,6 +15,7 @@ export function Header() {
   }, []);
 
   const link = ({ isActive }) => (isActive ? 'active' : '');
+  const tripped = state?.pump_state === 'tripped';
   const statusKey = state?.status || 'normal';
   const scenarioText = state ? (SCENARIO_LABELS[state.scenario] || state.scenario) : 'Normal operation';
 
@@ -42,7 +43,7 @@ export function Header() {
         {state && (
           <span className={`pill ${statusKey}`} data-testid="status-pill">
             <span className="dot" aria-hidden="true" />
-            {STATUS_LABELS[statusKey] || statusKey}
+            {tripped ? 'Tripped · pump stopped' : STATUS_LABELS[statusKey] || statusKey}
           </span>
         )}
         <span className={`pill ${wsStatus}`} data-testid="ws-pill">

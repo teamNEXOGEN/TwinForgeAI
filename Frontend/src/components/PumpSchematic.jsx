@@ -899,6 +899,7 @@ export function PumpSchematic({
   rootCause = null,
   selectedId = null,
   rulHours = null,
+  tripped = false,
   onSelect,
 }) {
   const [internalSelected, setInternalSelected] = useState('motor');
@@ -1048,6 +1049,11 @@ export function PumpSchematic({
 
       {/* 3D Holographic Viewport + Projected Leader Lines + Floating HUD Cards */}
       <div className="twin-stage" role="img" aria-label="Holographic 3D centrifugal pump visualization">
+        {tripped && (
+          <div className="twin-tripped-badge" role="status" data-testid="pump-stopped-badge">
+            PUMP STOPPED · protection trip
+          </div>
+        )}
         {showLabels && (
         <>
         <svg
@@ -1203,7 +1209,7 @@ export function PumpSchematic({
               bearingTemp={bearingVal}
               flowRate={telemetry.flow_m3h ?? 135}
               motorCurrent={motorCurrentVal}
-              paused={motionPaused}
+              paused={motionPaused || tripped}
               anchorRefs={anchorRefs}
             />
           </Suspense>

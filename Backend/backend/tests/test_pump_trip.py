@@ -1,0 +1,110 @@
+"""Bearing wear must behave like the real machine: damage spreads to the impeller and motor,
+health falls all the way to 0, and the protection relay trips so the pump STOPS."""
+import pytest
+
+from app.config import Settings
+from app.services.simulated_engine import SimulatedEngine
+
+
+def run_wear(engine, ticks=100):
+    engine.inject("bearing_wear")
+    return [engine.step() for _ in range(ticks)]
+
+
+def first_trip(states):
+    return next(i for i, s in enumerate(states) if s["pump_state"] == "tripped")
+
+
+def test_pump_trips_and_everything_stops():
+    states = run_wear(SimulatedEngine(seed=42))
+    i = first_trip(states)
+    tripped = states[i]
+    assert tripped["status"] == "critical" and tripped["health_score"] == 0.0 and tripped["risk"] == 1.0
+    tel = tripped["telemetry"]
+    assert tel["speed_rpm"] == tel["motor_current_a"] == tel["flow_m3h"] == tel["vibration_mm_s"] == 0
+    assert tel["discharge_pressure_bar"] == tel["suction_pressure_bar"]  # no head: delta-P is 0, never negative
+    assert tripped["trip"]["component"] == "bearings" and "trip" in tripped["trip"]["reason"].lower()
+    assert tripped["rul_hours"] == {"p10": 0.0, "p50": 0.0, "p90": 0.0}
+
+
+def test_failure_chain_bearings_then_impeller_and_motor_reach_zero():
+    states = run_wear(SimulatedEngine(seed=42))
+    tripped = states[first_trip(states)]
+    health = {c["id"]: c["health"] for c in tripped["components"]}
+    assert health["bearings"] == health["impeller"] == health["motor"] == 0.0
+    assert health["casing"] > 0  # unrelated parts keep their last health
+
+
+def test_motor_is_healthy_early_and_degrades_as_a_consequence():
+    states = run_wear(SimulatedEngine(seed=42))
+    motor = [next(c["health"] for c in s["components"] if c["id"] == "motor") for s in states[: first_trip(states)]]
+    assert motor[5] > 0.85                    # early on the motor is fine
+    assert motor[-1] < 0.5 and motor[-1] < motor[5]   # by the end the overload has hurt it
+
+
+def test_health_actually_reaches_zero_not_a_floor():
+    states = run_wear(SimulatedEngine(seed=42))
+    assert min(s["health_score"] for s in states) == 0.0
+
+
+def test_stays_stopped_until_reset_or_new_scenario():
+    e = SimulatedEngine(seed=42)
+    states = run_wear(e, 120)
+    assert all(s["pump_state"] == "tripped" for s in states[first_trip(states):])
+    e.reset()
+    assert e.current()["pump_state"] == "running" and e.current()["telemetry"]["speed_rpm"] > 0
+    e.inject("bearing_wear"); [e.step() for _ in range(100)]
+    assert e.current()["pump_state"] == "tripped"
+    e.inject("normal_operation")
+    assert e.step()["pump_state"] == "running"
+
+
+def test_bearing_temperature_cools_down_after_trip():
+    states = run_wear(SimulatedEngine(seed=42), 110)
+    i = first_trip(states)
+    temps = [s["telemetry"]["bearing_temp_c"] for s in states[i:]]
+    assert temps[-1] < temps[0]
+
+
+def test_diagnosis_still_names_the_root_cause_after_trip():
+    states = run_wear(SimulatedEngine(seed=42))
+    d = states[first_trip(states)]["diagnosis"]
+    assert d["failure_mode"] == "bearing_wear" and d["component"] == "bearings"
+    assert any("Protection relay" in line for line in d["evidence"])
+
+
+@pytest.mark.parametrize("scenario", ["cavitation", "seal_leakage", "overheating", "sensor_stuck", "high_load_normal"])
+def test_other_scenarios_do_not_trip(scenario):
+    e = SimulatedEngine(seed=42); e.inject(scenario)
+    assert all(e.step()["pump_state"] == "running" for _ in range(100))
+
+
+# ---- through the API ---------------------------------------------------------------------
+def test_api_shows_trip_event_recommendation_and_reset(client, helpers):
+    helpers.inject(client, "bearing_wear", 100)
+    s = client.get("/api/state").json()
+    assert s["pump_state"] == "tripped" and s["trip"]["reason"]
+    events = [e["message"] for e in client.get("/api/events?limit=100").json()]
+    assert sum("Protection trip" in m for m in events) == 1       # logged once, not every tick
+    rec = client.get("/api/recommendation").json()
+    assert rec["urgency"] == "critical" and "tripped" in rec["action"].lower() and "restart" in rec["action"].lower()
+    client.post("/api/replay/reset", json={})
+    assert client.get("/api/state").json()["pump_state"] == "running"
+
+
+def test_running_state_has_the_trip_fields_too(client):
+    s = client.get("/api/state").json()
+    assert s["pump_state"] == "running" and s["trip"] is None
+
+
+def test_adapter_engine_also_trips():
+    """Same behaviour with the real AiMl engine (engine: twinforge)."""
+    from app.services.twinforge_adapter import TwinForgeAdapter
+    a = TwinForgeAdapter(seed=42)
+    states = run_wear(a, 100)
+    tripped = states[first_trip(states)]
+    assert tripped["health_score"] == 0.0 and tripped["telemetry"]["speed_rpm"] == 0
+    health = {c["id"]: c["health"] for c in tripped["components"]}
+    assert health["bearings"] == health["impeller"] == health["motor"] == 0.0
+    a.reset()
+    assert a.current()["pump_state"] == "running"

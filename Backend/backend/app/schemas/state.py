@@ -39,6 +39,13 @@ class Alert(BaseModel):
     ts: int
 
 
+class TripInfo(BaseModel):
+    component: str
+    reason: str
+    tick: int
+    ticks_since_trip: int = 0
+
+
 class TwinState(BaseModel):
     ts: int
     tick: int
@@ -57,6 +64,8 @@ class TwinState(BaseModel):
     cycle_ms: float = 0.0
     playing: bool = True
     speed: float = 1.0
+    pump_state: Literal["running", "tripped"] = "running"
+    trip: Optional[TripInfo] = None
 
 
 class GraphNode(BaseModel):

@@ -58,10 +58,10 @@ def test_health_reports_db_and_engine(client):
     assert h["status"] == "ok" and h["db"] == "ok" and h["mode"] == "simulated"
 
 
-def test_twinforge_engine_selected_but_missing_fails_with_a_clear_message():
+def test_twinforge_engine_can_be_selected():
+    """engine: twinforge now builds the real AiMl adapter (it used to fail until the adapter existed)."""
     from app.main import create_app
     from app.config import Settings
     from fastapi.testclient import TestClient
-    with pytest.raises(Exception, match="(?i)engine"):
-        with TestClient(create_app(Settings(db_path=":memory:", autostart=False, engine="twinforge"))):
-            pass
+    with TestClient(create_app(Settings(db_path=":memory:", autostart=False, engine="twinforge"))) as c:
+        assert c.get("/api/health").json()["status"] == "ok"
