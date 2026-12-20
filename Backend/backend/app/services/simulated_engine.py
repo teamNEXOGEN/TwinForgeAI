@@ -260,6 +260,10 @@ class SimulatedEngine:
                 m["flow_m3h"] -= 0.5 * LIMITS["flow_m3h"] * c
                 m["discharge_pressure_bar"] -= 0.4 * LIMITS["discharge_pressure_bar"] * c
                 m["motor_current_a"] += 0.7 * LIMITS["motor_current_a"] * c
+            if s.scenario == "overheating":
+                c = cascade_strength(progress)
+                m["bearing_temp_c"] += 0.4 * LIMITS["bearing_temp_c"] * c   # heat soaks into the bearings
+                m["motor_current_a"] += 0.4 * LIMITS["motor_current_a"] * c  # insulation breakdown draws more current
             if s.scenario == "cavitation":  # cavitation is also noisy
                 m["vibration_mm_s"] += self.rng.gauss(0, 0.3 * progress)
                 m["flow_m3h"] += self.rng.gauss(0, 2.0 * progress)
@@ -286,7 +290,7 @@ class SimulatedEngine:
         progress_seen = truth["progress"] >= 0.15
         self.truth.add(tick=state["tick"], episode=self.sim.episode, scenario=self.sim.scenario, truth_rul=truth["rul"], progress=truth["progress"],
                        fault_active=progress_seen, pred=pred, detected=detected, warned=state["status"] != "normal")
-        if should_trip(self.sim.scenario, truth["progress"]):
+        if should_trip(self.sim.scenario, truth["progress"], components=state["components"]):
             self._trip = trip_info(self.sim.scenario, self.sim.tick)
             state = stopped_state(state, tick=self.sim.tick, scenario=self.sim.scenario, trip=self._trip)
             if self._history:

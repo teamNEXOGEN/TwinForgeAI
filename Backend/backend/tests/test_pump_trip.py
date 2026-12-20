@@ -73,10 +73,54 @@ def test_diagnosis_still_names_the_root_cause_after_trip():
     assert any("Protection relay" in line for line in d["evidence"])
 
 
-@pytest.mark.parametrize("scenario", ["cavitation", "seal_leakage", "overheating", "sensor_stuck", "high_load_normal"])
-def test_other_scenarios_do_not_trip(scenario):
+@pytest.mark.parametrize("scenario", ["sensor_stuck", "sensor_dropout", "sensor_drift", "high_load_normal", "normal_operation"])
+def test_non_failures_never_trip(scenario):
     e = SimulatedEngine(seed=42); e.inject(scenario)
     assert all(e.step()["pump_state"] == "running" for _ in range(100))
+
+
+# scenario -> (root component, components that must be dead after the trip, word expected in the advice)
+FAULT_ENDINGS = {
+    "bearing_wear": ("bearings", {"bearings", "impeller", "motor"}, "bearings"),
+    "overheating": ("motor", {"motor"}, "winding"),
+    "cavitation": ("impeller", {"impeller"}, "impeller"),
+    "seal_leakage": ("seal", {"seal"}, "seal"),
+}
+
+
+@pytest.mark.parametrize("scenario", list(FAULT_ENDINGS))
+def test_every_fault_ends_with_the_pump_stopped(scenario):
+    root, dead, word = FAULT_ENDINGS[scenario]
+    e = SimulatedEngine(seed=42)
+    e.inject(scenario)
+    states = [e.step() for _ in range(100)]
+    t = states[first_trip(states)]
+    health = {c["id"]: c["health"] for c in t["components"]}
+    assert all(health[c] == 0.0 for c in dead)
+    assert t["telemetry"]["speed_rpm"] == t["telemetry"]["motor_current_a"] == t["telemetry"]["flow_m3h"] == 0
+    assert t["diagnosis"]["failure_mode"] == scenario and t["diagnosis"]["component"] == root
+    assert word in e.recommendation()["action"].lower()
+
+
+@pytest.mark.parametrize("scenario", list(FAULT_ENDINGS))
+def test_a_dead_root_component_never_keeps_running(scenario):
+    """The reported bug: motor health hit 0 but the motor was still turning."""
+    root = FAULT_ENDINGS[scenario][0]
+    e = SimulatedEngine(seed=42); e.inject(scenario)
+    for _ in range(100):
+        s = e.step()
+        h = next(c["health"] for c in s["components"] if c["id"] == root)
+        if h <= 0.02:
+            assert s["pump_state"] == "tripped" and s["telemetry"]["speed_rpm"] == 0
+
+
+def test_overheating_motor_stops_when_it_dies():
+    e = SimulatedEngine(seed=42); e.inject("overheating")
+    states = [e.step() for _ in range(100)]
+    t = states[first_trip(states)]
+    assert "thermal" in t["trip"]["reason"].lower()
+    assert next(c["health"] for c in t["components"] if c["id"] == "bearings") > 0   # the rest of the pump survives
+    assert next(c["health"] for c in t["components"] if c["id"] == "impeller") > 0.5
 
 
 # ---- through the API ---------------------------------------------------------------------
@@ -97,14 +141,19 @@ def test_running_state_has_the_trip_fields_too(client):
     assert s["pump_state"] == "running" and s["trip"] is None
 
 
-def test_adapter_engine_also_trips():
+def test_adapter_engine_also_trips_for_every_fault():
     """Same behaviour with the real AiMl engine (engine: twinforge)."""
     from app.services.twinforge_adapter import TwinForgeAdapter
     a = TwinForgeAdapter(seed=42)
-    states = run_wear(a, 100)
-    tripped = states[first_trip(states)]
-    assert tripped["health_score"] == 0.0 and tripped["telemetry"]["speed_rpm"] == 0
-    health = {c["id"]: c["health"] for c in tripped["components"]}
-    assert health["bearings"] == health["impeller"] == health["motor"] == 0.0
+    for scenario, (root, dead, _word) in FAULT_ENDINGS.items():
+        a.inject(scenario)
+        states = [a.step() for _ in range(100)]
+        t = states[first_trip(states)]
+        health = {c["id"]: c["health"] for c in t["components"]}
+        assert t["health_score"] == 0.0 and t["telemetry"]["speed_rpm"] == 0, scenario
+        assert all(health[c] == 0.0 for c in dead), scenario
+        for s in states:   # a dead root part never keeps running
+            if next(c["health"] for c in s["components"] if c["id"] == root) <= 0.02:
+                assert s["pump_state"] == "tripped", scenario
     a.reset()
     assert a.current()["pump_state"] == "running"

@@ -248,6 +248,12 @@ class TwinForgeAdapter:
                 signals["motor_current"] = signals["motor_current"] + 4.0 * c
                 signals["motor_temp"] = signals["motor_temp"] + 38.0 * c
                 signals["rpm"] = signals["rpm"] - 40.0 * c
+            elif sc == "overheating":
+                # Insulation breaks down late in the fault: current climbs and heat soaks into the bearings.
+                c = cascade_strength(progress)
+                signals["motor_current"] = signals["motor_current"] + 3.0 * c
+                signals["bearing_temp"] = signals["bearing_temp"] + 6.0 * c
+                signals["rpm"] = signals["rpm"] - 25.0 * c
         elif sc == "sensor_stuck":
             prev_vib = self._last_telemetry.get("vibration_mm_s", float(signals["vibration"][0]))
             signals["vibration"][0] = prev_vib
@@ -273,7 +279,7 @@ class TwinForgeAdapter:
             speed_rpm=float(signals["rpm"][0]),
         )
 
-        tripped_now = should_trip(sc, progress, float(signals["motor_temp"][0]) if "motor_temp" in signals else None)
+        tripped_now = should_trip(sc, progress, float(signals["motor_temp"][0]) if "motor_temp" in signals else None, state["components"])
 
         if record_truth:
             truth_rul = max(0.5, (1.0 - progress) * FAULT_TICKS * HOURS_PER_TICK) if fault_meta else NOMINAL_LIFE_H

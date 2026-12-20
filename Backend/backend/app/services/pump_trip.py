@@ -1,12 +1,14 @@
 """Failure cascade and protection trip for a progressively failing pump.
 
-Physical story for bearing wear (what an operator would actually see):
-  worn bearing -> shaft play / rubbing -> impeller and wear-ring damage (flow and head fall)
-  -> extra friction load -> motor current and winding temperature climb
-  -> motor protection trips (overload / over-temperature) and the pump STOPS.
+Real pumps do not keep running once a critical part is gone. Each fault ends with the protection
+system stopping the machine:
 
-Both engines use this module so the demo behaves the same with `engine: simulated`
-and `engine: twinforge`.
+  bearing_wear : worn bearing -> shaft rubbing -> impeller damage + motor overload -> motor trips
+  overheating  : winding over-temperature -> insulation breakdown -> thermal protection opens
+  cavitation   : vapour bubbles erode the impeller -> violent vibration / low flow -> pump shuts down
+  seal_leakage : mechanical seal fails -> heavy leakage -> pump is shut down to stop the leak
+
+Both engines use this module, so the demo behaves the same with `engine: simulated` and `engine: twinforge`.
 """
 from __future__ import annotations
 
@@ -14,17 +16,52 @@ import copy
 import time
 from typing import Any, Optional
 
-CASCADE_ONSET = 0.45          # secondary damage starts once the bearing is ~45% worn
-TRIP_MOTOR_TEMP_C = 85.0      # winding over-temperature protection setpoint
+CASCADE_ONSET = 0.45          # secondary damage starts once the root part is ~45% gone
+ROOT_DEAD_HEALTH = 0.02       # root component this unhealthy = destroyed -> trip
 
-# scenarios that end in a protection trip -> description of the trip
-TRIPPABLE: dict[str, dict[str, str]] = {
+# scenario -> trip description.
+#   component : root cause component          dead  : components that are destroyed when the pump trips
+#   temp_limit: motor winding trip setpoint, C (None = no temperature rule)
+TRIPPABLE: dict[str, dict[str, Any]] = {
     "bearing_wear": {
         "component": "bearings",
+        "dead": ("bearings", "impeller", "motor"),
+        "temp_limit": 85.0,
         "reason": "Motor overload trip: bearing seizure drove winding over-temperature",
         "label": "Bearing seizure, motor overload trip",
+        "chain": "Failure chain: bearing wear -> shaft and impeller damage -> motor overload",
+        "action": "Pump tripped and stopped: lock out, then inspect and replace bearings and shaft; check impeller wear rings and motor winding before restart",
+    },
+    "overheating": {
+        "component": "motor",
+        "dead": ("motor",),
+        "temp_limit": 70.0,
+        "reason": "Motor thermal protection trip: winding over-temperature and insulation failure",
+        "label": "Winding over-temperature, motor thermal trip",
+        "chain": "Failure chain: winding overheating -> insulation breakdown -> thermal protection opened",
+        "action": "Pump tripped and stopped: lock out, let the motor cool, then test winding insulation and check the cooling fan and ventilation before restart",
+    },
+    "cavitation": {
+        "component": "impeller",
+        "dead": ("impeller",),
+        "temp_limit": None,
+        "reason": "Pump shutdown on low flow and severe vibration: cavitation has destroyed the impeller",
+        "label": "Impeller cavitation damage, low-flow trip",
+        "chain": "Failure chain: low suction pressure -> cavitation -> impeller erosion -> flow collapse",
+        "action": "Pump tripped and stopped: lock out, clear the suction strainer and valve, then inspect the impeller for pitting before restart",
+    },
+    "seal_leakage": {
+        "component": "seal",
+        "dead": ("seal",),
+        "temp_limit": None,
+        "reason": "Pump shutdown: mechanical seal failure, heavy leakage",
+        "label": "Mechanical seal failure, leakage shutdown",
+        "chain": "Failure chain: seal face wear -> leakage -> loss of discharge pressure and flow",
+        "action": "Pump tripped and stopped: isolate and drain the pump, replace the mechanical seal and check shaft sleeve wear before restart",
     },
 }
+# secondary effects that feed back into other sensors (applied by the engines before estimation)
+CASCADES = {"bearing_wear", "overheating"}
 
 
 def clamp(v: float, lo: float = 0.0, hi: float = 1.0) -> float:
@@ -32,7 +69,7 @@ def clamp(v: float, lo: float = 0.0, hi: float = 1.0) -> float:
 
 
 def cascade_strength(progress: float) -> float:
-    """0 until the bearing is ~45% worn, then rises smoothly to 1 at total failure."""
+    """0 until the root part is ~45% gone, then rises smoothly to 1 at total failure."""
     return clamp((progress - CASCADE_ONSET) / (1.0 - CASCADE_ONSET)) ** 1.3
 
 
@@ -40,10 +77,25 @@ def is_trippable(scenario: str) -> bool:
     return scenario in TRIPPABLE
 
 
-def should_trip(scenario: str, progress: float, motor_temp_c: Optional[float] = None) -> bool:
-    if scenario not in TRIPPABLE:
+def should_trip(
+    scenario: str,
+    progress: float,
+    motor_temp_c: Optional[float] = None,
+    components: Optional[list[dict[str, Any]]] = None,
+) -> bool:
+    meta = TRIPPABLE.get(scenario)
+    if meta is None:
         return False
-    return progress >= 1.0 or (motor_temp_c is not None and motor_temp_c >= TRIP_MOTOR_TEMP_C)
+    if progress >= 1.0:
+        return True
+    limit = meta["temp_limit"]
+    if limit is not None and motor_temp_c is not None and motor_temp_c >= limit:
+        return True
+    if components:
+        root = next((c for c in components if c["id"] == meta["component"]), None)
+        if root is not None and root["health"] <= ROOT_DEAD_HEALTH:
+            return True
+    return False
 
 
 def trip_info(scenario: str, tick: int) -> dict[str, Any]:
@@ -70,9 +122,9 @@ def stopped_state(prev: dict[str, Any], *, tick: int, scenario: str, trip: dict[
         tel["bearing_temp_c"] = round(amb + (float(tel["bearing_temp_c"]) - amb) * 0.93, 1)  # cools slowly
     tel["load_pct"] = 0.0
 
-    # The failed chain is dead; unrelated parts keep their last health.
+    # The failed parts are dead; unrelated parts keep their last health.
     for c in s["components"]:
-        if c["id"] in ("bearings", "impeller", "motor"):
+        if c["id"] in meta["dead"]:
             c["health"], c["risk"], c["status"] = 0.0, 1.0, "critical"
     s.update(
         tick=tick, ts=now_ms, scenario=scenario, status="critical",
@@ -83,11 +135,7 @@ def stopped_state(prev: dict[str, Any], *, tick: int, scenario: str, trip: dict[
         diagnosis={
             "component": meta["component"], "failure_mode": scenario, "label": meta["label"], "confidence": 0.97,
             "sensor_fault": False,
-            "evidence": [
-                "Protection relay opened: pump is stopped (0 rpm, 0 A, no flow)",
-                "Failure chain: bearings -> shaft and impeller -> motor winding overload",
-                trip["reason"],
-            ],
+            "evidence": ["Protection relay opened: pump is stopped (0 rpm, 0 A, no flow)", meta["chain"], trip["reason"]],
         },
         alerts=[{"id": f"trip-{trip['tick']}", "level": "critical", "message": f"PUMP TRIPPED: {trip['reason']}", "ts": now_ms}],
         cycle_ms=0.0,
@@ -102,15 +150,16 @@ def mark_running(state: dict[str, Any]) -> dict[str, Any]:
 
 
 def tripped_recommendation(state: dict[str, Any], failure_usd: float) -> dict[str, Any]:
+    meta = TRIPPABLE.get(state.get("scenario", ""), TRIPPABLE["bearing_wear"])
     return {
-        "action": "Pump tripped and stopped: lock out, then inspect and replace bearings and shaft; check impeller wear rings and motor winding before restart",
+        "action": meta["action"],
         "urgency": "critical",
-        "component": "bearings",
+        "component": meta["component"],
         "confidence": 0.97,
         "explanation": [
             f"Protection trip: {state['trip']['reason']}",
-            "Do NOT restart until the bearing seizure and motor insulation have been inspected",
-            "Failure chain: bearing wear -> shaft/impeller damage -> motor overload",
+            "Do NOT restart until the cause has been found and repaired",
+            meta["chain"],
         ],
         "cost_if_ignored_usd": int(failure_usd),
     }
