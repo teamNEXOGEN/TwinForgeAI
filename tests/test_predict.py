@@ -36,7 +36,8 @@ class TestPredict(unittest.TestCase):
         idx_df = degradation_index(resid, profile)
         fc = forecast(idx_df["bearing"], profile)
         self.assertEqual(fc["status"], "degrading")
-        self.assertLessEqual(fc["rul_low_h"], fc["rul_h"])
+        self.assertLessEqual(fc["rul_low_h"], fc["rul_p25_h"])
+        self.assertLessEqual(fc["rul_p25_h"], fc["rul_h"])
         self.assertLessEqual(fc["rul_h"], fc["rul_high_h"])
         self.assertGreater(fc["rate_per_h"], 0.0)
 

@@ -14,6 +14,7 @@ if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
 from twinforge.anomaly import alerts, detect_spikes, diagnose, score
+from twinforge.anomaly.detector import causal_cusum
 from twinforge.profile import load_profile
 
 
@@ -35,6 +36,12 @@ class TestAnomaly(unittest.TestCase):
 
         sp = detect_spikes(resid, {"motor_temp": 5.0})
         self.assertTrue(bool(sp.loc[18, "motor_temp"]))
+
+    def test_causal_cusum_detects_slow_incipient_drift_without_noise_trip(self) -> None:
+        z = pd.DataFrame({"vibration": [0.8] * 40 + [2.4] * 40})
+        cs = causal_cusum(z, k=0.5, baseline_slack=1.4, gain=0.22, cap=8.0)
+        self.assertEqual(float(cs["vibration"].iloc[39]), 0.0)
+        self.assertGreater(float(cs["vibration"].iloc[-1]), 3.5)
 
     def test_upstream_diagnose_prefers_root(self) -> None:
         profile = load_profile()
