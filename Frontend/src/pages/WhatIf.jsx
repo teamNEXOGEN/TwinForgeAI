@@ -12,6 +12,17 @@ export default function WhatIf() {
   const r = result?.result;
   const b = result?.baseline;
   const rulDelta = r && b ? Math.round(r.rul_hours - b.rul_hours) : 0;
+  const riskDeltaPct = r && b ? Math.round((r.risk - b.risk) * 100) : 0;
+  const costDelta = r && b ? r.cost_usd - b.cost_usd : 0;
+  const inp = result?.inputs || {};
+  const rationaleParts = [];
+  if (inp.load_delta_pct) rationaleParts.push(`${inp.load_delta_pct > 0 ? '+' : ''}${inp.load_delta_pct}% load`);
+  if (inp.ambient_delta_c) rationaleParts.push(`${inp.ambient_delta_c > 0 ? '+' : ''}${inp.ambient_delta_c} °C ambient`);
+  if (inp.delay_maintenance_days) rationaleParts.push(`+${inp.delay_maintenance_days}d PM delay`);
+  if (inp.repair_at_h !== null && inp.repair_at_h !== undefined) rationaleParts.push(`repair @ ${inp.repair_at_h}h`);
+  const rationaleText = result
+    ? `Applying ${rationaleParts.length ? rationaleParts.join(', ') : 'baseline settings'} shifts projected RUL by ${rulDelta >= 0 ? '+' : ''}${rulDelta}h, failure risk by ${riskDeltaPct >= 0 ? '+' : ''}${riskDeltaPct} pp, and expected lifecycle cost by ${costDelta >= 0 ? '+' : '-'}$${Math.abs(costDelta).toLocaleString()}.`
+    : '';
 
   return (
     <main className="page">
@@ -33,8 +44,20 @@ export default function WhatIf() {
             <div className="card" data-testid="whatif-result">
               <h2>
                 <span>Outcome vs baseline</span>
-                <span className="muted mono">{responseMs} ms</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {result.extrapolating && (
+                    <span className="badge warning" data-testid="extrapolating-badge">
+                      Extrapolating Beyond Training Envelope
+                    </span>
+                  )}
+                  <span className="muted mono">{responseMs} ms</span>
+                </div>
               </h2>
+              {result.extrapolating && (
+                <div className="extrap-banner" style={{ marginBottom: 10 }}>
+                  Operating conditions extend beyond the training envelope; uncertainty bounds are wider under extreme extrapolation.
+                </div>
+              )}
               <div className="kpis">
                 <div className="kpi">
                   <div className="label">RUL</div>
@@ -71,6 +94,9 @@ export default function WhatIf() {
                   </div>
                 )}
               </div>
+              <div className="banner-calm" style={{ marginTop: 10 }} data-testid="whatif-rationale">
+                {rationaleText}
+              </div>
               <div className="btn-row" style={{ marginTop: 12 }}>
                 <button type="button" className="btn" onClick={pin}>Pin to compare</button>
               </div>
@@ -78,6 +104,11 @@ export default function WhatIf() {
               <div className="muted" style={{ marginTop: 8 }}>
                 Main factors: {result.factors.map((f) => `${f.name} (${f.weight >= 0 ? '+' : ''}${f.weight})`).join(' · ')}
               </div>
+              {Array.isArray(result.assumptions) && result.assumptions.length > 0 && (
+                <div className="muted" style={{ marginTop: 8, fontSize: '0.76rem' }} data-testid="whatif-assumptions">
+                  <strong>Physics assumptions:</strong> {result.assumptions.join(' · ')}
+                </div>
+              )}
             </div>
           )}
         </div>

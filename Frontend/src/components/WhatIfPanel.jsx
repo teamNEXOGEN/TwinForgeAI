@@ -7,6 +7,8 @@ const DEFAULTS = {
   component: 'bearings',
   extra_damage_pct: 0,
   sensor_fault: 'none',
+  repair_enabled: false,
+  repair_at_h: 24,
 };
 
 const PRESETS = [
@@ -14,6 +16,7 @@ const PRESETS = [
   { id: 'heat', label: 'Heatwave (+12 °C)', values: { ...DEFAULTS, ambient_delta_c: 12 } },
   { id: 'degrade', label: 'Component wear (+35%)', values: { ...DEFAULTS, component: 'bearings', extra_damage_pct: 35 } },
   { id: 'sensor', label: 'Sensor stuck stress', values: { ...DEFAULTS, sensor_fault: 'stuck' } },
+  { id: 'repair', label: 'Repair @ 24h', values: { ...DEFAULTS, repair_enabled: true, repair_at_h: 24 } },
   { id: 'delay', label: 'Delay PM (+7 d)', values: { ...DEFAULTS, delay_maintenance_days: 7 } },
   { id: 'combined', label: 'Combined stress', values: { ...DEFAULTS, load_delta_pct: 30, ambient_delta_c: 10, delay_maintenance_days: 5 } },
   { id: 'shed', label: 'Load shed (-20%)', values: { ...DEFAULTS, load_delta_pct: -20 } },
@@ -26,12 +29,12 @@ function buildPayload(v) {
     delay_maintenance_days: v.delay_maintenance_days,
   };
   if (v.extra_damage_pct > 0 || v.sensor_fault !== 'none') {
-    return {
-      ...base,
-      component: v.component,
-      extra_damage_pct: v.extra_damage_pct,
-      sensor_fault: v.sensor_fault,
-    };
+    base.component = v.component;
+    base.extra_damage_pct = v.extra_damage_pct;
+    base.sensor_fault = v.sensor_fault;
+  }
+  if (v.repair_enabled) {
+    base.repair_at_h = v.repair_at_h;
   }
   return base;
 }
@@ -99,6 +102,20 @@ export default function WhatIfPanel({ onRun, loading }) {
         <span>Component degradation shock: <strong>+{v.extra_damage_pct}%</strong></span>
         <input aria-label="Component degradation" type="range" min="0" max="60" step="5" value={v.extra_damage_pct} onChange={setNum('extra_damage_pct')} />
       </label>
+
+      <div className="field" style={{ display: 'grid', gap: 6 }}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={v.repair_enabled}
+            onChange={(e) => setV({ ...v, repair_enabled: e.target.checked })}
+          />
+          <span>Schedule proactive repair at hour: <strong>{v.repair_enabled ? `${v.repair_at_h}h` : 'Disabled'}</strong></span>
+        </label>
+        {v.repair_enabled && (
+          <input aria-label="Planned repair hour" type="range" min="0" max="168" step="6" value={v.repair_at_h} onChange={setNum('repair_at_h')} />
+        )}
+      </div>
 
       <div className="btn-row">
         <button type="button" className="btn primary" disabled={loading} onClick={() => onRun(buildPayload(v))}>{loading ? 'Running…' : 'Run simulation'}</button>

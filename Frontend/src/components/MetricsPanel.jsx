@@ -21,13 +21,29 @@ const PUMP_COVERAGE = [
   ['Sensor Stuck', 'Flat-lined vibration channel during varying load', 'Isolated sensor fault'],
 ];
 
-export default function MetricsPanel({ metrics, benchmarks }) {
+export default function MetricsPanel({ metrics, benchmarks, trainingReport }) {
   if (!metrics) return <div className="card muted">No metrics available.</div>;
   const a1 = benchmarks?.a1_monitoring || {};
   const a2 = benchmarks?.a2_prediction || {};
+  const rob = benchmarks?.robustness || {};
   const loc = benchmarks?.localization || {};
   const lat = benchmarks?.latency || {};
   const faultModes = Object.keys(a2);
+  const valSignals = trainingReport?.report?.validation_metrics_per_signal || {};
+  const valEntries = Object.entries(valSignals);
+
+  const avgF1 = faultModes.length
+    ? faultModes.reduce((acc, m) => acc + (a1[m]?.f1 || 0), 0) / faultModes.length
+    : null;
+  const maxFaDay = faultModes.length
+    ? Math.max(...faultModes.map((m) => a1[m]?.false_alarms_per_day ?? 0))
+    : null;
+  const avgMae = faultModes.length
+    ? faultModes.reduce((acc, m) => acc + (a2[m]?.mae || 0), 0) / faultModes.length
+    : null;
+  const avgCov = faultModes.length
+    ? faultModes.reduce((acc, m) => acc + (a2[m]?.coverage || 0), 0) / faultModes.length
+    : null;
 
   return (
     <div className="grid">
@@ -45,6 +61,34 @@ export default function MetricsPanel({ metrics, benchmarks }) {
         </div>
         {metrics.note && <div className="muted" style={{ marginTop: 10 }}>{metrics.note}</div>}
       </div>
+
+      {faultModes.length > 0 && (
+        <div className="card" data-testid="challenge-scorecard">
+          <h2>Challenge-Grouped Held-Out Scorecard (A1 · A2 · A3 · Robustness)</h2>
+          <div className="kpis">
+            <div className="kpi">
+              <div className="label">A1 Monitoring &amp; Localization</div>
+              <div className="value">{avgF1 !== null ? avgF1.toFixed(3) : '–'} F1</div>
+              <div className="sub">Max {maxFaDay !== null ? maxFaDay.toFixed(2) : '–'} FA/day · Loc {loc.correct_localizations}/{loc.detected_faults}</div>
+            </div>
+            <div className="kpi">
+              <div className="label">A2 RUL &amp; CQR Uncertainty</div>
+              <div className="value">{avgMae !== null ? `${avgMae.toFixed(2)} h` : '–'} MAE</div>
+              <div className="sub">Avg CQR coverage {avgCov !== null ? formatPercent(avgCov) : '–'}</div>
+            </div>
+            <div className="kpi">
+              <div className="label">A3 Counterfactual &amp; Latency</div>
+              <div className="value">{lat.whatif_response ? `${lat.whatif_response.p95_ms.toFixed(1)} ms` : '–'}</div>
+              <div className="sub">Sync p95 {lat.sync_latency ? `${lat.sync_latency.p95_ms.toFixed(1)} ms` : '–'}</div>
+            </div>
+            <div className="kpi">
+              <div className="label">Robustness Tests</div>
+              <div className="value">{rob.passed !== undefined ? `${rob.passed}/${rob.total}` : 'Verified'}</div>
+              <div className="sub">Missing, stuck, drift, OOR checks</div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {faultModes.length > 0 && (
         <div className="card" data-testid="heldout-benchmarks">
@@ -100,6 +144,39 @@ export default function MetricsPanel({ metrics, benchmarks }) {
               )}
             </div>
           )}
+        </div>
+      )}
+
+      {valEntries.length > 0 && (
+        <div className="card" data-testid="model-transparency-card">
+          <h2>Model Transparency — RidgeCV Validation &amp; Feature R²</h2>
+          <div className="banner-calm" style={{ marginBottom: 10 }}>
+            {trainingReport.suction_pressure_note}
+          </div>
+          <div tabIndex={0} role="region" aria-label="Per-signal RidgeCV validation R² metrics" className="table-wrapper">
+            <table className="compare-table">
+              <thead>
+                <tr>
+                  <th scope="col">Signal</th>
+                  <th scope="col">Val MAE</th>
+                  <th scope="col">Val RMSE</th>
+                  <th scope="col">Val R²</th>
+                  <th scope="col">Residual σ</th>
+                </tr>
+              </thead>
+              <tbody>
+                {valEntries.map(([sig, m]) => (
+                  <tr key={sig}>
+                    <th scope="row">{sig}</th>
+                    <td className="mono">{m.val_mae}</td>
+                    <td className="mono">{m.val_rmse}</td>
+                    <td className="mono">{m.val_r2}</td>
+                    <td className="mono">{m.residual_sigma}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

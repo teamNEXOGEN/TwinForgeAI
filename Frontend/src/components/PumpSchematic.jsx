@@ -205,7 +205,7 @@ function FlowParticles({ count = 95, axis = 'suction', color = '#38bdf8', paused
   );
 }
 
-function BlueprintFloor() {
+const BlueprintFloor = React.memo(function BlueprintFloor() {
   return (
     <group position={[0.15, -1.75, 0]}>
       <gridHelper args={[16, 26, '#1e6bb8', '#0c2748']} />
@@ -219,9 +219,9 @@ function BlueprintFloor() {
       </mesh>
     </group>
   );
-}
+});
 
-function BoltFlange({ position, rotation = [0, 0, 0], radius = 1.05, bolts = 8, shellProps, edgeColor = '#7dd3fc' }) {
+const BoltFlange = React.memo(function BoltFlange({ position, rotation = [0, 0, 0], radius = 1.05, bolts = 8, shellProps, edgeColor = '#7dd3fc' }) {
   const boltAngles = useMemo(
     () => Array.from({ length: bolts }, (_, i) => (i / bolts) * Math.PI * 2),
     [bolts]
@@ -243,6 +243,103 @@ function BoltFlange({ position, rotation = [0, 0, 0], radius = 1.05, bolts = 8, 
         </mesh>
       ))}
     </group>
+  );
+});
+
+class WebGLErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch() {
+    this.props.onError?.();
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return this.props.fallback;
+    }
+    return this.props.children;
+  }
+}
+
+function PumpPidFallbackSvg({ componentMap, activeId, onSelect, telemetry, tripped, overallPalette }) {
+  const tone = (id) => STATUS_PALETTE[componentMap[id]?.status || 'normal']?.accent || overallPalette.accent;
+  const pct = (id) => `${Math.round((componentMap[id]?.health ?? 0.97) * 100)}%`;
+
+  return (
+    <div
+      data-testid="pump-2d-pid"
+      style={{
+        width: '100%',
+        height: '100%',
+        display: 'grid',
+        placeItems: 'center',
+        padding: 16,
+      }}
+    >
+      <svg viewBox="0 0 860 360" style={{ width: '100%', maxWidth: 820, height: 'auto' }} aria-label="2D Centrifugal Pump P&ID Schematic">
+        <defs>
+          <marker id="flowArrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+            <path d="M0,0 L8,4 L0,8 Z" fill="#38bdf8" />
+          </marker>
+        </defs>
+        {/* Piping: Suction -> Impeller -> Vertical Discharge */}
+        <line x1="30" y1="215" x2="175" y2="215" stroke="#38bdf8" strokeWidth="6" strokeDasharray={tripped ? '4 4' : '12 6'} markerEnd="url(#flowArrow)" />
+        <line x1="250" y1="145" x2="250" y2="45" stroke="#22d3ee" strokeWidth="6" strokeDasharray={tripped ? '4 4' : '12 6'} markerEnd="url(#flowArrow)" />
+        <text x="36" y="198" fill="#94a3b8" fontSize="13">Suction {(telemetry.suction_pressure_bar ?? 1.8).toFixed(2)} bar</text>
+        <text x="266" y="68" fill="#94a3b8" fontSize="13">Discharge {(telemetry.discharge_pressure_bar ?? 5.4).toFixed(2)} bar · {(telemetry.flow_m3h ?? 110).toFixed(0)} m³/h</text>
+
+        {/* Drive Shaft */}
+        <rect x="260" y="207" width="320" height="16" rx="4" fill="#64748b" />
+
+        {/* Casing / Volute */}
+        <g style={{ cursor: 'pointer' }} onClick={() => onSelect('casing')}>
+          <circle cx="250" cy="215" r="76" fill="rgba(14, 116, 144, 0.25)" stroke={tone('casing')} strokeWidth={activeId === 'casing' ? 4 : 2.2} />
+          <text x="250" y="312" textAnchor="middle" fill={tone('casing')} fontSize="13" fontWeight="600">Volute Casing ({pct('casing')})</text>
+        </g>
+
+        {/* Impeller */}
+        <g style={{ cursor: 'pointer' }} onClick={() => onSelect('impeller')}>
+          <circle cx="250" cy="215" r="46" fill="rgba(56, 189, 248, 0.22)" stroke={tone('impeller')} strokeWidth={activeId === 'impeller' ? 4 : 2} />
+          <path d="M250 175 L250 255 M210 215 L290 215 M222 187 L278 243 M278 187 L222 243" stroke={tone('impeller')} strokeWidth="2.5" />
+          <text x="155" y="135" fill={tone('impeller')} fontSize="13" fontWeight="600">Impeller ({pct('impeller')})</text>
+        </g>
+
+        {/* Mechanical Seal */}
+        <g style={{ cursor: 'pointer' }} onClick={() => onSelect('seal')}>
+          <rect x="338" y="182" width="36" height="66" rx="6" fill="rgba(15, 23, 42, 0.85)" stroke={tone('seal')} strokeWidth={activeId === 'seal' ? 3.5 : 2} />
+          <text x="356" y="168" textAnchor="middle" fill={tone('seal')} fontSize="12" fontWeight="600">Seal ({pct('seal')})</text>
+        </g>
+
+        {/* Shaft Bearings */}
+        <g style={{ cursor: 'pointer' }} onClick={() => onSelect('bearings')}>
+          <rect x="415" y="172" width="95" height="86" rx="8" fill="rgba(15, 23, 42, 0.85)" stroke={tone('bearings')} strokeWidth={activeId === 'bearings' ? 3.5 : 2} />
+          <circle cx="438" cy="215" r="14" fill="none" stroke={tone('bearings')} strokeWidth="2.2" />
+          <circle cx="486" cy="215" r="14" fill="none" stroke={tone('bearings')} strokeWidth="2.2" />
+          <text x="462" y="280" textAnchor="middle" fill={tone('bearings')} fontSize="13" fontWeight="600">
+            Bearings ({pct('bearings')}) · {(telemetry.bearing_temp_c ?? 44).toFixed(1)} °C
+          </text>
+        </g>
+
+        {/* Drive Motor */}
+        <g style={{ cursor: 'pointer' }} onClick={() => onSelect('motor')}>
+          <rect x="570" y="140" width="220" height="150" rx="14" fill="rgba(13, 38, 69, 0.72)" stroke={tone('motor')} strokeWidth={activeId === 'motor' ? 4 : 2.5} />
+          {[160, 180, 200, 220, 240, 260].map((ry) => (
+            <line key={ry} x1="590" y1={ry} x2="770" y2={ry} stroke={tone('motor')} strokeOpacity="0.45" strokeWidth="2" />
+          ))}
+          <text x="680" y="210" textAnchor="middle" fill="#f8fafc" fontSize="16" fontWeight="700">Drive Motor ({pct('motor')})</text>
+          <text x="680" y="236" textAnchor="middle" fill="#cbd5e1" fontSize="13">
+            {(telemetry.motor_current_a ?? 18).toFixed(1)} A · {(telemetry.speed_rpm ?? 2900).toFixed(0)} RPM
+          </text>
+        </g>
+      </svg>
+    </div>
   );
 }
 
@@ -911,6 +1008,8 @@ export function PumpSchematic({
     return false;
   });
   const [autoRotate, setAutoRotate] = useState(true);
+  const [viewMode, setViewMode] = useState('3d');
+  const [webglLost, setWebglLost] = useState(false);
   // Sensor labels (the four floating cards + leader lines) are hidden by default so the pump is unobstructed.
   const [showLabels, setShowLabels] = useState(() => {
     try {
@@ -982,8 +1081,9 @@ export function PumpSchematic({
   const activeState = componentMap[activeMeta.id] || { health: 0.97, status: 'normal' };
   const activePalette = STATUS_PALETTE[activeState.status] || STATUS_PALETTE.normal;
   const activePct = Math.round((Number(activeState.health) || 0.97) * 100);
-  const activeRulText = typeof rulHours === 'number' && Number.isFinite(rulHours)
-    ? `RUL: ${rulHours >= 24 ? `${(rulHours / 24).toFixed(1)} d` : `${rulHours.toFixed(1)} h`}`
+  const rulP50 = typeof rulHours === 'number' ? rulHours : rulHours?.p50;
+  const activeRulText = typeof rulP50 === 'number' && Number.isFinite(rulP50)
+    ? `RUL: ${rulP50 >= 24 ? `${(rulP50 / 24).toFixed(1)} d` : `${rulP50.toFixed(1)} h`}`
     : 'RUL: 50.4 d';
 
   return (
@@ -1044,6 +1144,15 @@ export function PumpSchematic({
             onClick={() => setMotionPaused((p) => !p)}
           >
             {motionPaused ? 'Resume 3D Motion' : 'Pause 3D Motion'}
+          </button>
+          <button
+            type="button"
+            className="btn"
+            style={{ padding: '4px 10px', minBlockSize: 28, fontSize: '0.75rem' }}
+            onClick={() => setViewMode((m) => (m === '3d' ? '2d' : '3d'))}
+            data-testid="toggle-view-mode"
+          >
+            {viewMode === '3d' && !webglLost ? '2D P&ID View' : '3D CAD View'}
           </button>
         </div>
       </div>
@@ -1191,7 +1300,39 @@ export function PumpSchematic({
         </>
         )}
 
-        <Canvas camera={{ position: [-5.2, 2.35, 8.7], fov: 37 }} dpr={[1, 2]}>
+        {viewMode === '2d' || webglLost ? (
+          <PumpPidFallbackSvg
+            componentMap={componentMap}
+            activeId={activeMeta.id}
+            onSelect={handleSelect}
+            telemetry={telemetry}
+            tripped={tripped}
+            overallPalette={overallPalette}
+          />
+        ) : (
+        <WebGLErrorBoundary
+          onError={() => setWebglLost(true)}
+          fallback={
+            <PumpPidFallbackSvg
+              componentMap={componentMap}
+              activeId={activeMeta.id}
+              onSelect={handleSelect}
+              telemetry={telemetry}
+              tripped={tripped}
+              overallPalette={overallPalette}
+            />
+          }
+        >
+        <Canvas
+          camera={{ position: [-5.2, 2.35, 8.7], fov: 37 }}
+          dpr={[1, 1.5]}
+          onCreated={({ gl }) => {
+            gl?.domElement?.addEventListener?.('webglcontextlost', (e) => {
+              e.preventDefault();
+              setWebglLost(true);
+            });
+          }}
+        >
           <ambientLight intensity={0.5} color="#7dd3fc" />
           <hemisphereLight args={['#38bdf8', '#061529', 0.65]} />
           <directionalLight position={[5, 8, 6]} intensity={1.7} color="#e0f2fe" />
@@ -1221,7 +1362,7 @@ export function PumpSchematic({
             enableZoom={true}
             enableDamping={true}
             dampingFactor={0.07}
-            autoRotate={autoRotate && !motionPaused}
+            autoRotate={autoRotate && !motionPaused && !tripped}
             autoRotateSpeed={0.55}
             minDistance={6.2}
             maxDistance={15.5}
@@ -1229,6 +1370,8 @@ export function PumpSchematic({
             target={[0.25, 0.12, 0]}
           />
         </Canvas>
+        </WebGLErrorBoundary>
+        )}
         <div
           style={{
             position: 'absolute',

@@ -1,7 +1,7 @@
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import ConfidenceBand from './ConfidenceBand.jsx';
 
-export default function RiskRulChart({ history = [], rul }) {
+export default function RiskRulChart({ history = [], rul, rulP25 = null }) {
   const data = history.map((h) => ({ t: h.tick, risk: h.risk }));
   return (
     <div className="card">
@@ -17,7 +17,7 @@ export default function RiskRulChart({ history = [], rul }) {
       </ResponsiveContainer>
       <div style={{ marginTop: 10 }}>
         <div className="muted" style={{ marginBottom: 4 }}>Remaining useful life (uncertainty band)</div>
-        {rul && <ConfidenceBand {...rul} />}
+        {rul && <ConfidenceBand {...rul} p25={rulP25} />}
       </div>
     </div>
   );

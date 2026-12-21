@@ -11,8 +11,9 @@
   --accent-emerald: #22e5a8;
   --accent-amber: #fbbf24;
   --accent-rose: #fb7185;
-  --glow-cyan: 0 0 24px rgba(56, 189, 248, 0.22);
-  --glow-emerald: 0 0 22px rgba(34, 229, 168, 0.24);
+  /* ISA-101 restrained ambient glow when nominal; strong color reserved for abnormal state */
+  --glow-cyan: 0 0 12px rgba(56, 189, 248, 0.1);
+  --glow-emerald: 0 0 14px rgba(34, 229, 168, 0.14);
 
   --bg: #040c18;
   --bg-elev: rgba(8, 23, 44, 0.86);
@@ -30,4 +31,19 @@
   --radius: 12px;
   --font: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+:root.projector-mode {
+  --bg-void: #000000;
+  --bg: #020408;
+  --bg-elev: #081220;
+  --bg-elev-2: #0f2036;
+  --bg-elev-3: #163050;
+  --border: rgba(125, 211, 252, 0.48);
+  --border-hud: rgba(125, 211, 252, 0.56);
+  --border-strong: rgba(186, 230, 253, 0.85);
+  --text: #ffffff;
+  --text-dim: #cbd5e1;
+  --glow-cyan: none;
+  --glow-emerald: none;
 }

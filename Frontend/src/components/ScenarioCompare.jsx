@@ -1,7 +1,10 @@
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { formatHours, formatPercent } from '../utils/format.js';
 
-const describe = (i) => `${i.load_delta_pct >= 0 ? '+' : ''}${i.load_delta_pct}% load, ${i.ambient_delta_c >= 0 ? '+' : ''}${i.ambient_delta_c} °C, delay ${i.delay_maintenance_days} d`;
+const describe = (i) => {
+  const base = `${i.load_delta_pct >= 0 ? '+' : ''}${i.load_delta_pct}% load, ${i.ambient_delta_c >= 0 ? '+' : ''}${i.ambient_delta_c} °C, delay ${i.delay_maintenance_days} d`;
+  return i.repair_at_h !== null && i.repair_at_h !== undefined ? `${base}, repair @ ${i.repair_at_h}h` : base;
+};
 
 /** Side-by-side comparison of pinned what-if runs (plus the baseline). */
 export default function ScenarioCompare({ runs = [], onRemove, onClear }) {

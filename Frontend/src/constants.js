@@ -13,11 +13,33 @@ export const ASSET_META = {
 export const SIGNALS = [
   { key: 'vibration_mm_s', label: 'Vibration', unit: 'mm/s' },
   { key: 'bearing_temp_c', label: 'Bearing temp', unit: '°C' },
+  { key: 'motor_temp_c', label: 'Motor winding temp', unit: '°C' },
   { key: 'motor_current_a', label: 'Motor current', unit: 'A' },
   { key: 'discharge_pressure_bar', label: 'Discharge pressure', unit: 'bar' },
   { key: 'suction_pressure_bar', label: 'Suction pressure', unit: 'bar' },
   { key: 'flow_m3h', label: 'Flow', unit: 'm³/h' },
+  { key: 'seal_leakage_ml_min', label: 'Seal leakage', unit: 'mL/min' },
   { key: 'speed_rpm', label: 'Shaft speed', unit: 'rpm' },
+];
+
+export const CORE_SCENARIOS = [
+  'normal_operation',
+  'high_load_normal',
+  'bearing_wear',
+  'cavitation',
+  'overheating',
+  'seal_leakage',
+  'sensor_stuck',
+  'sensor_dropout',
+  'sensor_drift',
+];
+
+export const EXTENDED_SCENARIOS = [
+  'suction_blockage',
+  'shaft_misalignment',
+  'coupling_looseness',
+  'volute_erosion',
+  'wear_ring_clearance',
 ];
 
 export const SCENARIO_LABELS = {
@@ -30,6 +52,11 @@ export const SCENARIO_LABELS = {
   sensor_stuck: 'Sensor stuck',
   sensor_dropout: 'Sensor dropout',
   sensor_drift: 'Sensor drift',
+  suction_blockage: 'Suction blockage',
+  shaft_misalignment: 'Shaft misalignment',
+  coupling_looseness: 'Coupling looseness',
+  volute_erosion: 'Volute erosion',
+  wear_ring_clearance: 'Wear ring clearance',
 };
 
 export const STATUS_LABELS = { normal: 'Healthy', warning: 'Warning', critical: 'Critical' };

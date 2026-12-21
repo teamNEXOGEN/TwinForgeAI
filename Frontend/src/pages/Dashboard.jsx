@@ -7,11 +7,13 @@ import StaleDataBanner from '../components/StaleDataBanner.jsx';
 import PumpSchematic from '../components/PumpSchematic.jsx';
 import ComponentTiles from '../components/ComponentTiles.jsx';
 import TelemetryChart from '../components/TelemetryChart.jsx';
+import HydraulicCurveChart from '../components/HydraulicCurveChart.jsx';
 import HealthChart from '../components/HealthChart.jsx';
 import RiskRulChart from '../components/RiskRulChart.jsx';
 import AnomalyAlerts from '../components/AnomalyAlerts.jsx';
 import DiagnosisPanel from '../components/DiagnosisPanel.jsx';
 import RecommendationCard from '../components/RecommendationCard.jsx';
+import WorkOrderDrawer from '../components/WorkOrderDrawer.jsx';
 import ScenarioInjector from '../components/ScenarioInjector.jsx';
 import ReplayControls from '../components/ReplayControls.jsx';
 import EventLog from '../components/EventLog.jsx';
@@ -25,13 +27,16 @@ import '../styles/trip.css';
 
 export function Dashboard() {
   const { state, history, stale, ageMs } = useTwin();
-  const { recommendation, decide, pending, decision } = useRecommendation();
+  const { recommendation, decide, pending, decision } = useRecommendation(state?.scenario, state?.episode);
   const [modes, setModes] = useState({});
   const [graph, setGraph] = useState(null);
   const [selectedComp, setSelectedComp] = useState('motor');
+  const [woDrawerOpen, setWoDrawerOpen] = useState(false);
+  const [woRefresh, setWoRefresh] = useState(0);
+  const [auditOpen, setAuditOpen] = useState(false);
 
   useEffect(() => {
-    api.getFailureModes().then(setModes).catch(() => {});
+    api.getFailureModes(true).then(setModes).catch(() => {});
     api.getGraph().then(setGraph).catch(() => {});
   }, []);
 
@@ -144,29 +149,57 @@ export function Dashboard() {
               onSelect={setSelectedComp}
             />
             <AnomalyAlerts alerts={state.alerts} />
-            <DiagnosisPanel diagnosis={state.diagnosis} />
+            <DiagnosisPanel diagnosis={state.diagnosis} highLoadNormal={highLoadNormal} />
           </div>
           <div className="grid">
-            <TelemetryChart history={history} quality={state.quality} />
-            <HealthChart history={history} />
-            <RiskRulChart history={history} rul={state.rul_hours} />
+            <TelemetryChart history={history} quality={state.quality} qualityExtra={state.quality_extra} />
+            <HydraulicCurveChart telemetry={t} expected={exp} />
+            <RiskRulChart history={history} rul={state.rul_hours} rulP25={state.rul_p25_h} />
           </div>
           <div className="grid">
-            <RecommendationCard recommendation={recommendation} onDecide={decide} pending={pending} decision={decision} />
-            <ScenarioInjector current={state.scenario} />
+            <RecommendationCard
+              recommendation={recommendation}
+              onDecide={decide}
+              pending={pending}
+              decision={decision}
+              onOpenQueue={() => setWoDrawerOpen(true)}
+              onWorkOrderCreated={() => {
+                setWoRefresh((n) => n + 1);
+                setWoDrawerOpen(true);
+              }}
+            />
+            <AgentTracePanel />
             <ReplayControls playing={state.playing} speed={state.speed} />
+            <ScenarioInjector current={state.scenario} />
           </div>
         </div>
 
-        <div className="grid cols-2">
-          <div className="grid">
-            <ComponentGraphView graph={graph} components={state.components} rootCause={state.diagnosis?.component} />
-            <FailureModePanel modes={modes} active={state.diagnosis?.failure_mode} />
-          </div>
-          <div className="grid">
-            <AgentTracePanel />
-            <EventLog />
-          </div>
+        <WorkOrderDrawer open={woDrawerOpen} onClose={() => setWoDrawerOpen(false)} triggerRefresh={woRefresh} />
+
+        <div className="card">
+          <h2>
+            <span>Engineering Diagnostics, Causal Graph &amp; Audit Log</span>
+            <div className="btn-row">
+              <button type="button" className="btn" onClick={() => setWoDrawerOpen((v) => !v)} data-testid="toggle-wo-drawer">
+                {woDrawerOpen ? 'Hide Work Orders' : 'Work Order Queue'}
+              </button>
+              <button type="button" className="btn" onClick={() => setAuditOpen((v) => !v)} data-testid="toggle-audit-drawer">
+                {auditOpen ? 'Collapse Diagnostics' : 'Expand Graph, Fault Signatures & Logs'}
+              </button>
+            </div>
+          </h2>
+          {auditOpen && (
+            <div className="grid cols-2" style={{ marginTop: 12 }}>
+              <div className="grid">
+                <HealthChart history={history} />
+                <ComponentGraphView graph={graph} components={state.components} rootCause={state.diagnosis?.component} />
+              </div>
+              <div className="grid">
+                <FailureModePanel modes={modes} active={state.diagnosis?.failure_mode} />
+                <EventLog />
+              </div>
+            </div>
+          )}
         </div>
       </main>
     </>

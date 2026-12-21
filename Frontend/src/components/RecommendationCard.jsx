@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import ApprovalButtons from './ApprovalButtons.jsx';
 import { api } from '../api.js';
-import { formatPercent } from '../utils/format.js';
+import { formatPercent, formatTime } from '../utils/format.js';
 
-export default function RecommendationCard({ recommendation, onDecide, pending, decision }) {
+export default function RecommendationCard({ recommendation, onDecide, pending, decision, onOpenQueue, onWorkOrderCreated }) {
   const [wo, setWo] = useState(null);
   const [woBusy, setWoBusy] = useState(false);
   const [woErr, setWoErr] = useState(null);
@@ -17,6 +17,7 @@ export default function RecommendationCard({ recommendation, onDecide, pending, 
     try {
       const created = await api.createWorkOrderFromRecommendation();
       setWo(created);
+      onWorkOrderCreated?.(created);
     } catch (e) {
       setWoErr(e.message);
     } finally {
@@ -28,12 +29,20 @@ export default function RecommendationCard({ recommendation, onDecide, pending, 
     <div className="card">
       <h2>
         <span>Recommended action</span>
-        <span className={`pill ${r.urgency}`}><span className="dot" aria-hidden="true" />{r.urgency}</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <span className={`badge ${decision ? (decision.decision === 'reject' ? 'critical' : 'ok') : 'warning'}`} data-testid="approval-state-badge">
+            {decision ? `${decision.decision.toUpperCase()}${decision.ts ? ` · ${formatTime(decision.ts)}` : ''}` : 'Pending Review'}
+          </span>
+          <span className={`pill ${r.urgency}`}><span className="dot" aria-hidden="true" />{r.urgency}</span>
+        </div>
       </h2>
       <div style={{ fontSize: 17, fontWeight: 600, marginBottom: 6 }} data-testid="rec-action">{r.action}</div>
       <div className="muted" style={{ marginBottom: 8 }}>
         Confidence {formatPercent(r.confidence)}
         {r.cost_if_ignored_usd ? ` · Cost if ignored $${r.cost_if_ignored_usd.toLocaleString()}` : ''}
+        {r.optimal_repair_at_h !== null && r.optimal_repair_at_h !== undefined && r.urgency !== 'normal'
+          ? ` · Optimal window: ${r.optimal_repair_at_h}h ($${(r.expected_cost_usd || 0).toLocaleString()})`
+          : ''}
       </div>
       <div style={{ marginBottom: 10 }}>
         <div className="muted" style={{ fontSize: 12, marginBottom: 2 }}>Why</div>
@@ -41,7 +50,7 @@ export default function RecommendationCard({ recommendation, onDecide, pending, 
       </div>
       <ApprovalButtons onDecide={onDecide} disabled={pending} decision={decision} />
       {r.urgency !== 'normal' && (
-        <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+        <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
           {!wo ? (
             <button type="button" className="btn" disabled={woBusy} onClick={createWo}>
               {woBusy ? 'Creating work order…' : 'Dispatch Work Order'}
@@ -50,6 +59,11 @@ export default function RecommendationCard({ recommendation, onDecide, pending, 
             <div className="muted mono" style={{ fontSize: 12 }} data-testid="work-order-created">
               Work order #{wo.id} dispatched ({wo.priority}) · due in {wo.due_in_hours} h
             </div>
+          )}
+          {onOpenQueue && (
+            <button type="button" className="btn" onClick={onOpenQueue}>
+              View Work Orders
+            </button>
           )}
           {woErr && <div className="alert critical" style={{ marginTop: 6 }}>{woErr}</div>}
         </div>

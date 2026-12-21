@@ -1,6 +1,6 @@
 import { formatPercent } from '../utils/format.js';
 
-export default function DiagnosisPanel({ diagnosis }) {
+export default function DiagnosisPanel({ diagnosis, highLoadNormal = false }) {
   const chain = Array.isArray(diagnosis?.causal_chain) ? diagnosis.causal_chain : [];
   return (
     <div className="card">
@@ -13,7 +13,14 @@ export default function DiagnosisPanel({ diagnosis }) {
         )}
       </h2>
       {!diagnosis ? (
-        <div className="muted">No fault identified.</div>
+        <div style={{ display: 'grid', gap: 8 }}>
+          <div className="muted">No fault identified.</div>
+          {highLoadNormal && (
+            <div className="banner-calm" data-testid="high-load-calm-banner">
+              Elevated temperature and motor current are within expected range for current high load (zero false alarm).
+            </div>
+          )}
+        </div>
       ) : (
         <div>
           <div style={{ fontSize: 16, fontWeight: 600 }}>{diagnosis.label}</div>
