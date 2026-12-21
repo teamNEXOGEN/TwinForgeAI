@@ -57,6 +57,7 @@ class TwinState(BaseModel):
     anomaly_score: float = Field(..., ge=0, le=1)
     risk: float = Field(..., ge=0, le=1)
     rul_hours: RulBand
+    rul_p25_h: Optional[float] = None
     telemetry: dict[str, Optional[float]]
     expected: dict[str, float]
     quality: dict[str, Quality]

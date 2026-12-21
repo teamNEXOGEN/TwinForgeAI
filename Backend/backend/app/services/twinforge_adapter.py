@@ -436,7 +436,7 @@ class TwinForgeAdapter:
             fm_mode = str(dx_raw.get("likely_failure_mode") or "degradation")
             cands = dx_raw.get("failure_candidates", [])
             conf = float(cands[0].get("score", 0.78)) if cands else 0.78
-            label = FAULTS.get(fm_mode, {}).get("label", fm_mode.replace("_", " ").title())
+            label = ALL_FAULTS.get(fm_mode, {}).get("label", fm_mode.replace("_", " ").title())
             raw_chain = dx_raw.get("causal_chain") or [src_aiml]
             mapped_chain: list[str] = []
             for item in raw_chain:
@@ -468,15 +468,18 @@ class TwinForgeAdapter:
         if fc_aiml.get("status") == "degrading" and fc_aiml.get("rul_h") is not None:
             p50 = float(fc_aiml["rul_h"])
             p10 = float(fc_aiml.get("rul_low_h") or p50 * 0.75)
+            p25 = float(fc_aiml.get("rul_p25_h") or (0.65 * p50 + 0.35 * p10))
             p90 = float(fc_aiml.get("rul_high_h") or p50 * 1.35)
             if fc_aiml.get("risk_in_horizon") is not None:
                 risk = _clamp(max(risk, float(fc_aiml["risk_in_horizon"])), 0.0, 1.0)
         else:
             p50 = round(max(1.0, NOMINAL_LIFE_H * health_score), 1)
             p10 = round(max(0.5, p50 * 0.85), 1)
+            p25 = round(max(p10, 0.65 * p50 + 0.35 * p10), 1)
             p90 = round(min(NOMINAL_LIFE_H * 1.15, p50 * 1.15), 1)
 
         rul_hours = {"p10": round(min(p10, p50), 1), "p50": round(p50, 1), "p90": round(max(p90, p50), 1)}
+        rul_p25_h = round(min(p50, max(rul_hours["p10"], p25)), 1)
 
         alerts: list[dict[str, Any]] = []
         now_ms = int(time.time() * 1000)
@@ -507,6 +510,7 @@ class TwinForgeAdapter:
             "anomaly_score": round(anomaly_norm, 3),
             "risk": round(risk, 3),
             "rul_hours": rul_hours,
+            "rul_p25_h": rul_p25_h,
             "telemetry": {
                 **measured,
                 **measured_extra,
