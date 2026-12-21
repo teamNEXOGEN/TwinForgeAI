@@ -45,3 +45,48 @@ def stats(engine: EngineService = Depends(get_engine), repo: Repository = Depend
         "agents_available": bool(getattr(agent_svc, "available", False)),
         "last_agent_run": getattr(agent_svc, "last_run", None),
     }
+
+
+@router.get("/agents", summary="Live Multi-Agent Infrastructure breakdown (Diagnosis, Prediction, Simulation, Maintenance)")
+def agents(engine: EngineService = Depends(get_engine)):
+    agent_svc = getattr(engine.engine, "agent_service", None)
+    last_run = getattr(agent_svc, "last_run", None)
+    cur = engine.current()
+    dx = cur.get("diagnosis")
+    rec = engine.recommendation()
+    rul = cur.get("rul_hours") or {}
+    return {
+        "available": bool(getattr(agent_svc, "available", False)),
+        "mode": "multi_agent_orchestrator" if getattr(agent_svc, "available", False) else "deterministic_pipeline",
+        "last_run": last_run,
+        "agents": [
+            {
+                "name": "DiagnosisAgent",
+                "role": "Fault isolation, sensor validation & causal tracing",
+                "status": (last_run or {}).get("diagnosis_status", cur.get("status", "normal")),
+                "summary": dx["label"] if dx else "No active fault; signals align with baseline",
+                "detail": (dx or {}).get("causal_chain") or (dx or {}).get("evidence", [])[:2],
+            },
+            {
+                "name": "PredictionAgent",
+                "role": "Degradation trend, CQR RUL intervals & calibrated risk",
+                "status": (last_run or {}).get("forecast_status", "degrading" if cur.get("status") != "normal" else "no_trend"),
+                "summary": f"RUL {rul.get('p50', '–')} h (band {rul.get('p10', '–')}–{rul.get('p90', '–')} h), risk {round((cur.get('risk', 0) * 100), 1)}%",
+                "detail": [f"Health index {round((cur.get('health_score', 1) * 100), 1)}%"],
+            },
+            {
+                "name": "SimulationAgent",
+                "role": "Load/ambient acceleration & counterfactual futures",
+                "status": "ready",
+                "summary": f"Load {cur.get('telemetry', {}).get('load_pct', '–')}% · Ambient {cur.get('telemetry', {}).get('ambient_temp_c', '–')} °C",
+                "detail": ["Supports copy-only load, heat, degradation, sensor fault & delay levers"],
+            },
+            {
+                "name": "MaintenanceAgent",
+                "role": "Cost/downtime optimization & work-order decision",
+                "status": rec.get("urgency", "normal"),
+                "summary": rec.get("action", "Continue normal operation"),
+                "detail": rec.get("explanation", [])[:2],
+            },
+        ],
+    }

@@ -30,6 +30,7 @@ class Diagnosis(BaseModel):
     confidence: float = Field(..., ge=0, le=1)
     sensor_fault: bool = False
     evidence: list[str] = []
+    causal_chain: list[str] = []
 
 
 class Alert(BaseModel):

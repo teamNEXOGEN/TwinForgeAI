@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import csv
+from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
@@ -11,6 +13,23 @@ from ..services.engine_service import EngineService
 from ..storage.repository import Repository
 
 router = APIRouter(tags=["maintenance"])
+
+
+def _repo_root() -> Path:
+    here = Path(__file__).resolve()
+    for p in here.parents:
+        if (p / "data" / "maintenance_history.csv").is_file():
+            return p
+    return here.parents[3]
+
+
+@router.get("/maintenance/history", summary="List historical service records from data/maintenance_history.csv")
+def maintenance_history():
+    path = _repo_root() / "data" / "maintenance_history.csv"
+    if not path.is_file():
+        return []
+    with path.open("r", encoding="utf-8", newline="") as fh:
+        return list(csv.DictReader(fh))
 
 
 @router.get("/maintenance", response_model=list[WorkOrder], summary="List work orders")

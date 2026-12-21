@@ -384,6 +384,15 @@ class TwinForgeAdapter:
             cands = dx_raw.get("failure_candidates", [])
             conf = float(cands[0].get("score", 0.78)) if cands else 0.78
             label = FAULTS.get(fm_mode, {}).get("label", fm_mode.replace("_", " ").title())
+            raw_chain = dx_raw.get("causal_chain") or [src_aiml]
+            mapped_chain: list[str] = []
+            for item in raw_chain:
+                mapped = _AIML_TO_BACKEND_COMP.get(str(item), b_comp)
+                if mapped not in mapped_chain:
+                    mapped_chain.append(mapped)
+            for e in GRAPH["edges"]:
+                if e["from"] in mapped_chain and e["to"] not in mapped_chain:
+                    mapped_chain.append(e["to"])
             diagnosis = {
                 "component": b_comp,
                 "failure_mode": fm_mode,
@@ -391,6 +400,7 @@ class TwinForgeAdapter:
                 "confidence": round(_clamp(conf, 0.35, 0.98), 2),
                 "sensor_fault": False,
                 "evidence": dx_raw.get("reasons", [])[:4],
+                "causal_chain": mapped_chain,
             }
 
         status = "normal"
@@ -511,25 +521,33 @@ class TwinForgeAdapter:
         load_delta_pct: float = 0,
         ambient_delta_c: float = 0,
         delay_maintenance_days: float = 0,
+        component: str = "bearings",
+        extra_damage_pct: float = 0,
+        sensor_fault: str = "none",
     ) -> dict[str, Any]:
         t0 = time.perf_counter()
         s = self._current
         rul0, risk0 = float(s["rul_hours"]["p50"]), float(s["risk"])
         load_factor = _clamp(1.0 + float(load_delta_pct) / 100.0, 0.3, 1.5)
+        extra_damage = _clamp(float(extra_damage_pct) / 100.0, 0.0, 0.8)
 
-        # Evaluate copy-only projection using AI/ML acceleration law
-        target_aiml = str((self.aiml.latest_diagnosis or {}).get("likely_source") or "bearing")
+        comp_group = _COMP_GROUPS.get(component)
+        default_aiml = comp_group[0] if comp_group else "bearing"
+        target_aiml = str((self.aiml.latest_diagnosis or {}).get("likely_source") or default_aiml)
         sim_out = self.aiml.what_if(
             target_aiml,
             load_factor=load_factor,
             ambient_delta=float(ambient_delta_c),
+            extra_damage=extra_damage,
             hours=48,
         )["modified"]
 
-        # Combine physical load^3 acceleration with maintenance delay for 14-day Backend trajectory
+        # Combine physical load^3 acceleration, component degradation shock, and maintenance delay
         accel = (load_factor ** 3.0) * max(0.1, 1.0 + 0.02 * float(ambient_delta_c))
-        rul1 = max(1.0, rul0 / accel - float(delay_maintenance_days) * 24.0)
-        risk1 = _clamp(1.0 - (1.0 - risk0) ** (rul0 / rul1), 0.0, 1.0)
+        dmg_factor = max(0.2, 1.0 - extra_damage)
+        sensor_pen = 0.08 if sensor_fault != "none" else 0.0
+        rul1 = max(1.0, (rul0 * dmg_factor) / accel - float(delay_maintenance_days) * 24.0)
+        risk1 = _clamp(1.0 - (1.0 - risk0) ** (rul0 / rul1) + sensor_pen, 0.0, 1.0)
         if sim_out.get("hours_to_limit") is not None:
             rul1 = min(rul1, max(1.0, float(sim_out["hours_to_limit"]) * 1.5))
 
@@ -538,16 +556,21 @@ class TwinForgeAdapter:
             cost = (1.0 - rsk) * self.costs["planned_maintenance_usd"] + rsk * self.costs["failure_usd"]
             return {"rul_hours": round(rul, 1), "risk": round(rsk, 3), "downtime_hours": round(dt, 1), "cost_usd": int(round(cost))}
 
-        def _risk_only(lf: float, ad: float, dd: float) -> float:
+        def _risk_only(lf: float, ad: float, dd: float, ed: float = 0.0, sf: str = "none") -> float:
             acc = (lf ** 3.0) * max(0.1, 1.0 + 0.02 * ad)
-            r_eff = max(1.0, rul0 / acc - dd * 24.0)
-            return _clamp(1.0 - (1.0 - risk0) ** (rul0 / r_eff), 0.0, 1.0)
+            r_eff = max(1.0, (rul0 * max(0.2, 1.0 - ed)) / acc - dd * 24.0)
+            return _clamp(1.0 - (1.0 - risk0) ** (rul0 / r_eff) + (0.08 if sf != "none" else 0.0), 0.0, 1.0)
 
         factors = [
             {"name": "Operating load", "weight": round(_risk_only(load_factor, 0.0, 0.0) - risk0, 3)},
             {"name": "Ambient temperature", "weight": round(_risk_only(1.0, float(ambient_delta_c), 0.0) - risk0, 3)},
             {"name": "Maintenance delay", "weight": round(_risk_only(1.0, 0.0, float(delay_maintenance_days)) - risk0, 3)},
         ]
+        if extra_damage_pct > 0:
+            factors.append({"name": f"{component} degradation (+{extra_damage_pct:.0f}%)", "weight": round(_risk_only(1.0, 0.0, 0.0, extra_damage) - risk0, 3)})
+        if sensor_fault != "none":
+            factors.append({"name": f"Sensor disruption ({sensor_fault})", "weight": round(_risk_only(1.0, 0.0, 0.0, 0.0, sensor_fault) - risk0, 3)})
+
         traj = [
             {
                 "day": d,
@@ -557,21 +580,32 @@ class TwinForgeAdapter:
             for d in range(15)
         ]
 
-        comp = (s["diagnosis"] or {}).get("component") or "pump"
+        comp = (s["diagnosis"] or {}).get("component") or component or "pump"
         crit, warn = self.thr["critical_risk"], self.thr["warning_risk"]
-        rec = (
-            f"Schedule {comp} replacement immediately"
-            if risk1 >= crit
-            else (f"Schedule {comp} maintenance within 72 hours" if risk1 >= warn else "Continue monitoring")
-        )
+        if sensor_fault != "none" and risk1 < crit:
+            rec = f"Validate {sensor_fault} sensor channel and schedule {comp} inspection"
+        else:
+            rec = (
+                f"Schedule {comp} replacement immediately"
+                if risk1 >= crit
+                else (f"Schedule {comp} maintenance within 72 hours" if risk1 >= warn else "Continue monitoring")
+            )
+        res_packed = pack(rul1, risk1)
+        dt_avoided = round(max(0.0, self.costs["failure_downtime_hours"] - res_packed["downtime_hours"]), 1)
+        net_savings = int(round(max(0.0, self.costs["failure_usd"] - res_packed["cost_usd"])))
         return {
             "inputs": {
                 "load_delta_pct": load_delta_pct,
                 "ambient_delta_c": ambient_delta_c,
                 "delay_maintenance_days": delay_maintenance_days,
+                "component": component,
+                "extra_damage_pct": extra_damage_pct,
+                "sensor_fault": sensor_fault,
             },
             "baseline": pack(rul0, risk0),
-            "result": pack(rul1, risk1),
+            "result": res_packed,
+            "downtime_avoided_h": dt_avoided,
+            "net_savings_usd": net_savings,
             "recommendation": rec,
             "factors": factors,
             "trajectory": traj,

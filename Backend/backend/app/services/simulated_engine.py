@@ -416,8 +416,13 @@ class SimulatedEngine:
                     if s in z and abs(z[s]) > Z_DEVIATION and sign * z[s] > 0:
                         lab, unit = SENSOR_LABEL[s]
                         ev.append(f"{lab} {measured[s] - expected[s]:+.2f} {unit} vs expected ({z[s]:+.1f}σ)")
-                diagnosis = {"component": FAULTS[best]["component"], "failure_mode": best, "label": FAULTS[best]["label"], "confidence": round(conf, 2),
-                             "sensor_fault": False, "evidence": ev or list(FAULTS[best]["signature"])}
+                root_comp = FAULTS[best]["component"]
+                chain = [root_comp]
+                for e in GRAPH["edges"]:
+                    if e["from"] in chain and e["to"] not in chain:
+                        chain.append(e["to"])
+                diagnosis = {"component": root_comp, "failure_mode": best, "label": FAULTS[best]["label"], "confidence": round(conf, 2),
+                             "sensor_fault": False, "evidence": ev or list(FAULTS[best]["signature"]), "causal_chain": chain}
         bad = {k: q for k, q in quality.items() if q != "ok"}
         if diagnosis is None and bad:
             k, q = next(iter(bad.items()))
@@ -499,34 +504,72 @@ class SimulatedEngine:
         return ((1 - risk) * c["planned_downtime_hours"] + risk * c["failure_downtime_hours"],
                 (1 - risk) * c["planned_maintenance_usd"] + risk * c["failure_usd"])
 
-    def whatif(self, load_delta_pct: float = 0, ambient_delta_c: float = 0, delay_maintenance_days: float = 0) -> dict:
+    def whatif(
+        self,
+        load_delta_pct: float = 0,
+        ambient_delta_c: float = 0,
+        delay_maintenance_days: float = 0,
+        component: str = "bearings",
+        extra_damage_pct: float = 0,
+        sensor_fault: str = "none",
+    ) -> dict:
         t0 = time.perf_counter()
         s = self._current
         rul0, risk0 = s["rul_hours"]["p50"], s["risk"]
 
-        def outcome(load_d, amb_d, delay_d):
+        def outcome(load_d, amb_d, delay_d, dmg_pct=0.0, s_fault="none"):
             mult = max(0.25, 1 + 0.012 * load_d + 0.008 * amb_d)        # wear acceleration
-            rul_eff = max(1.0, rul0 / mult - delay_d * 24)              # life left when maintenance finally happens
-            risk = _clamp(1 - (1 - risk0) ** (rul0 / rul_eff), 0, 1)    # hazard scales with 1/RUL
+            dmg_factor = max(0.2, 1.0 - float(dmg_pct) / 100.0)
+            sensor_pen = 0.08 if s_fault != "none" else 0.0
+            rul_eff = max(1.0, (rul0 * dmg_factor) / mult - delay_d * 24)  # life left when maintenance happens
+            risk = _clamp(1 - (1 - risk0) ** (rul0 / rul_eff) + sensor_pen, 0, 1)
             return rul_eff, risk
 
-        rul1, risk1 = outcome(load_delta_pct, ambient_delta_c, delay_maintenance_days)
+        rul1, risk1 = outcome(load_delta_pct, ambient_delta_c, delay_maintenance_days, extra_damage_pct, sensor_fault)
 
         def pack(rul, risk):
             dt, cost = self._expected_cost(risk)
             return {"rul_hours": round(rul, 1), "risk": round(risk, 3), "downtime_hours": round(dt, 1), "cost_usd": int(round(cost))}
 
-        factors = []
-        for name, args in (("Operating load", (load_delta_pct, 0, 0)), ("Ambient temperature", (0, ambient_delta_c, 0)), ("Maintenance delay", (0, 0, delay_maintenance_days))):
-            factors.append({"name": name, "weight": round(outcome(*args)[1] - risk0, 3)})
+        factors = [
+            {"name": "Operating load", "weight": round(outcome(load_delta_pct, 0, 0)[1] - risk0, 3)},
+            {"name": "Ambient temperature", "weight": round(outcome(0, ambient_delta_c, 0)[1] - risk0, 3)},
+            {"name": "Maintenance delay", "weight": round(outcome(0, 0, delay_maintenance_days)[1] - risk0, 3)},
+        ]
+        if extra_damage_pct > 0:
+            factors.append({"name": f"{component} degradation (+{extra_damage_pct:.0f}%)", "weight": round(outcome(0, 0, 0, extra_damage_pct)[1] - risk0, 3)})
+        if sensor_fault != "none":
+            factors.append({"name": f"Sensor disruption ({sensor_fault})", "weight": round(outcome(0, 0, 0, 0, sensor_fault)[1] - risk0, 3)})
+
         traj = [{"day": d, "baseline_risk": round(_clamp(1 - (1 - risk0) ** (1 + d * 24 / rul0), 0, 1), 3),
                  "scenario_risk": round(_clamp(1 - (1 - risk1) ** (1 + d * 24 / rul1), 0, 1), 3)} for d in range(15)]
-        comp = (s["diagnosis"] or {}).get("component") or "pump"
+        comp = (s["diagnosis"] or {}).get("component") or component or "pump"
         crit, warn = self.thr["critical_risk"], self.thr["warning_risk"]
-        rec = f"Schedule {comp} replacement immediately" if risk1 >= crit else f"Schedule {comp} maintenance within 72 hours" if risk1 >= warn else "Continue monitoring"
-        return {"inputs": {"load_delta_pct": load_delta_pct, "ambient_delta_c": ambient_delta_c, "delay_maintenance_days": delay_maintenance_days},
-                "baseline": pack(rul0, risk0), "result": pack(rul1, risk1), "recommendation": rec, "factors": factors, "trajectory": traj,
-                "compute_ms": round((time.perf_counter() - t0) * 1000, 3)}
+        if sensor_fault != "none" and risk1 < crit:
+            rec = f"Validate {sensor_fault} sensor telemetry and schedule {comp} inspection"
+        else:
+            rec = f"Schedule {comp} replacement immediately" if risk1 >= crit else f"Schedule {comp} maintenance within 72 hours" if risk1 >= warn else "Continue monitoring"
+        res_packed = pack(rul1, risk1)
+        dt_avoided = round(max(0.0, self.costs["failure_downtime_hours"] - res_packed["downtime_hours"]), 1)
+        net_savings = int(round(max(0.0, self.costs["failure_usd"] - res_packed["cost_usd"])))
+        return {
+            "inputs": {
+                "load_delta_pct": load_delta_pct,
+                "ambient_delta_c": ambient_delta_c,
+                "delay_maintenance_days": delay_maintenance_days,
+                "component": component,
+                "extra_damage_pct": extra_damage_pct,
+                "sensor_fault": sensor_fault,
+            },
+            "baseline": pack(rul0, risk0),
+            "result": res_packed,
+            "downtime_avoided_h": dt_avoided,
+            "net_savings_usd": net_savings,
+            "recommendation": rec,
+            "factors": factors,
+            "trajectory": traj,
+            "compute_ms": round((time.perf_counter() - t0) * 1000, 3),
+        }
 
     def forecast(self, n: int = 120) -> dict:
         h = self.history(n)

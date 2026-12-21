@@ -9,7 +9,9 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.api.routes_admin import stats
+from app.api.routes_admin import agents as agents_endpoint, stats
+from app.api.routes_evaluation import benchmarks as benchmarks_endpoint, historical_replay as historical_replay_endpoint
+from app.api.routes_maintenance import maintenance_history as maintenance_history_endpoint
 from app.api.routes_metrics import metrics as metrics_endpoint
 from app.config import Settings
 from app.core.middleware import LatencyTracker
@@ -58,21 +60,43 @@ class TestTwinForgeBackendIntegration(unittest.TestCase):
         self.assertIn(snap["status"], ("warning", "critical"))
         self.assertIsNotNone(snap["diagnosis"])
         self.assertEqual(snap["diagnosis"]["component"], "bearings")
+        self.assertIn("bearings", snap["diagnosis"].get("causal_chain", []))
 
-        # What-if uses acceleration law cleanly
-        wi = svc.whatif({"load_delta_pct": 30, "ambient_delta_c": 10, "delay_maintenance_days": 5})
+        # What-if supports load, heat, delay, component degradation, sensor fault & savings
+        wi = svc.whatif({
+            "load_delta_pct": 30,
+            "ambient_delta_c": 10,
+            "delay_maintenance_days": 5,
+            "component": "bearings",
+            "extra_damage_pct": 25,
+            "sensor_fault": "stuck",
+        })
         self.assertGreaterEqual(wi["result"]["risk"], wi["baseline"]["risk"])
         self.assertEqual(len(wi["trajectory"]), 15)
+        self.assertIn("downtime_avoided_h", wi)
+        self.assertIn("net_savings_usd", wi)
 
         # Metrics endpoint includes live api_p95_ms and cycle_p95_ms
         m = metrics_endpoint(svc)
         self.assertIsNotNone(m["api_p95_ms"])
         self.assertIsNotNone(m["cycle_p95_ms"])
 
-        # Admin stats reports active agents
+        # Admin stats and /api/agents report active 4-agent orchestrator
         st = stats(svc, repo)
         self.assertTrue(st["agents_available"])
         self.assertIsNotNone(st["last_agent_run"])
+        ag = agents_endpoint(svc)
+        self.assertTrue(ag["available"])
+        self.assertEqual(len(ag["agents"]), 4)
+
+        # Evaluation benchmarks, historical failure replay, and maintenance history endpoints
+        bm = benchmarks_endpoint()
+        self.assertIn("a1_monitoring", bm)
+        self.assertIn("a2_prediction", bm)
+        hr = historical_replay_endpoint()
+        self.assertTrue(hr.get("available"))
+        mh = maintenance_history_endpoint()
+        self.assertGreaterEqual(len(mh), 1)
 
         # External ingest remains truth-free
         ing = svc.ingest({
