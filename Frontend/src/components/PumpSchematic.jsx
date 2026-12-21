@@ -1010,6 +1010,19 @@ export function PumpSchematic({
   const [autoRotate, setAutoRotate] = useState(true);
   const [viewMode, setViewMode] = useState('3d');
   const [webglLost, setWebglLost] = useState(false);
+  const [recoveryKey, setRecoveryKey] = useState(0);
+  const show2D = viewMode === '2d' || webglLost;
+  const toggleViewMode = () => {
+    if (show2D) {
+      setViewMode('3d');
+      if (webglLost) {
+        setWebglLost(false);
+        setRecoveryKey((k) => k + 1);
+      }
+    } else {
+      setViewMode('2d');
+    }
+  };
   // Sensor labels (the four floating cards + leader lines) are hidden by default so the pump is unobstructed.
   const [showLabels, setShowLabels] = useState(() => {
     try {
@@ -1149,10 +1162,10 @@ export function PumpSchematic({
             type="button"
             className="btn"
             style={{ padding: '4px 10px', minBlockSize: 28, fontSize: '0.75rem' }}
-            onClick={() => setViewMode((m) => (m === '3d' ? '2d' : '3d'))}
+            onClick={toggleViewMode}
             data-testid="toggle-view-mode"
           >
-            {viewMode === '3d' && !webglLost ? '2D P&ID View' : '3D CAD View'}
+            {!show2D ? '2D P&ID View' : '3D CAD View'}
           </button>
         </div>
       </div>
@@ -1164,7 +1177,7 @@ export function PumpSchematic({
             PUMP STOPPED · {tripKind === 'shutdown' ? 'leak shutdown' : 'protection trip'}
           </div>
         )}
-        {showLabels && (
+        {showLabels && !show2D && (
         <>
         <svg
           viewBox="0 0 1000 480"
@@ -1300,7 +1313,7 @@ export function PumpSchematic({
         </>
         )}
 
-        {viewMode === '2d' || webglLost ? (
+        {show2D && (
           <PumpPidFallbackSvg
             componentMap={componentMap}
             activeId={activeMeta.id}
@@ -1309,8 +1322,17 @@ export function PumpSchematic({
             tripped={tripped}
             overallPalette={overallPalette}
           />
-        ) : (
+        )}
+        <div
+          data-testid="pump-3d-canvas-wrap"
+          style={{
+            width: '100%',
+            height: '100%',
+            display: show2D ? 'none' : 'block',
+          }}
+        >
         <WebGLErrorBoundary
+          key={recoveryKey}
           onError={() => setWebglLost(true)}
           fallback={
             <PumpPidFallbackSvg
@@ -1330,6 +1352,9 @@ export function PumpSchematic({
             gl?.domElement?.addEventListener?.('webglcontextlost', (e) => {
               e.preventDefault();
               setWebglLost(true);
+            });
+            gl?.domElement?.addEventListener?.('webglcontextrestored', () => {
+              setWebglLost(false);
             });
           }}
         >
@@ -1351,7 +1376,7 @@ export function PumpSchematic({
               bearingTemp={bearingVal}
               flowRate={telemetry.flow_m3h ?? 135}
               motorCurrent={motorCurrentVal}
-              paused={motionPaused || tripped}
+              paused={motionPaused || tripped || show2D}
               anchorRefs={anchorRefs}
             />
           </Suspense>
@@ -1362,7 +1387,7 @@ export function PumpSchematic({
             enableZoom={true}
             enableDamping={true}
             dampingFactor={0.07}
-            autoRotate={autoRotate && !motionPaused && !tripped}
+            autoRotate={autoRotate && !motionPaused && !tripped && !show2D}
             autoRotateSpeed={0.55}
             minDistance={6.2}
             maxDistance={15.5}
@@ -1371,7 +1396,7 @@ export function PumpSchematic({
           />
         </Canvas>
         </WebGLErrorBoundary>
-        )}
+        </div>
         <div
           style={{
             position: 'absolute',

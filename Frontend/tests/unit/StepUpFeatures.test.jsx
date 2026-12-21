@@ -125,8 +125,14 @@ describe('GITACVPS002 stepped-up UI capabilities', () => {
     expect(screen.getByTestId('hydraulic-curve-card')).toHaveTextContent('On Affinity Curve');
 
     render(<PumpSchematic components={[{ id: 'motor', health: 0.96, status: 'normal' }]} telemetry={{}} />);
+    expect(screen.getByTestId('pump-3d-canvas-wrap')).toBeVisible();
     await userEvent.click(screen.getByTestId('toggle-view-mode'));
     expect(screen.getByTestId('pump-2d-pid')).toBeInTheDocument();
+    expect(screen.getByTestId('toggle-view-mode')).toHaveTextContent('3D CAD View');
+    await userEvent.click(screen.getByTestId('toggle-view-mode'));
+    expect(screen.queryByTestId('pump-2d-pid')).not.toBeInTheDocument();
+    expect(screen.getByTestId('pump-3d-canvas-wrap')).toBeVisible();
+    expect(screen.getByTestId('toggle-view-mode')).toHaveTextContent('2D P&ID View');
 
     vi.spyOn(api, 'getMaintenance').mockResolvedValue([
       { id: 1, created_ts: 1700000000000, component: 'bearings', action: 'Inspect bearings', priority: 'high', status: 'open', due_in_hours: 72 },
