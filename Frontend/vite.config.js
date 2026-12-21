@@ -10,7 +10,8 @@ let lastRefusedLog = 0;
 function isBenignSocketReset(err, msg = '') {
   const code = err?.code || '';
   if (code === 'ECONNRESET' || code === 'EPIPE') return true;
-  return (msg.includes('ws proxy') || msg.includes('http proxy')) && msg.includes('ECONNRESET');
+  if (code === 'ECONNREFUSED' && (String(msg).includes('http proxy') || String(msg).includes('ws proxy'))) return true;
+  return (msg.includes('ws proxy') || msg.includes('http proxy')) && (msg.includes('ECONNRESET') || msg.includes('ECONNREFUSED'));
 }
 
 const baseLogger = createLogger();
