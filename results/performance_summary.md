@@ -5,15 +5,15 @@
 | Scenario | Precision | Recall | F1 | False alarms/day | Delay (min) |
 |---|---:|---:|---:|---:|---:|
 | healthy | N/A | N/A | N/A | 0.0000 | N/A |
-| bearing_wear | 1.0000 | 0.9976 | 0.9988 | 0.0000 | 6.0 |
-| cavitation | 0.9996 | 1.0000 | 0.9998 | 0.7930 | 0.0 |
+| bearing_wear | 1.0000 | 0.9854 | 0.9926 | 0.0000 | 6.0 |
+| cavitation | 1.0000 | 0.9884 | 0.9942 | 0.0000 | 29.0 |
 | overheating | 1.0000 | 0.9607 | 0.9799 | 0.0000 | 90.0 |
-| seal_leakage | 0.9868 | 0.9636 | 0.9751 | 0.7254 | 10.0 |
-| suction_blockage | 1.0000 | 0.9974 | 0.9987 | 0.0000 | 7.0 |
-| shaft_misalignment | 1.0000 | 0.9553 | 0.9771 | 0.0000 | 28.0 |
-| coupling_looseness | 0.9931 | 0.8563 | 0.9196 | 0.7934 | 0.0 |
-| volute_erosion | 1.0000 | 0.9574 | 0.9783 | 0.0000 | 112.0 |
-| wear_ring_clearance | 1.0000 | 0.9357 | 0.9668 | 0.0000 | 164.0 |
+| seal_leakage | 1.0000 | 0.9636 | 0.9815 | 0.0000 | 10.0 |
+| suction_blockage | 1.0000 | 0.9919 | 0.9959 | 0.0000 | 22.0 |
+| shaft_misalignment | 1.0000 | 0.9496 | 0.9741 | 0.0000 | 43.0 |
+| coupling_looseness | 1.0000 | 0.8443 | 0.9156 | 0.0000 | 30.0 |
+| volute_erosion | 1.0000 | 0.9403 | 0.9693 | 0.0000 | 157.0 |
+| wear_ring_clearance | 1.0000 | 0.9298 | 0.9636 | 0.0000 | 179.0 |
 
 ## A2 — Failure Prediction & RUL
 
