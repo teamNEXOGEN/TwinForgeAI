@@ -61,6 +61,12 @@ def historical_replay():
         return _HISTORICAL_CACHE
 
     root = _repo_root()
+    cache_path = root / "results" / "historical_failure_audit.json"
+    cached_disk = _read_json(cache_path)
+    if isinstance(cached_disk, dict) and cached_disk.get("available"):
+        _HISTORICAL_CACHE = cached_disk
+        return _HISTORICAL_CACHE
+
     ensure_aiml_src_on_path()
     try:
         import numpy as np
@@ -79,9 +85,9 @@ def historical_replay():
             df, truth = run_scenario("historical_failure_replay", hours=72, seed=501)
 
         profile = load_profile(root / "config" / "asset_profile.yaml")
-        eng = Engine(profile=profile, models_dir=root / "models")
-        for i in range(0, len(df), 30):
-            eng.ingest(df.iloc[i : i + 30].to_dict("records"))
+        eng = Engine(profile=profile, models_dir=root / "models", db=":memory:")
+        for i in range(0, len(df), 120):
+            eng.ingest(df.iloc[i : i + 120].to_dict("records"))
 
         fail_idx = int(np.argmax(truth["failed"].to_numpy())) if "failed" in truth.columns and truth["failed"].any() else len(df) - 1
         fail_ts = str(df["timestamp"].iloc[fail_idx])
@@ -93,6 +99,11 @@ def historical_replay():
         )
         audit.pop("timeline", None)
         _HISTORICAL_CACHE = {"available": True, **audit}
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            cache_path.write_text(json.dumps(_HISTORICAL_CACHE, indent=2), encoding="utf-8")
+        except Exception:
+            pass
         return _HISTORICAL_CACHE
     except Exception as exc:
         return {"available": False, "reason": str(exc)}

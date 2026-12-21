@@ -50,10 +50,10 @@ clean:
 	find . -type d -name "__pycache__" -exec rm -rf {} +
 
 backend:
-	cd Backend && $(PYTHON) -m uvicorn backend.app.main:app --host 0.0.0.0 --port 8000
+	cd Backend && $(PYTHON) -m uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir backend/app
 
 backend-aiml:
-	cd Backend && TWINFORGE_ENGINE=twinforge $(PYTHON) -m uvicorn backend.app.main:app --host 0.0.0.0 --port 8000
+	cd Backend && TWINFORGE_ENGINE=twinforge $(PYTHON) -m uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir backend/app
 
 frontend:
 	cd Frontend && npm run dev -- --host 0.0.0.0 --port 5173
