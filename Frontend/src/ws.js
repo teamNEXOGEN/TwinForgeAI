@@ -21,10 +21,15 @@ export function createStateSocket({ onMessage, onStatus, url, WebSocketImpl = We
     onStatus?.('connecting');
     ws = new WebSocketImpl(url || resolveUrl());
     ws.onopen = () => {
+      if (closed) {
+        ws.close();
+        return;
+      }
       attempt = 0;
       onStatus?.('open');
     };
     ws.onmessage = (ev) => {
+      if (closed) return;
       try {
         onMessage?.(JSON.parse(ev.data));
       } catch {
@@ -38,7 +43,9 @@ export function createStateSocket({ onMessage, onStatus, url, WebSocketImpl = We
       attempt += 1;
       timer = setTimeout(connect, delay);
     };
-    ws.onerror = () => ws.close();
+    ws.onerror = () => {
+      if (ws.readyState !== 0) ws.close();
+    };
   };
   connect();
 
@@ -46,7 +53,11 @@ export function createStateSocket({ onMessage, onStatus, url, WebSocketImpl = We
     close() {
       closed = true;
       clearTimeout(timer);
-      ws?.close();
+      // Avoid aborting an in-flight WebSocket handshake (prevents ECONNRESET in dev proxy);
+      // onopen checks `closed` and closes cleanly right after handshake.
+      if (ws && ws.readyState !== 0) {
+        ws.close();
+      }
     },
   };
 }

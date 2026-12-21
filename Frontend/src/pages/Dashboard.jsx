@@ -17,6 +17,7 @@ import ReplayControls from '../components/ReplayControls.jsx';
 import EventLog from '../components/EventLog.jsx';
 import FailureModePanel from '../components/FailureModePanel.jsx';
 import ComponentGraphView from '../components/ComponentGraphView.jsx';
+import AgentTracePanel from '../components/AgentTracePanel.jsx';
 import ExportReportButton from '../components/ExportReportButton.jsx';
 import { formatNumber, formatPercent } from '../utils/format.js';
 import { computePumpHydraulics } from '../utils/pumpMetrics.js';
@@ -163,6 +164,7 @@ export function Dashboard() {
             <FailureModePanel modes={modes} active={state.diagnosis?.failure_mode} />
           </div>
           <div className="grid">
+            <AgentTracePanel />
             <EventLog />
           </div>
         </div>

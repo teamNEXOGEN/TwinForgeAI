@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { createLogger, defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
 // Dev server proxies /api and /ws to the backend (or mock server) on :8000,
@@ -7,10 +7,24 @@ const target = process.env.VITE_PROXY_TARGET || 'http://127.0.0.1:8000';
 
 let lastRefusedLog = 0;
 
+function isBenignSocketReset(err, msg = '') {
+  const code = err?.code || '';
+  if (code === 'ECONNRESET' || code === 'EPIPE') return true;
+  return (msg.includes('ws proxy') || msg.includes('http proxy')) && msg.includes('ECONNRESET');
+}
+
+const baseLogger = createLogger();
+const customLogger = {
+  ...baseLogger,
+  error(msg, options) {
+    if (isBenignSocketReset(options?.error, String(msg))) return;
+    baseLogger.error(msg, options);
+  },
+};
+
 function attachProxyHandlers(proxy, isWs = false) {
   proxy.on('error', (err, _req, res) => {
     const code = err?.code || '';
-    // Browser tab close / backend reload causes expected socket resets.
     if (code === 'ECONNRESET' || code === 'EPIPE') return;
     if (code === 'ECONNREFUSED') {
       const now = Date.now();
@@ -40,6 +54,7 @@ function attachProxyHandlers(proxy, isWs = false) {
 
 export default defineConfig({
   plugins: [react()],
+  customLogger,
   server: {
     port: 5173,
     proxy: {

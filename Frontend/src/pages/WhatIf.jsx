@@ -56,6 +56,20 @@ export default function WhatIf() {
                   <div className="value">${r.cost_usd.toLocaleString()}</div>
                   <div className="sub">baseline ${b.cost_usd.toLocaleString()}</div>
                 </div>
+                {result.downtime_avoided_h !== undefined && (
+                  <div className="kpi">
+                    <div className="label">Downtime avoided</div>
+                    <div className="value">{result.downtime_avoided_h} h</div>
+                    <div className="sub">vs unplanned failure</div>
+                  </div>
+                )}
+                {result.net_savings_usd !== undefined && (
+                  <div className="kpi">
+                    <div className="label">Cost avoided</div>
+                    <div className="value">${Number(result.net_savings_usd).toLocaleString()}</div>
+                    <div className="sub">proactive vs failure</div>
+                  </div>
+                )}
               </div>
               <div className="btn-row" style={{ marginTop: 12 }}>
                 <button type="button" className="btn" onClick={pin}>Pin to compare</button>
