@@ -68,6 +68,11 @@ class TwinState(BaseModel):
     speed: float = 1.0
     pump_state: Literal["running", "tripped"] = "running"
     trip: Optional[TripInfo] = None
+    expected_extra: dict[str, float] = {}
+    quality_extra: dict[str, Quality] = {}
+    episode: int = 1
+    recommendation_hash: str = ""
+    event_count: int = 0
 
 
 class GraphNode(BaseModel):
@@ -93,3 +98,4 @@ class FailureMode(BaseModel):
     label: str
     component: str
     signature: list[str]
+    extended: bool = False

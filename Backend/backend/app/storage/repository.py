@@ -56,6 +56,9 @@ class Repository:
         rows = self.db.query("SELECT ts, level, message FROM events ORDER BY id DESC LIMIT ?", (limit,))
         return [EventRow(r["ts"], r["level"], r["message"]) for r in rows]
 
+    def count_events(self) -> int:
+        return int(self.db.query_one("SELECT COUNT(*) AS n FROM events")["n"])
+
     # ---- approvals ----------------------------------------------------
     def add_approval(self, decision: str, note: str, episode: int) -> ApprovalRow:
         ts = _now_ms()

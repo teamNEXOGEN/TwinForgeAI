@@ -15,3 +15,7 @@ class Recommendation(BaseModel):
     explanation: list[str]
     cost_if_ignored_usd: int
     approval: Optional[ApprovalRecord] = None
+    optimal_repair_at_h: Optional[int] = None
+    expected_cost_usd: Optional[int] = None
+    downtime_avoided_h: Optional[float] = None
+    optimizer_assumptions: list[str] = []

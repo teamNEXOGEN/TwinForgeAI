@@ -1,7 +1,7 @@
 """What-if: change load, ambient temp, component degradation, sensor faults, or maintenance delay."""
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -13,6 +13,7 @@ class WhatIfRequest(BaseModel):
     component: str = Field("bearings", description="Target subsystem for degradation shock")
     extra_damage_pct: float = Field(0, ge=0, le=80, description="Injected degradation shock, percentage points")
     sensor_fault: Literal["none", "stuck", "dropout", "drift"] = Field("none", description="Simulated sensor disruption")
+    repair_at_h: Optional[float] = Field(None, ge=0, le=336, description="Planned repair hour within the forecast horizon")
 
 
 class WhatIfBaseline(BaseModel):
@@ -42,4 +43,6 @@ class WhatIfResponse(BaseModel):
     recommendation: str
     factors: list[WhatIfFactor]
     trajectory: list[TrajectoryPoint]
+    extrapolating: bool = False
+    assumptions: list[str] = []
     compute_ms: float

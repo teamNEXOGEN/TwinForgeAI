@@ -9,7 +9,7 @@ port: 8000
 log_level: INFO
 
 # Engine behind the API: "simulated" (built-in, runs standalone) or "twinforge" (src/twinforge, AiMl)
-engine: simulated
+engine: twinforge
 seed: 42                    # reproducible simulation / baseline training
 
 # Live loop
