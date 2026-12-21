@@ -10,8 +10,8 @@ class ScenarioService:
         self.engine = engine
         self.replay = replay
 
-    def list(self) -> list[str]:
-        return self.engine.scenarios()
+    def list(self, include_extended: bool = False) -> list[str]:
+        return self.engine.scenarios(include_extended=include_extended)
 
     async def inject(self, name: str) -> dict:
         self.engine.inject(name)

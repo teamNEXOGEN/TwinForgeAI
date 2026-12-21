@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 
 from ..dependencies import get_engine
 from ..schemas.state import ComponentGraph, ComponentState, FailureMode
@@ -20,5 +20,8 @@ def graph(engine: EngineService = Depends(get_engine)):
 
 
 @router.get("/failure-modes", response_model=dict[str, FailureMode], summary="Failure modes and their sensor signatures")
-def failure_modes(engine: EngineService = Depends(get_engine)):
-    return engine.failure_modes()
+def failure_modes(
+    include_extended: bool = Query(False, description="Include all 9 AI/ML pump fault signatures"),
+    engine: EngineService = Depends(get_engine),
+):
+    return engine.failure_modes(include_extended=include_extended)

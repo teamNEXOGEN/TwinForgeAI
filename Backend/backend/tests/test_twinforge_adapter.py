@@ -10,13 +10,23 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.api.routes_admin import agents as agents_endpoint, stats
-from app.api.routes_evaluation import benchmarks as benchmarks_endpoint, historical_replay as historical_replay_endpoint
+from app.api.routes_components import failure_modes as failure_modes_endpoint
+from app.api.routes_evaluation import (
+    benchmarks as benchmarks_endpoint,
+    historical_replay as historical_replay_endpoint,
+    run_stress_tests as run_stress_tests_endpoint,
+    training_report as training_report_endpoint,
+)
 from app.api.routes_maintenance import maintenance_history as maintenance_history_endpoint
 from app.api.routes_metrics import metrics as metrics_endpoint
+from app.api.routes_recommendation import recommendation as recommendation_endpoint
+from app.api.routes_scenarios import list_scenarios as scenarios_endpoint
 from app.config import Settings
 from app.core.middleware import LatencyTracker
 from app.services.agent_service import AgentService
 from app.services.engine_service import EngineService, build_engine
+from app.services.replay_service import ReplayService
+from app.services.scenario_service import ScenarioService
 from app.services.twinforge_adapter import TwinForgeAdapter
 from app.storage.db import Database
 from app.storage.repository import Repository
@@ -45,7 +55,18 @@ class TestTwinForgeBackendIntegration(unittest.TestCase):
         self.assertEqual(cur["scenario"], "normal_operation")
         self.assertEqual(cur["status"], "normal")
         self.assertIn("vibration_mm_s", cur["telemetry"])
+        self.assertIn("motor_temp_c", cur["telemetry"])
+        self.assertIn("seal_leakage_ml_min", cur["telemetry"])
+        self.assertIn("motor_temp_c", cur.get("expected_extra", {}))
+        self.assertTrue(bool(cur.get("recommendation_hash")))
+        self.assertIn("event_count", cur)
         self.assertEqual(len(cur["components"]), 5)
+
+        # Core vs extended scenarios and failure modes
+        self.assertEqual(len(svc.scenarios(include_extended=False)), 9)
+        self.assertEqual(len(svc.scenarios(include_extended=True)), 14)
+        self.assertEqual(len(failure_modes_endpoint(include_extended=False, engine=svc)), 4)
+        self.assertEqual(len(failure_modes_endpoint(include_extended=True, engine=svc)), 9)
 
         # High load normal must stay healthy (A1)
         svc.inject("high_load_normal")
@@ -62,19 +83,33 @@ class TestTwinForgeBackendIntegration(unittest.TestCase):
         self.assertEqual(snap["diagnosis"]["component"], "bearings")
         self.assertIn("bearings", snap["diagnosis"].get("causal_chain", []))
 
-        # What-if supports load, heat, delay, component degradation, sensor fault & savings
+        # What-if supports load, heat, delay, component degradation, sensor fault, repair_at_h, and extrapolating
         wi = svc.whatif({
-            "load_delta_pct": 30,
+            "load_delta_pct": 50,
             "ambient_delta_c": 10,
             "delay_maintenance_days": 5,
             "component": "bearings",
             "extra_damage_pct": 25,
             "sensor_fault": "stuck",
+            "repair_at_h": 24,
         })
-        self.assertGreaterEqual(wi["result"]["risk"], wi["baseline"]["risk"])
-        self.assertEqual(len(wi["trajectory"]), 15)
         self.assertIn("downtime_avoided_h", wi)
         self.assertIn("net_savings_usd", wi)
+        self.assertEqual(len(wi["trajectory"]), 15)
+        self.assertTrue(wi["extrapolating"])
+        self.assertGreaterEqual(len(wi["assumptions"]), 1)
+
+        # Recommendation invokes AI/ML timing optimizer
+        rec = recommendation_endpoint(svc)
+        self.assertIsNotNone(rec.get("optimal_repair_at_h"))
+        self.assertIsNotNone(rec.get("expected_cost_usd"))
+        self.assertIsNotNone(rec.get("downtime_avoided_h"))
+
+        # Extended AI/ML fault scenario injection works end-to-end
+        svc.inject("volute_erosion")
+        for _ in range(10):
+            ex_snap = svc.step()
+        self.assertEqual(ex_snap["scenario"], "volute_erosion")
 
         # Metrics endpoint includes live api_p95_ms and cycle_p95_ms
         m = metrics_endpoint(svc)
@@ -95,6 +130,12 @@ class TestTwinForgeBackendIntegration(unittest.TestCase):
         self.assertIn("a2_prediction", bm)
         hr = historical_replay_endpoint()
         self.assertTrue(hr.get("available"))
+        tr = training_report_endpoint()
+        self.assertTrue(tr.get("available"))
+        self.assertIn("suction_pressure_note", tr)
+        st_res = run_stress_tests_endpoint()
+        self.assertTrue(st_res.get("available"), st_res)
+        self.assertEqual(st_res.get("passed"), 7)
         mh = maintenance_history_endpoint()
         self.assertGreaterEqual(len(mh), 1)
 

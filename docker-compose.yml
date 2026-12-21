@@ -1,4 +1,32 @@
 services:
+  twinforge-backend:
+    build:
+      context: ./Backend
+      dockerfile: Dockerfile
+    container_name: twinforge-backend
+    ports:
+      - "8000:8000"
+    environment:
+      - TWINFORGE_ENGINE=twinforge
+      - TWINFORGE_CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
+    volumes:
+      - ./src:/app/src:ro
+      - ./models:/app/models:ro
+      - ./config:/app/config:ro
+      - ./data:/app/data
+      - ./results:/app/results:ro
+
+  twinforge-frontend:
+    image: nginx:1.27-alpine
+    container_name: twinforge-frontend
+    depends_on:
+      - twinforge-backend
+    ports:
+      - "5173:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./Frontend/dist:/usr/share/nginx/html:ro
+
   twinforge-mock:
     build: .
     container_name: twinforge-mock
@@ -11,6 +39,8 @@ services:
       - ./data:/app/data
       - ./results:/app/results
     command: ["node", "mock/mock_server.js"]
+    profiles:
+      - mock
 
   twinforge-eval:
     build: .
@@ -25,15 +55,3 @@ services:
     command: ["python3", "scripts/run_stress_tests.py"]
     profiles:
       - tools
-
-  twinforge-proxy:
-    image: nginx:1.27-alpine
-    container_name: twinforge-proxy
-    ports:
-      - "8080:80"
-    volumes:
-      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
-    depends_on:
-      - twinforge-mock
-    profiles:
-      - proxy

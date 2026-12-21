@@ -7,6 +7,7 @@ be selected with `engine: twinforge` in config/backend_settings.yaml.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 from typing import Any, Optional, Protocol
 
 from ..config import Settings
@@ -28,13 +29,22 @@ class EngineProtocol(Protocol):
     def ingest(self, reading: dict) -> dict: ...
     def inject(self, name: str) -> dict: ...
     def reset(self) -> dict: ...
-    def scenarios(self) -> list[str]: ...
+    def scenarios(self, include_extended: bool = False) -> list[str]: ...
     def history(self, n: int = 120) -> list[dict]: ...
-    def whatif(self, load_delta_pct: float = 0, ambient_delta_c: float = 0, delay_maintenance_days: float = 0) -> dict: ...
+    def whatif(
+        self,
+        load_delta_pct: float = 0,
+        ambient_delta_c: float = 0,
+        delay_maintenance_days: float = 0,
+        component: str = "bearings",
+        extra_damage_pct: float = 0,
+        sensor_fault: str = "none",
+        repair_at_h: Optional[float] = None,
+    ) -> dict: ...
     def recommendation(self) -> dict: ...
     def forecast(self, n: int = 120) -> dict: ...
     def graph(self) -> dict: ...
-    def failure_modes(self) -> dict: ...
+    def failure_modes(self, include_extended: bool = False) -> dict: ...
     def rul_vs_truth(self, n: int = 300) -> dict: ...
     def metrics(self) -> dict: ...
 
@@ -74,7 +84,17 @@ class EngineService:
 
     # ---- state -------------------------------------------------------------------
     def _decorate(self, state: dict) -> dict:
-        return {**state, "playing": self.playback.playing, "speed": self.playback.speed}
+        rec = self.engine.recommendation()
+        sig = f"{rec.get('action', '')}|{rec.get('urgency', '')}|{rec.get('component', '')}"
+        rec_hash = hashlib.sha1(sig.encode("utf-8")).hexdigest()[:8]
+        return {
+            **state,
+            "playing": self.playback.playing,
+            "speed": self.playback.speed,
+            "episode": self.engine.episode,
+            "recommendation_hash": rec_hash,
+            "event_count": self.repo.count_events(),
+        }
 
     def current(self) -> dict:
         return self._decorate(self.engine.current())
@@ -112,8 +132,8 @@ class EngineService:
         return [self._decorate(s) for s in self.engine.history(n)]
 
     # ---- control -----------------------------------------------------------------
-    def scenarios(self) -> list[str]:
-        return self.engine.scenarios()
+    def scenarios(self, include_extended: bool = False) -> list[str]:
+        return self.engine.scenarios(include_extended=include_extended)
 
     def inject(self, name: str) -> dict:
         try:
@@ -154,8 +174,8 @@ class EngineService:
     def graph(self) -> dict:
         return self.engine.graph()
 
-    def failure_modes(self) -> dict:
-        return self.engine.failure_modes()
+    def failure_modes(self, include_extended: bool = False) -> dict:
+        return self.engine.failure_modes(include_extended=include_extended)
 
     def rul_vs_truth(self, n: int = 300) -> dict:
         return self.engine.rul_vs_truth(n)

@@ -200,7 +200,7 @@ class SimulatedEngine:
     def episode(self) -> int:
         return self.sim.episode
 
-    def scenarios(self) -> list[str]:
+    def scenarios(self, include_extended: bool = False) -> list[str]:
         return list(SCENARIOS)
 
     def _reset_estimators(self) -> None:
@@ -512,20 +512,25 @@ class SimulatedEngine:
         component: str = "bearings",
         extra_damage_pct: float = 0,
         sensor_fault: str = "none",
+        repair_at_h: Optional[float] = None,
     ) -> dict:
         t0 = time.perf_counter()
         s = self._current
         rul0, risk0 = s["rul_hours"]["p50"], s["risk"]
 
-        def outcome(load_d, amb_d, delay_d, dmg_pct=0.0, s_fault="none"):
+        def outcome(load_d, amb_d, delay_d, dmg_pct=0.0, s_fault="none", rep_h=None):
             mult = max(0.25, 1 + 0.012 * load_d + 0.008 * amb_d)        # wear acceleration
             dmg_factor = max(0.2, 1.0 - float(dmg_pct) / 100.0)
             sensor_pen = 0.08 if s_fault != "none" else 0.0
             rul_eff = max(1.0, (rul0 * dmg_factor) / mult - delay_d * 24)  # life left when maintenance happens
             risk = _clamp(1 - (1 - risk0) ** (rul0 / rul_eff) + sensor_pen, 0, 1)
+            if rep_h is not None and rep_h < rul_eff:
+                # Scheduled repair resets accumulated degradation before limit crossing.
+                risk = _clamp(min(risk, 0.08 + 0.02 * (rep_h / max(rul_eff, 1.0))), 0, 1)
+                rul_eff = max(rul_eff, NOMINAL_LIFE_H * 0.85)
             return rul_eff, risk
 
-        rul1, risk1 = outcome(load_delta_pct, ambient_delta_c, delay_maintenance_days, extra_damage_pct, sensor_fault)
+        rul1, risk1 = outcome(load_delta_pct, ambient_delta_c, delay_maintenance_days, extra_damage_pct, sensor_fault, repair_at_h)
 
         def pack(rul, risk):
             dt, cost = self._expected_cost(risk)
@@ -540,9 +545,17 @@ class SimulatedEngine:
             factors.append({"name": f"{component} degradation (+{extra_damage_pct:.0f}%)", "weight": round(outcome(0, 0, 0, extra_damage_pct)[1] - risk0, 3)})
         if sensor_fault != "none":
             factors.append({"name": f"Sensor disruption ({sensor_fault})", "weight": round(outcome(0, 0, 0, 0, sensor_fault)[1] - risk0, 3)})
+        if repair_at_h is not None:
+            factors.append({"name": f"Planned repair (@ {repair_at_h:.0f}h)", "weight": round(outcome(load_delta_pct, ambient_delta_c, delay_maintenance_days, extra_damage_pct, sensor_fault, repair_at_h)[1] - outcome(load_delta_pct, ambient_delta_c, delay_maintenance_days, extra_damage_pct, sensor_fault, None)[1], 3)})
 
-        traj = [{"day": d, "baseline_risk": round(_clamp(1 - (1 - risk0) ** (1 + d * 24 / rul0), 0, 1), 3),
-                 "scenario_risk": round(_clamp(1 - (1 - risk1) ** (1 + d * 24 / rul1), 0, 1), 3)} for d in range(15)]
+        traj = []
+        for d in range(15):
+            b_r = round(_clamp(1 - (1 - risk0) ** (1 + d * 24 / max(rul0, 1.0)), 0, 1), 3)
+            if repair_at_h is not None and d * 24 >= repair_at_h:
+                s_r = round(_clamp(0.05 + 0.01 * max(0.0, d - repair_at_h / 24.0), 0, 1), 3)
+            else:
+                s_r = round(_clamp(1 - (1 - risk1) ** (1 + d * 24 / max(rul1, 1.0)), 0, 1), 3)
+            traj.append({"day": d, "baseline_risk": b_r, "scenario_risk": s_r})
         comp = (s["diagnosis"] or {}).get("component") or component or "pump"
         crit, warn = self.thr["critical_risk"], self.thr["warning_risk"]
         if sensor_fault != "none" and risk1 < crit:
@@ -552,6 +565,7 @@ class SimulatedEngine:
         res_packed = pack(rul1, risk1)
         dt_avoided = round(max(0.0, self.costs["failure_downtime_hours"] - res_packed["downtime_hours"]), 1)
         net_savings = int(round(max(0.0, self.costs["failure_usd"] - res_packed["cost_usd"])))
+        extrap = abs(float(load_delta_pct)) > 35.0 or abs(float(ambient_delta_c)) > 20.0
         return {
             "inputs": {
                 "load_delta_pct": load_delta_pct,
@@ -560,6 +574,7 @@ class SimulatedEngine:
                 "component": component,
                 "extra_damage_pct": extra_damage_pct,
                 "sensor_fault": sensor_fault,
+                "repair_at_h": repair_at_h,
             },
             "baseline": pack(rul0, risk0),
             "result": res_packed,
@@ -568,6 +583,11 @@ class SimulatedEngine:
             "recommendation": rec,
             "factors": factors,
             "trajectory": traj,
+            "extrapolating": extrap,
+            "assumptions": [
+                "Wear rate scales with operating load and ambient thermal stress.",
+                "Planned intervention resets accumulated risk toward healthy baseline.",
+            ],
             "compute_ms": round((time.perf_counter() - t0) * 1000, 3),
         }
 
@@ -579,8 +599,8 @@ class SimulatedEngine:
     def graph(self) -> dict:
         return GRAPH
 
-    def failure_modes(self) -> dict:
-        return {k: {"label": v["label"], "component": v["component"], "signature": v["signature"]} for k, v in FAULTS.items()}
+    def failure_modes(self, include_extended: bool = False) -> dict:
+        return {k: {"label": v["label"], "component": v["component"], "signature": v["signature"], "extended": False} for k, v in FAULTS.items()}
 
     # ---- evaluation (reads TruthLog) -------------------------------------------------
     def rul_vs_truth(self, n: int = 300) -> dict:

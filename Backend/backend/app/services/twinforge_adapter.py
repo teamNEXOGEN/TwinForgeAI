@@ -44,6 +44,40 @@ _SENSOR_TO_AIML = {
     "flow_m3h": "flow_rate",
 }
 _AIML_TO_SENSOR = {v: k for k, v in _SENSOR_TO_AIML.items()}
+_EXTRA_SENSOR_TO_AIML = {
+    "motor_temp_c": "motor_temp",
+    "seal_leakage_ml_min": "seal_leakage",
+}
+
+EXTENDED_FAULTS: dict[str, dict[str, Any]] = {
+    "suction_blockage": {
+        "component": "impeller",
+        "label": "Suction blockage",
+        "signature": ["suction_pressure_bar drops", "flow_m3h drops", "motor_current_a drops"],
+    },
+    "shaft_misalignment": {
+        "component": "bearings",
+        "label": "Shaft misalignment",
+        "signature": ["vibration_mm_s rises", "bearing_temp_c rises", "motor_current_a rises slightly"],
+    },
+    "coupling_looseness": {
+        "component": "bearings",
+        "label": "Coupling looseness",
+        "signature": ["vibration_mm_s erratic", "flow_m3h fluctuates"],
+    },
+    "volute_erosion": {
+        "component": "casing",
+        "label": "Volute erosion",
+        "signature": ["discharge_pressure_bar drops", "flow_m3h drops", "vibration_mm_s rises"],
+    },
+    "wear_ring_clearance": {
+        "component": "casing",
+        "label": "Wear ring clearance",
+        "signature": ["flow_m3h drops", "discharge_pressure_bar sags", "motor_current_a rises"],
+    },
+}
+ALL_FAULTS: dict[str, dict[str, Any]] = {**FAULTS, **EXTENDED_FAULTS}
+EXTENDED_SCENARIOS: list[str] = [*SCENARIOS, *EXTENDED_FAULTS.keys()]
 
 # Group AI/ML 9 centrifugal pump components into the 5 Backend/Frontend display subsystems.
 _COMP_GROUPS: dict[str, tuple[str, ...]] = {
@@ -131,8 +165,8 @@ class TwinForgeAdapter:
     def episode(self) -> int:
         return self._episode
 
-    def scenarios(self) -> list[str]:
-        return list(SCENARIOS)
+    def scenarios(self, include_extended: bool = False) -> list[str]:
+        return list(EXTENDED_SCENARIOS) if include_extended else list(SCENARIOS)
 
     def current(self) -> dict[str, Any]:
         return self._current
@@ -143,10 +177,16 @@ class TwinForgeAdapter:
     def graph(self) -> dict[str, Any]:
         return GRAPH
 
-    def failure_modes(self) -> dict[str, Any]:
+    def failure_modes(self, include_extended: bool = False) -> dict[str, Any]:
+        source = ALL_FAULTS if include_extended else FAULTS
         return {
-            k: {"label": v["label"], "component": v["component"], "signature": v["signature"]}
-            for k, v in FAULTS.items()
+            k: {
+                "label": v["label"],
+                "component": v["component"],
+                "signature": v["signature"],
+                "extended": k in EXTENDED_FAULTS,
+            }
+            for k, v in source.items()
         }
 
     def reset(self) -> dict[str, Any]:
@@ -171,7 +211,7 @@ class TwinForgeAdapter:
         return self._current
 
     def inject(self, name: str) -> dict[str, Any]:
-        if name not in SCENARIOS:
+        if name not in EXTENDED_SCENARIOS:
             raise KeyError(name)
         self._episode += 1
         self._scenario = name
@@ -214,8 +254,8 @@ class TwinForgeAdapter:
             "suction_pressure": reading.get("suction_pressure_bar"),
             "flow_rate": reading.get("flow_m3h"),
             "rpm": speed_rpm,
-            "motor_temp": 34.0 + 25.0 * load_pu + 0.65 * (amb - 25.0),
-            "seal_leakage": 0.45 + 0.1 * load_pu,
+            "motor_temp": reading.get("motor_temp_c") if reading.get("motor_temp_c") is not None else (34.0 + 25.0 * load_pu + 0.65 * (amb - 25.0)),
+            "seal_leakage": reading.get("seal_leakage_ml_min") if reading.get("seal_leakage_ml_min") is not None else (0.45 + 0.1 * load_pu),
         }
         self._current = self._process_aiml_row(row, scenario="external_feed", load_pct=load_pct, amb=amb, speed_rpm=speed_rpm)
         return self._current
@@ -234,7 +274,7 @@ class TwinForgeAdapter:
 
         signals = self._pump_steady(np.array([load_pu]), np.array([amb]), self._np_rng)
 
-        fault_meta = FAULTS.get(sc)
+        fault_meta = ALL_FAULTS.get(sc)
         progress = 0.0
         if fault_meta is not None:
             progress = _clamp((t - self._start_tick) / FAULT_TICKS, 0.0, 1.0)
@@ -324,16 +364,29 @@ class TwinForgeAdapter:
             for b_sig, a_sig in _SENSOR_TO_AIML.items()
             if a_sig in exp_df.columns
         }
+        expected_extra = {
+            b_sig: round(float(exp_df[a_sig].iloc[0]), 3)
+            for b_sig, a_sig in _EXTRA_SENSOR_TO_AIML.items()
+            if a_sig in exp_df.columns
+        }
 
         raw_flags = self.aiml.latest_flags or {}
         quality = {
             b_sig: _QUALITY_MAP.get(raw_flags.get(a_sig, "ok"), "ok")
             for b_sig, a_sig in _SENSOR_TO_AIML.items()
         }
+        quality_extra = {
+            b_sig: _QUALITY_MAP.get(raw_flags.get(a_sig, "ok"), "ok")
+            for b_sig, a_sig in _EXTRA_SENSOR_TO_AIML.items()
+        }
 
         measured = {
             b_sig: (None if row.get(a_sig) is None else round(float(row[a_sig]), 3))
             for b_sig, a_sig in _SENSOR_TO_AIML.items()
+        }
+        measured_extra = {
+            b_sig: (None if row.get(a_sig) is None else round(float(row[a_sig]), 3))
+            for b_sig, a_sig in _EXTRA_SENSOR_TO_AIML.items()
         }
 
         # Aggregate 9 AI/ML components -> 5 Backend UI subsystem components
@@ -456,12 +509,15 @@ class TwinForgeAdapter:
             "rul_hours": rul_hours,
             "telemetry": {
                 **measured,
+                **measured_extra,
                 "speed_rpm": round(speed_rpm, 1),
                 "ambient_temp_c": round(amb, 1),
                 "load_pct": round(load_pct, 1),
             },
             "expected": expected,
             "quality": quality,
+            "expected_extra": expected_extra,
+            "quality_extra": quality_extra,
             "components": components,
             "diagnosis": diagnosis,
             "alerts": alerts,
@@ -497,12 +553,40 @@ class TwinForgeAdapter:
             if s["status"] == "critical"
             else (f"Schedule {target} maintenance within 72h" if s["status"] == "warning" else "Continue normal operation")
         )
+
+        # Invoke AI/ML cost/downtime timing optimizer (`src/twinforge/decide/optimizer.py`).
+        target_aiml = str((self.aiml.latest_diagnosis or {}).get("likely_source") or "bearing")
+        cur_idx = 0.0
+        rate_per_h = 0.0
+        try:
+            snap_aiml = self.aiml.state.snapshot()
+            cur_idx = float((snap_aiml.get("components", {}).get(target_aiml) or {}).get("index", 0.0))
+            rate_per_h = max(0.0, float(self.aiml.forecast(target_aiml).get("rate_per_h") or 0.0))
+        except Exception:
+            cur_idx = max(0.0, 1.0 - float(s["health_score"]))
+        opt = self._optimize_timing(
+            current_index=cur_idx,
+            rate_per_h=rate_per_h,
+            maintenance_cfg={
+                "repair_cost": self.costs["planned_maintenance_usd"],
+                "failure_cost": self.costs["failure_usd"],
+                "lead_time_h": float(self.profile["maintenance"].get("lead_time_h", 12)),
+            },
+            horizon_h=72,
+            downtime_planned_h=float(self.costs["planned_downtime_hours"]),
+            downtime_failure_h=float(self.costs["failure_downtime_hours"]),
+        )
+        opt_h = int(opt["optimal_repair_at_h"]) if opt.get("optimal_repair_at_h") is not None else None
+        exp_cost = int(round(float(opt["expected_cost"]))) if opt.get("expected_cost") is not None else None
+        dt_avoided = float(opt["downtime_avoided_h"]) if opt.get("downtime_avoided_h") is not None else None
+
         expl = (
             [
                 f"Diagnosis: {dx['label']}",
                 *dx["evidence"],
                 f"Estimated RUL {s['rul_hours']['p50']} h (P10 {s['rul_hours']['p10']}, P90 {s['rul_hours']['p90']})",
                 f"Failure risk {s['risk']:.0%}",
+                f"Cost-optimal repair window: within {opt_h}h (expected cost ${exp_cost:,}, {dt_avoided:.1f}h downtime avoided)" if opt_h is not None else "Cost-optimal timing evaluated",
             ]
             if dx and s["status"] != "normal"
             else ["All signals track physics-informed RidgeCV baseline expectation."]
@@ -514,6 +598,10 @@ class TwinForgeAdapter:
             "confidence": dx["confidence"] if dx else 0.92,
             "explanation": expl,
             "cost_if_ignored_usd": int(round(s["risk"] * self.costs["failure_usd"])) if s["status"] != "normal" else 0,
+            "optimal_repair_at_h": opt_h,
+            "expected_cost_usd": exp_cost,
+            "downtime_avoided_h": dt_avoided,
+            "optimizer_assumptions": list(opt.get("assumptions", [])),
         }
 
     def whatif(
@@ -524,6 +612,7 @@ class TwinForgeAdapter:
         component: str = "bearings",
         extra_damage_pct: float = 0,
         sensor_fault: str = "none",
+        repair_at_h: Optional[float] = None,
     ) -> dict[str, Any]:
         t0 = time.perf_counter()
         s = self._current
@@ -534,32 +623,40 @@ class TwinForgeAdapter:
         comp_group = _COMP_GROUPS.get(component)
         default_aiml = comp_group[0] if comp_group else "bearing"
         target_aiml = str((self.aiml.latest_diagnosis or {}).get("likely_source") or default_aiml)
+        rep_int = int(round(_clamp(float(repair_at_h), 0.0, 336.0))) if repair_at_h is not None else None
         sim_out = self.aiml.what_if(
             target_aiml,
             load_factor=load_factor,
             ambient_delta=float(ambient_delta_c),
             extra_damage=extra_damage,
+            repair_at_h=min(48, rep_int) if rep_int is not None else None,
             hours=48,
         )["modified"]
 
-        # Combine physical load^3 acceleration, component degradation shock, and maintenance delay
+        # Combine physical load^3 acceleration, component degradation shock, maintenance delay, and repair window
         accel = (load_factor ** 3.0) * max(0.1, 1.0 + 0.02 * float(ambient_delta_c))
         dmg_factor = max(0.2, 1.0 - extra_damage)
         sensor_pen = 0.08 if sensor_fault != "none" else 0.0
         rul1 = max(1.0, (rul0 * dmg_factor) / accel - float(delay_maintenance_days) * 24.0)
         risk1 = _clamp(1.0 - (1.0 - risk0) ** (rul0 / rul1) + sensor_pen, 0.0, 1.0)
-        if sim_out.get("hours_to_limit") is not None:
+        if sim_out.get("hours_to_limit") is not None and rep_int is None:
             rul1 = min(rul1, max(1.0, float(sim_out["hours_to_limit"]) * 1.5))
+        if rep_int is not None and rep_int < rul1:
+            risk1 = _clamp(min(risk1, 0.08 + 0.02 * (rep_int / max(rul1, 1.0))), 0.0, 1.0)
+            rul1 = max(rul1, NOMINAL_LIFE_H * 0.85)
 
         def pack(rul: float, rsk: float) -> dict[str, Any]:
             dt = (1.0 - rsk) * self.costs["planned_downtime_hours"] + rsk * self.costs["failure_downtime_hours"]
             cost = (1.0 - rsk) * self.costs["planned_maintenance_usd"] + rsk * self.costs["failure_usd"]
             return {"rul_hours": round(rul, 1), "risk": round(rsk, 3), "downtime_hours": round(dt, 1), "cost_usd": int(round(cost))}
 
-        def _risk_only(lf: float, ad: float, dd: float, ed: float = 0.0, sf: str = "none") -> float:
+        def _risk_only(lf: float, ad: float, dd: float, ed: float = 0.0, sf: str = "none", rh: Optional[int] = None) -> float:
             acc = (lf ** 3.0) * max(0.1, 1.0 + 0.02 * ad)
             r_eff = max(1.0, (rul0 * max(0.2, 1.0 - ed)) / acc - dd * 24.0)
-            return _clamp(1.0 - (1.0 - risk0) ** (rul0 / r_eff) + (0.08 if sf != "none" else 0.0), 0.0, 1.0)
+            base_r = _clamp(1.0 - (1.0 - risk0) ** (rul0 / r_eff) + (0.08 if sf != "none" else 0.0), 0.0, 1.0)
+            if rh is not None and rh < r_eff:
+                return _clamp(min(base_r, 0.08 + 0.02 * (rh / max(r_eff, 1.0))), 0.0, 1.0)
+            return base_r
 
         factors = [
             {"name": "Operating load", "weight": round(_risk_only(load_factor, 0.0, 0.0) - risk0, 3)},
@@ -570,15 +667,24 @@ class TwinForgeAdapter:
             factors.append({"name": f"{component} degradation (+{extra_damage_pct:.0f}%)", "weight": round(_risk_only(1.0, 0.0, 0.0, extra_damage) - risk0, 3)})
         if sensor_fault != "none":
             factors.append({"name": f"Sensor disruption ({sensor_fault})", "weight": round(_risk_only(1.0, 0.0, 0.0, 0.0, sensor_fault) - risk0, 3)})
+        if rep_int is not None:
+            factors.append({
+                "name": f"Planned repair (@ {rep_int}h)",
+                "weight": round(
+                    _risk_only(load_factor, float(ambient_delta_c), float(delay_maintenance_days), extra_damage, sensor_fault, rep_int)
+                    - _risk_only(load_factor, float(ambient_delta_c), float(delay_maintenance_days), extra_damage, sensor_fault, None),
+                    3,
+                ),
+            })
 
-        traj = [
-            {
-                "day": d,
-                "baseline_risk": round(_clamp(1.0 - (1.0 - risk0) ** (1.0 + d * 24.0 / max(rul0, 1.0)), 0.0, 1.0), 3),
-                "scenario_risk": round(_clamp(1.0 - (1.0 - risk1) ** (1.0 + d * 24.0 / max(rul1, 1.0)), 0.0, 1.0), 3),
-            }
-            for d in range(15)
-        ]
+        traj = []
+        for d in range(15):
+            b_r = round(_clamp(1.0 - (1.0 - risk0) ** (1.0 + d * 24.0 / max(rul0, 1.0)), 0.0, 1.0), 3)
+            if rep_int is not None and d * 24 >= rep_int:
+                s_r = round(_clamp(0.05 + 0.01 * max(0.0, d - rep_int / 24.0), 0.0, 1.0), 3)
+            else:
+                s_r = round(_clamp(1.0 - (1.0 - risk1) ** (1.0 + d * 24.0 / max(rul1, 1.0)), 0.0, 1.0), 3)
+            traj.append({"day": d, "baseline_risk": b_r, "scenario_risk": s_r})
 
         comp = (s["diagnosis"] or {}).get("component") or component or "pump"
         crit, warn = self.thr["critical_risk"], self.thr["warning_risk"]
@@ -593,6 +699,11 @@ class TwinForgeAdapter:
         res_packed = pack(rul1, risk1)
         dt_avoided = round(max(0.0, self.costs["failure_downtime_hours"] - res_packed["downtime_hours"]), 1)
         net_savings = int(round(max(0.0, self.costs["failure_usd"] - res_packed["cost_usd"])))
+        extrap = (
+            bool(sim_out.get("extrapolating", False))
+            or abs(float(load_delta_pct)) >= 35.0
+            or abs(float(ambient_delta_c)) >= 20.0
+        )
         return {
             "inputs": {
                 "load_delta_pct": load_delta_pct,
@@ -601,6 +712,7 @@ class TwinForgeAdapter:
                 "component": component,
                 "extra_damage_pct": extra_damage_pct,
                 "sensor_fault": sensor_fault,
+                "repair_at_h": repair_at_h,
             },
             "baseline": pack(rul0, risk0),
             "result": res_packed,
@@ -609,6 +721,8 @@ class TwinForgeAdapter:
             "recommendation": rec,
             "factors": factors,
             "trajectory": traj,
+            "extrapolating": extrap,
+            "assumptions": list(sim_out.get("assumptions", [])),
             "compute_ms": round((time.perf_counter() - t0) * 1000.0, 3),
         }
 
