@@ -30,16 +30,43 @@ def _effective_sigma(
     return pd.Series(vals, dtype=float)
 
 
+def causal_cusum(
+    z_smooth: pd.DataFrame,
+    k: float = 0.5,
+    baseline_slack: float = 1.4,
+    gain: float = 0.22,
+    cap: float = 8.0,
+) -> pd.DataFrame:
+    """Causal bounded one-sided CUSUM accumulator on smoothed |z| for slow incipient drift.
+
+    At each step t (using past-only values), positive excess |z_t| - (baseline_slack + k)
+    builds evidence up to `cap`, while quiescent periods decay toward zero.
+    """
+    threshold = float(baseline_slack) + float(k)
+    arr = np.abs(z_smooth.fillna(0.0).to_numpy(dtype=float))
+    out = np.zeros_like(arr, dtype=float)
+    state = np.zeros(arr.shape[1], dtype=float)
+    for t in range(arr.shape[0]):
+        delta = np.where(
+            arr[t] > threshold,
+            gain * (arr[t] - threshold),
+            -0.35,
+        )
+        state = np.clip(state + delta, 0.0, float(cap))
+        out[t] = state
+    return pd.DataFrame(out, index=z_smooth.index, columns=z_smooth.columns)
+
+
 def score(
     residuals: pd.DataFrame,
     sigma: Mapping[str, float],
     profile: Mapping[str, Any],
 ) -> pd.DataFrame:
-    """Compute per-component multivariate + univariate trailing-median anomaly scores.
+    """Compute per-component multivariate + causal CUSUM trailing anomaly scores.
 
-    Combines univariate peak |z| with a calibrated multivariate L2 energy score across
-    a component's signals so small correlated deviations (hidden failures) are detected
-    early while remaining strictly causal (trailing windows only).
+    Combines univariate peak |z|, bounded causal CUSUM accumulation (k=0.5s), and
+    a calibrated multivariate L2 energy score across a component's signals so small
+    correlated or persistent slow deviations are detected early while remaining causal.
     """
     cfg = profile["anomaly"]
     smooth = max(1, int(cfg.get("smooth", 15)))
@@ -52,6 +79,7 @@ def score(
     sigma_series = _effective_sigma(sig_names, sigma, profile=profile)
     z_raw = residuals[sig_names] / sigma_series
     z = z_raw.rolling(smooth, min_periods=min_periods).median()
+    z_cusum = causal_cusum(z)
     # Causal excess volatility catches oscillatory faults (coupling looseness, cavitation jitter)
     # while staying near zero under steady or smoothly varying healthy loads.
     z_vol = (z_raw.rolling(smooth, min_periods=min_periods).std().fillna(0.0) - 2.4).clip(lower=0.0) * 1.4
@@ -64,8 +92,9 @@ def score(
             continue
 
         zc = z[comp_signals]
+        zcs = z_cusum[comp_signals]
         zv = z_vol[comp_signals]
-        z_uni = np.maximum(zc.abs().max(axis=1), zv.max(axis=1))
+        z_uni = np.maximum(np.maximum(zc.abs().max(axis=1), zv.max(axis=1)), zcs.max(axis=1))
         valid_count = zc.notna().sum(axis=1)
         if len(comp_signals) >= 2:
             sum_sq = zc.fillna(0.0).pow(2).sum(axis=1) + zv.pow(2).sum(axis=1)

@@ -81,6 +81,7 @@ def forecast(
     none_result: dict[str, Any] = {
         "status": "no_trend",
         "rul_h": None,
+        "rul_p25_h": None,
         "rul_low_h": None,
         "rul_high_h": None,
         "risk_in_horizon": None,
@@ -119,6 +120,7 @@ def forecast(
         return {
             "status": "degrading",
             "rul_h": pred["rul_h"],
+            "rul_p25_h": pred.get("rul_p25_h", round(0.65 * pred["rul_h"] + 0.35 * pred["rul_low_h"], 4)),
             "rul_low_h": pred["rul_low_h"],
             "rul_high_h": pred["rul_high_h"],
             "risk_in_horizon": pred["risk_in_horizon"],
@@ -137,9 +139,11 @@ def forecast(
         seed=seed,
     )
 
+    p25_fallback = round(0.65 * float(rul["rul_h"]) + 0.35 * float(rul["rul_low_h"]), 4)
     return {
         "status": "degrading",
         "rul_h": rul["rul_h"],
+        "rul_p25_h": p25_fallback,
         "rul_low_h": rul["rul_low_h"],
         "rul_high_h": rul["rul_high_h"],
         "risk_in_horizon": risk,

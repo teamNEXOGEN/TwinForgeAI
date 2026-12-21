@@ -155,6 +155,7 @@ class RULForecaster:
             random_state=self.random_state,
         )
         self.model_med = HistGradientBoostingRegressor(loss="quantile", quantile=0.50, **common)
+        self.model_p25 = HistGradientBoostingRegressor(loss="quantile", quantile=0.25, **common)
         self.model_low = HistGradientBoostingRegressor(loss="quantile", quantile=0.05, **common)
         self.model_high = HistGradientBoostingRegressor(loss="quantile", quantile=0.95, **common)
         self.risk_calibrator = RiskCalibrator(method="isotonic")
@@ -185,6 +186,7 @@ class RULForecaster:
         y_tr = np.maximum(0.0, np.asarray(y_rul_train, dtype=float))
 
         self.model_med.fit(X_tr, y_tr)
+        self.model_p25.fit(X_tr, y_tr)
         self.model_low.fit(X_tr, y_tr)
         self.model_high.fit(X_tr, y_tr)
 
@@ -224,7 +226,34 @@ class RULForecaster:
         raw_risk_val = self._raw_horizon_prob(q_med, q_lo, q_hi)
         y_bin_cal = (y_cal <= self.horizon_h).astype(int)
         if len(np.unique(y_bin_cal)) >= 2:
-            self.risk_calibrator.fit(raw_risk_val, y_bin_cal)
+            # Select between isotonic and Platt calibration using 3-fold stratified/strided validation Brier + ECE
+            best_method = "isotonic"
+            if len(raw_risk_val) >= 30:
+                scores: dict[str, float] = {}
+                for method in ("isotonic", "platt"):
+                    try:
+                        fold_preds = np.zeros_like(raw_risk_val)
+                        for f in range(3):
+                            val_mask = np.arange(len(raw_risk_val)) % 3 == f
+                            tr_mask = ~val_mask
+                            if len(np.unique(y_bin_cal[tr_mask])) < 2:
+                                raise ValueError("single class fold")
+                            cal_f = RiskCalibrator(method=method).fit(raw_risk_val[tr_mask], y_bin_cal[tr_mask])
+                            fold_preds[val_mask] = cal_f.calibrate(raw_risk_val[val_mask])
+                        brier_cv = float(np.mean((fold_preds - y_bin_cal) ** 2))
+                        # 10-bin ECE
+                        ece_cv = 0.0
+                        bins = np.linspace(0.0, 1.0, 11)
+                        for bi in range(10):
+                            m = (fold_preds >= bins[bi]) & (fold_preds <= bins[bi + 1] if bi == 9 else fold_preds < bins[bi + 1])
+                            if np.any(m):
+                                ece_cv += (np.sum(m) / len(fold_preds)) * abs(float(np.mean(y_bin_cal[m])) - float(np.mean(fold_preds[m])))
+                        scores[method] = brier_cv + ece_cv
+                    except Exception:
+                        pass
+                if scores:
+                    best_method = min(scores, key=lambda k: scores[k])
+            self.risk_calibrator = RiskCalibrator(method=best_method).fit(raw_risk_val, y_bin_cal)
         else:
             q_lo_tr = np.maximum(0.0, self.model_low.predict(X_tr))
             q_med_tr = np.maximum(0.0, self.model_med.predict(X_tr))
@@ -250,6 +279,11 @@ class RULForecaster:
         ).reshape(1, -1)
         q_med = float(max(0.0, self.model_med.predict(feats)[0]))
         q_lo = float(max(0.0, min(q_med, self.model_low.predict(feats)[0])))
+        q_p25 = (
+            float(max(q_lo, min(q_med, self.model_p25.predict(feats)[0])))
+            if getattr(self, "model_p25", None) is not None
+            else float(0.65 * q_med + 0.35 * q_lo)
+        )
         q_hi = float(max(q_med, self.model_high.predict(feats)[0]))
 
         scale_denom = max(q_hi - q_lo, 0.15 * q_med, 2.5)
@@ -270,11 +304,13 @@ class RULForecaster:
         y_now = float(feats[0, 0])
         if y_now >= 1.25:
             q_med = 0.0
+            q_p25 = 0.0
             rul_low = 0.0
             risk = 1.0
 
         return {
             "rul_h": round(q_med, 4),
+            "rul_p25_h": round(min(q_p25, q_med), 4),
             "rul_low_h": round(min(rul_low, q_med), 4),
             "rul_high_h": round(max(q_med, rul_high), 4),
             "risk_in_horizon": round(risk, 4),
@@ -290,6 +326,7 @@ class RULForecaster:
                 "horizon_h": self.horizon_h,
                 "random_state": self.random_state,
                 "model_med": self.model_med,
+                "model_p25": self.model_p25,
                 "model_low": self.model_low,
                 "model_high": self.model_high,
                 "risk_calibrator": self.risk_calibrator,
@@ -312,6 +349,7 @@ class RULForecaster:
             random_state=int(payload["random_state"]),
         )
         obj.model_med = payload["model_med"]
+        obj.model_p25 = payload.get("model_p25")
         obj.model_low = payload["model_low"]
         obj.model_high = payload["model_high"]
         obj.risk_calibrator = payload["risk_calibrator"]
