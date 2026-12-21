@@ -8,65 +8,65 @@
   },
   "bearing_wear": {
     "precision": 1.0,
-    "recall": 0.9854014598540146,
-    "f1": 0.9926470588235294,
+    "recall": 0.9975669099756691,
+    "f1": 0.9987819732034104,
     "delay_min": 6.0,
     "false_alarms_per_day": 0.0
   },
   "cavitation": {
-    "precision": 1.0,
-    "recall": 0.9884185303514377,
-    "f1": 0.9941755372564772,
-    "delay_min": 29.0,
-    "false_alarms_per_day": 0.0
+    "precision": 0.9996007984031936,
+    "recall": 1.0,
+    "f1": 0.9998003593531644,
+    "delay_min": 0.0,
+    "false_alarms_per_day": 0.7929515418502203
   },
   "overheating": {
     "precision": 1.0,
-    "recall": 0.9550561797752809,
-    "f1": 0.9770114942528736,
+    "recall": 0.9606741573033708,
+    "f1": 0.9799426934097422,
     "delay_min": 90.0,
     "false_alarms_per_day": 0.0
   },
   "seal_leakage": {
-    "precision": 1.0,
+    "precision": 0.9868421052631579,
     "recall": 0.9635974304068522,
-    "f1": 0.9814612868047983,
+    "f1": 0.9750812567713976,
     "delay_min": 10.0,
-    "false_alarms_per_day": 0.0
+    "false_alarms_per_day": 0.72544080604534
   },
   "suction_blockage": {
     "precision": 1.0,
-    "recall": 0.9919177075679647,
-    "f1": 0.9959424566580598,
-    "delay_min": 22.0,
+    "recall": 0.9974283614988979,
+    "f1": 0.9987125252896818,
+    "delay_min": 7.0,
     "false_alarms_per_day": 0.0
   },
   "shaft_misalignment": {
     "precision": 1.0,
-    "recall": 0.9495830174374527,
-    "f1": 0.9741396072331324,
-    "delay_min": 43.0,
+    "recall": 0.9552691432903715,
+    "f1": 0.97712291585886,
+    "delay_min": 28.0,
     "false_alarms_per_day": 0.0
   },
   "coupling_looseness": {
-    "precision": 1.0,
-    "recall": 0.8323353293413174,
-    "f1": 0.9084967320261438,
-    "delay_min": 210.0,
-    "false_alarms_per_day": 0.0
+    "precision": 0.9930555555555556,
+    "recall": 0.8562874251497006,
+    "f1": 0.9196141479099679,
+    "delay_min": 0.0,
+    "false_alarms_per_day": 0.793388429752066
   },
   "volute_erosion": {
     "precision": 1.0,
-    "recall": 0.9403495440729484,
-    "f1": 0.9692578813393382,
-    "delay_min": 157.0,
+    "recall": 0.9574468085106383,
+    "f1": 0.9782608695652174,
+    "delay_min": 112.0,
     "false_alarms_per_day": 0.0
   },
   "wear_ring_clearance": {
     "precision": 1.0,
-    "recall": 0.929776382895253,
-    "f1": 0.9636104899369791,
-    "delay_min": 179.0,
+    "recall": 0.9356610435464888,
+    "f1": 0.9667612484799352,
+    "delay_min": 164.0,
     "false_alarms_per_day": 0.0
   }
 }

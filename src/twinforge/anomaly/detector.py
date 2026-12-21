@@ -33,8 +33,8 @@ def _effective_sigma(
 def causal_cusum(
     z_smooth: pd.DataFrame,
     k: float = 0.5,
-    baseline_slack: float = 1.4,
-    gain: float = 0.22,
+    baseline_slack: float = 1.85,
+    gain: float = 0.25,
     cap: float = 8.0,
 ) -> pd.DataFrame:
     """Causal bounded one-sided CUSUM accumulator on smoothed |z| for slow incipient drift.
@@ -50,7 +50,7 @@ def causal_cusum(
         delta = np.where(
             arr[t] > threshold,
             gain * (arr[t] - threshold),
-            -0.35,
+            -0.45,
         )
         state = np.clip(state + delta, 0.0, float(cap))
         out[t] = state
