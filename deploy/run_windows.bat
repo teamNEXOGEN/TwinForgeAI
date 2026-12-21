@@ -13,10 +13,11 @@ if exist ".venv\Scripts\activate.bat" (
 )
 
 if /I "%MODE%"=="--mock" goto :run_mock
-if not exist "backend\app\main.py" goto :run_mock
+if not exist "Backend\backend\app\main.py" goto :run_mock
 
+set "PYTHONPATH=%CD%\Backend;%CD%\src;%PYTHONPATH%"
 echo Starting TwinForgeAI backend (single worker) on http://%TWINFORGE_HOST%:%TWINFORGE_PORT%
-python -m uvicorn backend.app.main:app --host "%TWINFORGE_HOST%" --port "%TWINFORGE_PORT%" --workers 1
+python -m uvicorn backend.app.main:app --app-dir Backend --host "%TWINFORGE_HOST%" --port "%TWINFORGE_PORT%" --workers 1
 goto :eof
 
 :run_mock
