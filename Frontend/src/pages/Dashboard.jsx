@@ -54,7 +54,7 @@ export function Dashboard() {
           <div className="trip-banner" role="alert" data-testid="trip-banner">
             <strong>{state.trip.kind === 'shutdown' ? 'PUMP SHUT DOWN' : 'PUMP TRIPPED AND STOPPED'}</strong>
             <span>{state.trip.reason}</span>
-            <span className="trip-banner-sub">{state.trip.kind === 'shutdown' ? 'Isolate, drain and replace the seal before restart.' : 'Lock out and inspect before restart.'} Use Reset to bring the demo pump back.</span>
+            <span className="trip-banner-sub">{state.trip.kind === 'shutdown' ? 'Isolate and repair the pump before restart.' : 'Lock out and inspect before restart.'} Use Reset to bring the demo pump back.</span>
           </div>
         )}
         <div className="page-head">

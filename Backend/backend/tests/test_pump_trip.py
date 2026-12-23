@@ -191,3 +191,64 @@ def test_api_seal_shutdown_event_is_not_called_a_protection_trip(client, helpers
     events = [e["message"] for e in client.get("/api/events?limit=100").json()]
     assert sum("Leak shutdown" in m for m in events) == 1
     assert not any("Protection trip" in m for m in events)
+
+
+# ---- the five extended faults (AiMl engine only) ---------------------------------------------------------
+# scenario -> (trip kind, root component, parts that must be dead, word expected in the advice)
+EXTENDED_ENDINGS = {
+    "suction_blockage": ("trip", "impeller", {"impeller"}, "strainer"),
+    "shaft_misalignment": ("trip", "bearings", {"bearings"}, "align"),
+    "coupling_looseness": ("trip", "bearings", {"bearings"}, "coupling"),
+    "volute_erosion": ("shutdown", "casing", {"casing"}, "volute"),
+    "wear_ring_clearance": ("shutdown", "casing", {"casing"}, "wear rings"),
+}
+
+
+@pytest.mark.parametrize("scenario", list(EXTENDED_ENDINGS))
+def test_extended_faults_end_with_the_pump_stopped(scenario):
+    from app.services.twinforge_adapter import TwinForgeAdapter
+    kind, root, dead, word = EXTENDED_ENDINGS[scenario]
+    a = TwinForgeAdapter(seed=42); a.inject(scenario)
+    states = [a.step() for _ in range(110)]
+    i = first_trip(states)
+    t = states[i]
+    assert t["trip"]["kind"] == kind
+    assert t["health_score"] == 0.0 and t["telemetry"]["speed_rpm"] == t["telemetry"]["motor_current_a"] == t["telemetry"]["flow_m3h"] == 0
+    assert {c["id"] for c in t["components"] if c["health"] == 0.0} >= dead
+    assert t["diagnosis"]["failure_mode"] == scenario and t["diagnosis"]["component"] == root
+    assert word in a.recommendation()["action"].lower()
+    assert all(s["pump_state"] == "tripped" for s in states[i:])      # stays stopped
+    # it ran, with a critical alert, before it stopped (the operator gets a warning period)
+    assert any(s["status"] == "critical" and s["pump_state"] == "running" and s["telemetry"]["speed_rpm"] > 0 for s in states[:i])
+
+
+@pytest.mark.parametrize("scenario", [k for k, v in EXTENDED_ENDINGS.items() if v[0] == "trip"])
+def test_extended_protection_trips_use_trip_wording(scenario):
+    from app.services.twinforge_adapter import TwinForgeAdapter
+    a = TwinForgeAdapter(seed=42); a.inject(scenario)
+    states = [a.step() for _ in range(110)]
+    t = states[first_trip(states)]
+    assert "PUMP TRIPPED" in t["alerts"][0]["message"]
+
+
+@pytest.mark.parametrize("scenario", [k for k, v in EXTENDED_ENDINGS.items() if v[0] == "shutdown"])
+def test_extended_shutdowns_run_on_critical_and_use_shutdown_wording(scenario):
+    from app.services.twinforge_adapter import TwinForgeAdapter
+    a = TwinForgeAdapter(seed=42); a.inject(scenario)
+    states = [a.step() for _ in range(110)]
+    i = first_trip(states)
+    assert sum(1 for s in states[:i] if s["status"] == "critical") >= 10       # a long critical run-on
+    t = states[i]
+    assert "SHUT DOWN" in t["alerts"][0]["message"] and "TRIPPED" not in t["alerts"][0]["message"]
+    assert "tripped" not in a.recommendation()["action"].lower()
+
+
+def test_sensor_faults_and_normal_runs_never_stop_the_aiml_pump():
+    from app.services.twinforge_adapter import TwinForgeAdapter
+    for sc in ("normal_operation", "high_load_normal", "sensor_stuck", "sensor_dropout", "sensor_drift"):
+        a = TwinForgeAdapter(seed=42); a.inject(sc)
+        for _ in range(80):
+            s = a.step()
+            assert s["pump_state"] == "running" and s["telemetry"]["speed_rpm"] > 0, sc
+            if sc.startswith("sensor_"):
+                assert s["status"] != "critical", sc          # a bad instrument is a warning, not a failed pump

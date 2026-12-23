@@ -9,6 +9,12 @@ system stopping the machine:
   seal_leakage : mechanical seal wears -> leak grows -> pump KEEPS RUNNING with a critical alert;
                  it is shut down (leak shutdown, not a protection trip) only at total failure
 
+  suction_blockage    : clogged suction -> starved pump -> cavitation and dry running -> low-suction trip
+  shaft_misalignment  : misaligned shaft -> bearing/coupling/seal damage -> high-vibration trip
+  coupling_looseness  : loose coupling -> shaking and erratic flow -> coupling/key damage -> high-vibration trip
+  volute_erosion      : casing wall erodes -> pressure and flow sag -> runs critical -> casing breach shutdown
+  wear_ring_clearance : worn rings -> internal recirculation, efficiency loss -> runs critical -> performance shutdown
+
 Both engines use this module, so the demo behaves the same with `engine: simulated` and `engine: twinforge`.
 """
 from __future__ import annotations
@@ -65,9 +71,73 @@ TRIPPABLE: dict[str, dict[str, Any]] = {
         "chain": "Failure chain: seal face wear -> leakage -> loss of discharge pressure and flow",
         "action": "Pump shut down: isolate and drain the pump, replace the mechanical seal and check shaft sleeve wear before restart",
     },
+    "suction_blockage": {
+        "component": "impeller",
+        "dead": ("impeller",),
+        "temp_limit": None,
+        "kind": "trip",
+        "reason": "Low suction pressure trip: the suction line is blocked and the pump is running dry",
+        "label": "Blocked suction, dry-run trip",
+        "chain": "Failure chain: strainer/suction line clogging -> starved suction -> cavitation and dry running -> flow collapse",
+        "action": "Pump tripped and stopped: lock out, clear the suction strainer, valve and line, then inspect the impeller and seal for dry-run damage before restart",
+    },
+    "shaft_misalignment": {
+        "component": "bearings",
+        "dead": ("bearings",),
+        "temp_limit": None,
+        "kind": "trip",
+        "reason": "High vibration trip: shaft misalignment has destroyed the bearings and coupling",
+        "label": "Shaft misalignment, high-vibration trip",
+        "chain": "Failure chain: shaft misalignment -> uneven bearing load and heat -> bearing and seal damage -> vibration trip",
+        "action": "Pump tripped and stopped: lock out, re-align the pump and motor shafts (laser alignment), then replace the bearings and check the coupling and seal before restart",
+    },
+    "coupling_looseness": {
+        "component": "bearings",
+        "dead": ("bearings",),
+        "temp_limit": None,
+        "kind": "trip",
+        "reason": "High vibration trip: the coupling has worked loose and is damaging the shaft and bearings",
+        "label": "Loose coupling, high-vibration trip",
+        "chain": "Failure chain: loose coupling bolts -> shaking and uneven drive -> shaft key and bearing damage -> vibration trip",
+        "action": "Pump tripped and stopped: lock out, inspect the coupling, bolts and shaft key, re-torque or replace them, and check the bearings before restart",
+    },
+    "volute_erosion": {
+        "component": "casing",
+        "dead": ("casing",),
+        "temp_limit": None,
+        "kind": "shutdown",
+        "health_trip": False,   # an eroded casing at 0% health keeps pumping (badly) until it is breached
+        "reason": "Casing breach shutdown: the volute is eroded through, pressure and flow are lost (stopped to prevent leakage and damage)",
+        "label": "Volute erosion, casing breach shutdown",
+        "chain": "Failure chain: abrasive/cavitation erosion -> thinner casing wall -> pressure and flow sag -> wall breach",
+        "action": "Pump shut down: isolate and drain the pump, then repair or replace the volute casing and inspect the impeller before restart",
+    },
+    "wear_ring_clearance": {
+        "component": "casing",
+        "dead": ("casing",),
+        "temp_limit": None,
+        "kind": "shutdown",
+        "health_trip": False,   # worn rings just cost efficiency; the pump runs on, critical, until performance is unusable
+        "reason": "Performance shutdown: the wear rings are worn out, flow and head are below the minimum (pump taken out of service)",
+        "label": "Worn wear rings, performance shutdown",
+        "chain": "Failure chain: wear ring clearance grows -> internal recirculation -> flow and head loss, extra motor load",
+        "action": "Pump shut down: isolate the pump, replace the wear rings and check the impeller and casing wear surfaces before restart",
+    },
 }
 # secondary effects that feed back into other sensors (applied by the engines before estimation)
-CASCADES = {"bearing_wear", "overheating"}
+# Signals are the AI/ML names. Each value is the change at full cascade strength (c = 0..1, see cascade_strength).
+# "erratic" adds random jitter of that amplitude (scaled by c) so loose parts look unsteady, not just bigger.
+CASCADE_EFFECTS: dict[str, dict[str, dict[str, float]]] = {
+    "bearing_wear": {"add": {"vibration": 1.5, "flow_rate": -8.0, "discharge_pressure": -0.5,
+                             "motor_current": 4.0, "motor_temp": 38.0, "rpm": -40.0}},
+    "overheating": {"add": {"motor_current": 3.0, "bearing_temp": 6.0, "rpm": -25.0}},
+    "suction_blockage": {"add": {"vibration": 2.0, "bearing_temp": 4.0, "seal_leakage": 5.0, "rpm": 15.0, "motor_current": -1.0}},
+    "shaft_misalignment": {"add": {"vibration": 3.0, "bearing_temp": 22.0, "motor_current": 2.0, "seal_leakage": 6.0, "rpm": -30.0}},
+    "coupling_looseness": {"add": {"vibration": 2.5, "rpm": -25.0}, "erratic": {"flow_rate": 7.0, "motor_current": 1.8, "vibration": 1.2}},
+    "volute_erosion": {"add": {"flow_rate": -6.0, "discharge_pressure": -1.0, "vibration": 1.0}},
+    "wear_ring_clearance": {"add": {"motor_current": 2.0, "bearing_temp": 3.0, "flow_rate": -5.0, "discharge_pressure": -0.8, "vibration": 0.8}},
+}
+CASCADES = set(CASCADE_EFFECTS)
 
 
 def clamp(v: float, lo: float = 0.0, hi: float = 1.0) -> float:

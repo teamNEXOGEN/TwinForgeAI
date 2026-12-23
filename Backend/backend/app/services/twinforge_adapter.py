@@ -14,6 +14,7 @@ import numpy as np
 from ..schemas.telemetry import SENSOR_KEYS
 from .agent_service import AgentService, ensure_aiml_src_on_path
 from .pump_trip import (
+    CASCADE_EFFECTS,
     cascade_strength,
     mark_running,
     should_trip,
@@ -279,21 +280,16 @@ class TwinForgeAdapter:
         if fault_meta is not None:
             progress = _clamp((t - self._start_tick) / FAULT_TICKS, 0.0, 1.0)
             signals = self._apply_fault(signals, sc, np.array([progress]), self._np_rng)
-            if sc == "bearing_wear":
-                # Secondary damage: rubbing shaft hurts the impeller and overloads the motor.
+            effects = CASCADE_EFFECTS.get(sc)
+            if effects:
+                # Secondary damage: the failing part hurts its neighbours as it nears total failure.
                 c = cascade_strength(progress)
-                signals["vibration"] = signals["vibration"] + 1.5 * c
-                signals["flow_rate"] = signals["flow_rate"] - 8.0 * c
-                signals["discharge_pressure"] = signals["discharge_pressure"] - 0.5 * c
-                signals["motor_current"] = signals["motor_current"] + 4.0 * c
-                signals["motor_temp"] = signals["motor_temp"] + 38.0 * c
-                signals["rpm"] = signals["rpm"] - 40.0 * c
-            elif sc == "overheating":
-                # Insulation breaks down late in the fault: current climbs and heat soaks into the bearings.
-                c = cascade_strength(progress)
-                signals["motor_current"] = signals["motor_current"] + 3.0 * c
-                signals["bearing_temp"] = signals["bearing_temp"] + 6.0 * c
-                signals["rpm"] = signals["rpm"] - 25.0 * c
+                for sig, delta in effects.get("add", {}).items():
+                    if sig in signals:
+                        signals[sig] = signals[sig] + delta * c
+                for sig, amp in effects.get("erratic", {}).items():
+                    if sig in signals:
+                        signals[sig] = signals[sig] + amp * c * self._np_rng.normal(0.0, 1.0, size=np.shape(signals[sig]))
         elif sc == "sensor_stuck":
             prev_vib = self._last_telemetry.get("vibration_mm_s", float(signals["vibration"][0]))
             signals["vibration"][0] = prev_vib
@@ -460,6 +456,9 @@ class TwinForgeAdapter:
         if risk >= self.thr["critical_risk"] or any(c["status"] == "critical" for c in components):
             status = "critical"
         elif risk >= self.thr["warning_risk"] or any(c["status"] == "warning" for c in components) or (diagnosis and not diagnosis["sensor_fault"]):
+            status = "warning"
+        if status == "critical" and diagnosis and diagnosis["sensor_fault"]:
+            # A faulty instrument is not a failing pump: warn the operator to verify the reading, never "critical".
             status = "warning"
 
         # Query real AI/ML forecast on primary affected AI/ML component
