@@ -76,7 +76,15 @@ class TestUnifiedDetectorWindowsAndSensorZeroAlarms(unittest.TestCase):
 
         metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
         self.assertEqual(metrics["overall"]["sensor_disruption_asset_alarms"], 0)
-        self.assertEqual(metrics["overall"]["false_alarm_rate"], 0.0)
+        self.assertEqual(metrics["overall"]["nonfault_false_alarm_rate"], 0.0)
+        for scenario in (
+            "normal_operation",
+            "high_load_normal",
+            "sensor_stuck",
+            "sensor_dropout",
+            "sensor_drift",
+        ):
+            self.assertEqual(metrics["per_scenario"][scenario]["false_alarm_rate"], 0.0)
 
 
 if __name__ == "__main__":
