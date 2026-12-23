@@ -12,8 +12,8 @@ help:
 	@echo "  evaluate     Run held-out evaluation benchmarks (A1/A2/A3)"
 	@echo "  stress       Run S1-S7 stress tests, robustness, and latency checks"
 	@echo "  test         Run all unit and integration tests"
-	@echo "  backend      Start FastAPI backend (simulated engine) on :8000"
-	@echo "  backend-aiml Start FastAPI backend with real AI/ML twinforge engine on :8000"
+	@echo "  backend      Start FastAPI backend (explicit fallback simulator) on :8000"
+	@echo "  backend-aiml Start FastAPI backend (default AI/ML twinforge engine) on :8000"
 	@echo "  frontend     Start Vite frontend dev server on :5173"
 	@echo "  dev          Start backend-aiml first, then frontend cleanly together"
 	@echo "  clean        Remove Python bytecode caches"
@@ -50,10 +50,10 @@ clean:
 	find . -type d -name "__pycache__" -exec rm -rf {} +
 
 backend:
-	cd Backend && $(PYTHON) -m uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir backend/app
+	cd Backend && TWINFORGE_ENGINE=fallback $(PYTHON) -m uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir backend/app
 
 backend-aiml:
-	cd Backend && TWINFORGE_ENGINE=twinforge $(PYTHON) -m uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir backend/app
+	cd Backend && $(PYTHON) -m uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir backend/app
 
 frontend:
 	cd Frontend && npm run dev -- --host 0.0.0.0 --port 5173

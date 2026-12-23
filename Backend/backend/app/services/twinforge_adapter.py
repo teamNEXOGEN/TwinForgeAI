@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import deque
 from datetime import datetime, timedelta, timezone
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -12,6 +13,8 @@ import time
 from typing import Any, Optional
 
 import numpy as np
+import pandas as pd
+import sklearn
 
 from ..schemas.telemetry import SENSOR_KEYS
 from .agent_service import AgentService, ensure_aiml_src_on_path
@@ -113,6 +116,33 @@ def _clamp(v: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, v))
 
 
+def _sha256_file(path: Path) -> Optional[str]:
+    if not path.is_file():
+        return None
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except Exception:
+        return None
+
+
+def inspect_model_artifacts(models_dir: Path, tag: str = "local") -> list[dict[str, Any]]:
+    """Inspect required AI/ML model files on disk (used by fallback/health reporting)."""
+    specs = (
+        ("baseline_ridge", "baseline_ridge.joblib", f"RidgeCV@{tag}"),
+        ("fault_classifier", "fault_classifier.joblib", f"HistGB-9m@{tag}"),
+        ("rul_forecaster", "rul_forecaster.joblib", f"CQR-P25@{tag}"),
+    )
+    return [
+        {
+            "name": name,
+            "loaded": False,
+            "version": ver if (models_dir / fname).is_file() else None,
+            "sha256": _sha256_file(models_dir / fname),
+        }
+        for name, fname, ver in specs
+    ]
+
+
 class TwinForgeAdapter:
     """EngineProtocol adapter powered by `twinforge.Engine`, `PumpFaultClassifier`, `RULForecaster`, and `AgentService`."""
 
@@ -122,6 +152,7 @@ class TwinForgeAdapter:
         history_size: int = 600,
         costs: Optional[dict[str, Any]] = None,
         thresholds: Optional[dict[str, Any]] = None,
+        models_dir: Optional[str | Path] = None,
     ) -> None:
         ensure_aiml_src_on_path()
         from twinforge import Engine as AiMlEngine  # type: ignore
@@ -129,10 +160,12 @@ class TwinForgeAdapter:
         from twinforge.profile import load_profile  # type: ignore
         from twinforge.simulate.faults import apply_pump_fault_effects  # type: ignore
         from twinforge.simulate.pump_model import simulate_healthy_pump_signals  # type: ignore
+        from twinforge.state.baseline import Baseline  # type: ignore
 
         self._apply_fault = apply_pump_fault_effects
         self._pump_steady = simulate_healthy_pump_signals
         self._optimize_timing = optimize_maintenance_timing
+        self._baseline_cls = Baseline
 
         self.seed = int(seed)
         self.costs = costs or {
@@ -147,14 +180,18 @@ class TwinForgeAdapter:
         self.profile["anomaly"]["smooth"] = min(int(self.profile["anomaly"].get("smooth", 15)), 6)
         self.profile["anomaly"]["persist"] = min(int(self.profile["anomaly"].get("persist", 10)), 4)
 
-        self.aiml = AiMlEngine(profile=self.profile, db=":memory:")
+        self.aiml = AiMlEngine(profile=self.profile, db=":memory:", models_dir=models_dir)
         self.agent_service = AgentService()
         self.truth = TruthLog()
         self._history: deque[dict[str, Any]] = deque(maxlen=history_size)
 
         self._model_tag = self._read_model_tag(self.aiml.models_dir)
-        self._baseline_file_loaded = (Path(self.aiml.models_dir) / "baseline_ridge.joblib").is_file()
         self._risk_cal = self._read_calibration_method(self.aiml.models_dir)
+        self._baseline_file_loaded = False
+        self._model_health: dict[str, Any] = self.verify_models_and_selftest()
+        self._baseline_file_loaded = any(
+            m["name"] == "baseline_ridge" and m["loaded"] for m in self._model_health["models"]
+        )
 
         self._episode = 0
         self._tick = 0
@@ -193,12 +230,102 @@ class TwinForgeAdapter:
                 pass
         return "isotonic"
 
+    def verify_models_and_selftest(self) -> dict[str, Any]:
+        """Verify required model files exist, load cleanly, and pass sample prediction checks."""
+        models_dir = Path(self.aiml.models_dir)
+        tag = self._model_tag
+        errors: list[str] = []
+        models_out: list[dict[str, Any]] = []
+
+        # 1. Baseline RidgeCV check + known healthy prediction
+        b_path = models_dir / "baseline_ridge.joblib"
+        b_sha = _sha256_file(b_path)
+        b_loaded = False
+        b_ver = f"RidgeCV@{tag}" if b_path.is_file() else None
+        if not b_path.is_file():
+            errors.append(f"baseline_ridge missing: {b_path}")
+        else:
+            try:
+                loaded_b = self._baseline_cls.load(models_dir)
+                sample_df = pd.DataFrame([{"load": 0.7, "ambient_temp": 28.0}])
+                exp = loaded_b.expected(sample_df)
+                if exp.shape[0] != 1 or exp.shape[1] < 6:
+                    raise ValueError(f"unexpected baseline output shape {exp.shape}")
+                vals = exp.iloc[0].to_dict()
+                for k, v in vals.items():
+                    if not math.isfinite(float(v)):
+                        raise ValueError(f"non-finite baseline prediction for {k}")
+                if not (0.0 <= float(vals.get("vibration", 0.0)) <= 60.0 and 0.0 <= float(vals.get("flow_rate", 0.0)) <= 1000.0):
+                    raise ValueError("baseline prediction out of physical pump range")
+                b_loaded = True
+            except Exception as exc:
+                errors.append(f"baseline_ridge failed self-test ({b_path}): {exc}")
+        models_out.append({"name": "baseline_ridge", "loaded": b_loaded, "version": b_ver, "sha256": b_sha})
+
+        # 2. Fault Classifier check + sample prediction
+        c_path = models_dir / "fault_classifier.joblib"
+        c_sha = _sha256_file(c_path)
+        c_loaded = False
+        c_ver = f"HistGB-9m@{tag}" if c_path.is_file() else None
+        clf = getattr(self.aiml, "fault_classifier", None)
+        if not c_path.is_file():
+            errors.append(f"fault_classifier missing: {c_path}")
+        elif clf is None or not getattr(clf, "is_fitted", False):
+            errors.append(f"fault_classifier failed to load cleanly from {c_path}")
+        else:
+            try:
+                sample_z = {s: 0.0 for s in ("vibration", "bearing_temp", "motor_temp", "suction_pressure", "discharge_pressure", "flow_rate", "motor_current")}
+                probs = clf.predict_proba_dict(sample_z)
+                if not probs:
+                    raise ValueError("classifier returned empty class probabilities")
+                total_p = sum(float(v) for v in probs.values())
+                if not (0.95 <= total_p <= 1.05) or any(not (0.0 <= float(v) <= 1.0) for v in probs.values()):
+                    raise ValueError(f"invalid classifier probability distribution sum={total_p}")
+                c_loaded = True
+            except Exception as exc:
+                errors.append(f"fault_classifier failed self-test ({c_path}): {exc}")
+        models_out.append({"name": "fault_classifier", "loaded": c_loaded, "version": c_ver, "sha256": c_sha})
+
+        # 3. CQR RUL Forecaster check + sample prediction
+        r_path = models_dir / "rul_forecaster.joblib"
+        r_sha = _sha256_file(r_path)
+        r_loaded = False
+        fc = getattr(self.aiml, "rul_forecaster", None)
+        cal_method = getattr(getattr(fc, "risk_calibrator", None), "method", self._risk_cal) if fc is not None else self._risk_cal
+        r_ver = f"CQR-P25-{cal_method}@{tag}" if r_path.is_file() else None
+        if not r_path.is_file():
+            errors.append(f"rul_forecaster missing: {r_path}")
+        elif fc is None or not getattr(fc, "is_fitted", False):
+            errors.append(f"rul_forecaster failed to load cleanly from {r_path}")
+        else:
+            try:
+                pred = fc.predict(np.linspace(0.18, 0.45, 90), sample_seconds=60.0, component="bearing")
+                for key in ("rul_h", "rul_low_h", "rul_high_h", "risk_in_horizon"):
+                    if key not in pred or not math.isfinite(float(pred[key])):
+                        raise ValueError(f"invalid forecaster output key {key}")
+                if not (0.0 <= pred["rul_low_h"] <= pred["rul_h"] <= pred["rul_high_h"]):
+                    raise ValueError("forecaster RUL quantiles unordered")
+                if not (0.0 <= pred["risk_in_horizon"] <= 1.0):
+                    raise ValueError("forecaster risk out of [0, 1]")
+                r_loaded = True
+            except Exception as exc:
+                errors.append(f"rul_forecaster failed self-test ({r_path}): {exc}")
+        models_out.append({"name": "rul_forecaster", "loaded": r_loaded, "version": r_ver, "sha256": r_sha})
+
+        return {
+            "ok": all(m["loaded"] for m in models_out) and len(errors) == 0,
+            "errors": errors,
+            "models": models_out,
+            "scikit_learn": sklearn.__version__,
+            "numpy": np.__version__,
+        }
+
     def engine_info(self) -> dict[str, Any]:
         fc = getattr(self.aiml, "rul_forecaster", None)
         clf = getattr(self.aiml, "fault_classifier", None)
         forecaster_loaded = bool(fc is not None and getattr(fc, "is_fitted", False))
         classifier_loaded = bool(clf is not None and getattr(clf, "is_fitted", False))
-        is_fallback = not (forecaster_loaded and classifier_loaded)
+        is_fallback = not (self._baseline_file_loaded and forecaster_loaded and classifier_loaded)
         tag = self._model_tag
         cal_method = getattr(getattr(fc, "risk_calibrator", None), "method", self._risk_cal) if forecaster_loaded else "fallback"
         return {

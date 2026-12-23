@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import yaml
 from pydantic import BaseModel, Field, field_validator
@@ -39,7 +39,9 @@ class Settings(BaseModel):
     host: str = "0.0.0.0"
     port: int = Field(8000, ge=1, le=65535)
     log_level: str = "INFO"
-    engine: str = Field("simulated", pattern="^(simulated|twinforge)$")
+    engine: str = Field("twinforge", pattern="^(twinforge|fallback)$")
+    models_dir: Optional[str] = None
+    allow_degraded: bool = False
     seed: int = 42
     autostart: bool = True
     tick_seconds: float = Field(1.0, gt=0)
@@ -96,6 +98,8 @@ def load_settings(path: str | os.PathLike | None = None, env: dict[str, str] | N
         key = f"TWINFORGE_{name.upper()}"
         if key in env and name not in ("thresholds", "costs"):
             data[name] = _coerce(env[key], getattr(base, name))
+    if "ALLOW_DEGRADED" in env and "TWINFORGE_ALLOW_DEGRADED" not in env:
+        data["allow_degraded"] = _coerce(env["ALLOW_DEGRADED"], False)
     return Settings(**data)
 
 

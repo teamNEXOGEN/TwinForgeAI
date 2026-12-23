@@ -17,7 +17,7 @@ router = APIRouter(tags=["admin"])
 _STARTED = time.time()
 
 
-@router.get("/health", summary="Liveness and basic status")
+@router.get("/health", summary="Liveness, engine/model verification status, and dependency versions")
 def health(
     settings: Settings = Depends(get_settings),
     engine: EngineService = Depends(get_engine),
@@ -25,14 +25,21 @@ def health(
     manager: ConnectionManager = Depends(get_manager),
 ):
     s = engine.current()
+    details = engine.health_report()
     db_ok = repo.db.ping()
-    return {
-        "status": "ok" if db_ok else "degraded",
-        "mode": s.get("engine_mode", settings.engine),
-        "engine_mode": s.get("engine_mode", settings.engine),
-        "is_fallback": bool(s.get("is_fallback", False)),
+    uptime = round(time.time() - _STARTED, 1)
+    status = "degraded" if (not db_ok or details["degraded"]) else "ok"
+    payload = {
+        "status": status,
+        "engine": details["engine"],
+        "mode": s.get("engine_mode", details["engine"]),
+        "engine_mode": s.get("engine_mode", details["engine"]),
+        "is_fallback": bool(s.get("is_fallback", False)) or details["degraded"],
         "forecaster_loaded": bool(s.get("forecaster_loaded", False)),
+        "models": details["models"],
         "model_versions": s.get("model_versions", {}),
+        "scikit_learn": details["scikit_learn"],
+        "numpy": details["numpy"],
         "twin_clock": s.get("twin_clock", ""),
         "speed": s.get("speed", engine.playback.speed),
         "version": settings.version,
@@ -40,8 +47,12 @@ def health(
         "tick": s["tick"],
         "playing": engine.playback.playing,
         "ws_clients": manager.count,
-        "uptime_s": round(time.time() - _STARTED, 1),
+        "uptime": uptime,
+        "uptime_s": uptime,
     }
+    if details["errors"]:
+        payload["degraded_reasons"] = details["errors"]
+    return payload
 
 
 @router.get("/admin/stats", summary="Storage, latency, and AI/ML agent status statistics")
@@ -57,10 +68,10 @@ def stats(engine: EngineService = Depends(get_engine), repo: Repository = Depend
 
 
 class EngineSwitchRequest(BaseModel):
-    mode: Literal["twinforge", "fallback", "simulated"]
+    mode: Literal["twinforge", "fallback"]
 
 
-@router.post("/admin/engine", summary="Switch active engine mode ('twinforge', 'fallback', or 'simulated') immediately")
+@router.post("/admin/engine", summary="Switch active engine mode ('twinforge' or 'fallback') immediately")
 async def switch_engine(
     body: EngineSwitchRequest,
     engine: EngineService = Depends(get_engine),

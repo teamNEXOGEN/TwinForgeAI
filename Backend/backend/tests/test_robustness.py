@@ -55,13 +55,14 @@ def _cors(client):
 
 def test_health_reports_db_and_engine(client):
     h = client.get("/api/health").json()
-    assert h["status"] == "ok" and h["db"] == "ok" and h["mode"] == "simulated"
+    assert h["status"] == "ok" and h["db"] == "ok" and h["engine"] == "twinforge"
 
 
-def test_twinforge_engine_can_be_selected():
-    """engine: twinforge now builds the real AiMl adapter (it used to fail until the adapter existed)."""
+def test_fallback_engine_can_be_selected():
+    """engine: fallback builds the explicit standalone simulator."""
     from app.main import create_app
     from app.config import Settings
     from fastapi.testclient import TestClient
-    with TestClient(create_app(Settings(db_path=":memory:", autostart=False, engine="twinforge"))) as c:
-        assert c.get("/api/health").json()["status"] == "ok"
+    with TestClient(create_app(Settings(db_path=":memory:", autostart=False, engine="fallback"))) as c:
+        h = c.get("/api/health").json()
+        assert h["status"] == "ok" and h["engine"] == "fallback"

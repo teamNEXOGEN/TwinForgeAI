@@ -5,6 +5,7 @@ Run from the repository root:   uvicorn app.main:app --app-dir backend --port 80
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import os
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -41,6 +42,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         latency = app.state.latency
         manager = ConnectionManager()
         engine = EngineService(settings, repo, latency)
+        report = engine.run_startup_self_test()
+        if settings.engine == "twinforge" and not report["ok"]:
+            allow_degraded = bool(
+                settings.allow_degraded
+                or os.environ.get("ALLOW_DEGRADED", "").lower() in ("1", "true", "yes")
+            )
+            err_msg = "; ".join(report["errors"]) or "required model missing or failed self-test"
+            if not allow_degraded:
+                log.critical("Startup aborted: %s", err_msg)
+                db.close()
+                raise RuntimeError(f"Model self-test failed: {err_msg}. Set ALLOW_DEGRADED=1 to start degraded.")
+            log.error("Model self-test failed (%s); continuing in degraded mode (ALLOW_DEGRADED=1)", err_msg)
+            engine.repo.add_event("warning", f"Started in degraded mode: {err_msg}")
         engine.repo.add_event("info", f"Backend started (engine: {settings.engine}, seed {settings.seed})")
         replay = ReplayService(engine, manager, settings)
         app.state.repo, app.state.manager, app.state.engine, app.state.replay = repo, manager, engine, replay

@@ -8,7 +8,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
+from pathlib import Path
 from typing import Any, Optional, Protocol
+
+import numpy as np
+import sklearn
 
 from ..config import Settings
 from ..core.errors import AppError, NotFoundError
@@ -16,7 +20,7 @@ from ..core.logging import get_logger
 from ..core.middleware import LatencyTracker
 from ..storage.repository import Repository
 from .simulated_engine import SimulatedEngine
-from .twinforge_adapter import TwinForgeAdapter
+from .twinforge_adapter import TwinForgeAdapter, inspect_model_artifacts
 
 log = get_logger("engine")
 
@@ -61,15 +65,15 @@ LEVEL = {"normal": "info", "warning": "warning", "critical": "critical"}
 
 
 def build_engine(settings: Settings) -> EngineProtocol:
-    kwargs = dict(
+    kwargs: dict[str, Any] = dict(
         seed=settings.seed,
         history_size=settings.history_size,
         costs=settings.costs.model_dump(),
         thresholds=settings.thresholds.model_dump(),
     )
-    if settings.engine == "simulated":
+    if settings.engine == "fallback":
         return SimulatedEngine(**kwargs)
-    return TwinForgeAdapter(**kwargs)
+    return TwinForgeAdapter(**kwargs, models_dir=settings.models_dir)
 
 
 class EngineService:
@@ -79,36 +83,73 @@ class EngineService:
         self.latency = latency
         self.engine = engine or build_engine(settings)
         self._saved_forecaster: Any = None
+        self.startup_degraded: bool = False
+        self.startup_errors: list[str] = []
         self.playback = PlaybackState(playing=settings.autostart, speed=settings.default_speed)
         self._last_status = self.engine.current()["status"]
         self._flagged: set[str] = set()
         self._trip_logged = self.engine.current().get("pump_state") == "tripped"
 
+    def run_startup_self_test(self) -> dict[str, Any]:
+        """Validate AI/ML models and prediction ranges when using twinforge engine."""
+        if isinstance(self.engine, TwinForgeAdapter):
+            report = self.engine.verify_models_and_selftest()
+            self.startup_degraded = not report["ok"]
+            self.startup_errors = list(report["errors"])
+            return report
+        models_dir = Path(self.settings.models_dir) if self.settings.models_dir else (Path(__file__).resolve().parents[4] / "models")
+        return {
+            "ok": True,
+            "errors": [],
+            "models": inspect_model_artifacts(models_dir),
+            "scikit_learn": sklearn.__version__,
+            "numpy": np.__version__,
+        }
+
+    def health_report(self) -> dict[str, Any]:
+        """Return live engine mode, per-model loaded/version/sha256, and runtime versions."""
+        info = self._engine_meta()
+        if isinstance(self.engine, TwinForgeAdapter):
+            rep = self.engine.verify_models_and_selftest()
+            degraded = self.startup_degraded or (not rep["ok"])
+            errors = list(dict.fromkeys([*self.startup_errors, *rep["errors"]]))
+            return {
+                "engine": "twinforge",
+                "degraded": degraded,
+                "errors": errors,
+                "models": rep["models"],
+                "scikit_learn": rep["scikit_learn"],
+                "numpy": rep["numpy"],
+            }
+        models_dir = Path(self.settings.models_dir) if self.settings.models_dir else (Path(__file__).resolve().parents[4] / "models")
+        return {
+            "engine": info.get("engine_mode", "fallback"),
+            "degraded": self.startup_degraded,
+            "errors": list(self.startup_errors),
+            "models": inspect_model_artifacts(models_dir),
+            "scikit_learn": sklearn.__version__,
+            "numpy": np.__version__,
+        }
+
     def switch_engine(self, mode: str) -> dict[str, Any]:
-        """Switch live backend engine mode ('twinforge', 'fallback', or 'simulated') immediately."""
-        if mode not in ("twinforge", "fallback", "simulated"):
-            raise AppError(f"unknown engine mode '{mode}'. Valid: twinforge, fallback, simulated")
+        """Switch live backend engine mode ('twinforge' or 'fallback') immediately."""
+        if mode not in ("twinforge", "fallback"):
+            raise AppError(f"unknown engine mode '{mode}'. Valid: twinforge, fallback")
         kwargs = dict(
             seed=self.settings.seed,
             history_size=self.settings.history_size,
             costs=self.settings.costs.model_dump(),
             thresholds=self.settings.thresholds.model_dump(),
         )
-        if mode == "simulated":
+        if mode == "fallback":
             self.engine = SimulatedEngine(**kwargs)
             self._saved_forecaster = None
         else:
             if not isinstance(self.engine, TwinForgeAdapter):
-                self.engine = TwinForgeAdapter(**kwargs)
+                self.engine = TwinForgeAdapter(**kwargs, models_dir=self.settings.models_dir)
                 self._saved_forecaster = None
-            aiml = self.engine.aiml
-            if mode == "fallback":
-                if getattr(aiml, "rul_forecaster", None) is not None:
-                    self._saved_forecaster = aiml.rul_forecaster
-                aiml.rul_forecaster = None
-            else:
-                if getattr(aiml, "rul_forecaster", None) is None and self._saved_forecaster is not None:
-                    aiml.rul_forecaster = self._saved_forecaster
+            elif getattr(self.engine.aiml, "rul_forecaster", None) is None and self._saved_forecaster is not None:
+                self.engine.aiml.rul_forecaster = self._saved_forecaster
                 self._saved_forecaster = None
         self._flagged.clear()
         self._last_status = self.engine.current()["status"]

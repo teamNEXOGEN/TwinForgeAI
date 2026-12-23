@@ -204,13 +204,13 @@ class SimulatedEngine:
     def engine_info(self) -> dict[str, Any]:
         twin_dt = datetime(2027, 1, 1, tzinfo=timezone.utc) + timedelta(hours=self.sim.tick * HOURS_PER_TICK)
         return {
-            "engine_mode": "simulated",
+            "engine_mode": "fallback",
             "is_fallback": True,
             "forecaster_loaded": False,
             "model_versions": {
-                "baseline": "physics-sim",
+                "baseline": "physics-fallback",
                 "classifier": "signature-rule",
-                "forecaster": "theilsen-sim",
+                "forecaster": "theilsen-fallback",
             },
             "twin_clock": twin_dt.isoformat(),
         }

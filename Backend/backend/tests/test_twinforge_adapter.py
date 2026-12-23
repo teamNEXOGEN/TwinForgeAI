@@ -81,13 +81,10 @@ class TestTwinForgeBackendIntegration(unittest.TestCase):
         self.assertFalse(recov_snap["is_fallback"])
         self.assertTrue(recov_snap["forecaster_loaded"])
 
-        # Runtime engine switch API method reflects fallback/simulated/twinforge immediately
+        # Runtime engine switch API method reflects fallback/twinforge immediately
         fb_via_switch = svc.switch_engine("fallback")
         self.assertEqual(fb_via_switch["engine_mode"], "fallback")
         self.assertTrue(fb_via_switch["is_fallback"])
-        sim_via_switch = svc.switch_engine("simulated")
-        self.assertEqual(sim_via_switch["engine_mode"], "simulated")
-        self.assertTrue(sim_via_switch["is_fallback"])
         restored = svc.switch_engine("twinforge")
         self.assertEqual(restored["engine_mode"], "twinforge")
         self.assertFalse(restored["is_fallback"])

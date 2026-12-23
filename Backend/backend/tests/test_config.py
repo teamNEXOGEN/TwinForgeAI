@@ -5,7 +5,12 @@ from app.config import Settings, load_settings
 
 def test_defaults_when_file_missing(tmp_path):
     s = load_settings(tmp_path / "nope.yaml", env={})
-    assert s.port == 8000 and s.engine == "simulated"
+    assert s.port == 8000 and s.engine == "twinforge"
+
+
+def test_explicit_fallback_and_allow_degraded_env(tmp_path):
+    s = load_settings(tmp_path / "nope.yaml", env={"TWINFORGE_ENGINE": "fallback", "ALLOW_DEGRADED": "1"})
+    assert s.engine == "fallback" and s.allow_degraded is True
 
 
 def test_yaml_values_loaded(tmp_path):
@@ -35,6 +40,8 @@ def test_bad_values_give_clear_errors(tmp_path):
 def test_unknown_engine_and_threshold_order_rejected():
     with pytest.raises(Exception):
         Settings(engine="magic")
+    with pytest.raises(Exception):
+        Settings(engine="simulated")
     with pytest.raises(Exception):
         Settings(thresholds={"warning_risk": 0.8, "critical_risk": 0.5})
 

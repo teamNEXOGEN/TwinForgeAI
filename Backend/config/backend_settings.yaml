@@ -8,8 +8,9 @@ host: 0.0.0.0
 port: 8000
 log_level: INFO
 
-# Engine behind the API: "simulated" (built-in, runs standalone) or "twinforge" (src/twinforge, AiMl)
+# Engine behind the API: "twinforge" (default real AI/ML engine) or "fallback" (explicit simplified standalone simulator)
 engine: twinforge
+allow_degraded: false
 seed: 42                    # reproducible simulation / baseline training
 
 # Live loop
