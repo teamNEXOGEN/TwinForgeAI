@@ -16,6 +16,7 @@ seed: 42                    # reproducible simulation / baseline training
 # Live loop
 autostart: true             # start streaming on boot
 tick_seconds: 1.0           # wall-clock seconds per tick at speed 1
+samples_per_tick: 30        # 60 s samples ingested per UI tick (30 twin-minutes per tick)
 default_speed: 1.0
 min_speed: 0.25
 max_speed: 10.0

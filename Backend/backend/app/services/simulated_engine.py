@@ -160,18 +160,53 @@ class TruthLog:
         self.rows.clear()
         self.episodes.clear()
 
-    def add(self, *, tick, episode, scenario, truth_rul, progress, fault_active, pred, detected, warned):
-        self.rows.append({"tick": tick, "episode": episode, "scenario": scenario, "truth_rul": truth_rul, "progress": progress,
-                          "fault_active": fault_active, "p10": pred["p10"], "p50": pred["p50"], "p90": pred["p90"],
-                          "detected": detected, "warned": warned})
+    def add(
+        self,
+        *,
+        tick,
+        episode,
+        scenario,
+        truth_rul,
+        progress,
+        fault_active,
+        pred,
+        detected,
+        warned,
+        has_rul: bool = True,
+        twin_hours: Optional[float] = None,
+    ):
+        self.rows.append({
+            "tick": tick,
+            "episode": episode,
+            "scenario": scenario,
+            "truth_rul": truth_rul,
+            "progress": progress,
+            "fault_active": fault_active,
+            "p10": pred["p10"],
+            "p50": pred["p50"],
+            "p90": pred["p90"],
+            "detected": detected,
+            "warned": warned,
+            "has_rul": has_rul,
+            "twin_hours": twin_hours,
+        })
         ep = self.episodes.get(episode)
         if ep is None and fault_active:
-            ep = self.episodes[episode] = {"start": tick, "first_detect": None, "first_warn": None}
+            ep = self.episodes[episode] = {
+                "start": tick,
+                "start_h": twin_hours,
+                "first_detect": None,
+                "first_detect_h": None,
+                "first_warn": None,
+                "first_warn_h": None,
+            }
         if ep:
             if detected and ep["first_detect"] is None and progress >= 0.0:
                 ep["first_detect"] = tick
+                ep["first_detect_h"] = twin_hours
             if warned and ep["first_warn"] is None:
                 ep["first_warn"] = tick
+                ep["first_warn_h"] = twin_hours
 
 
 @dataclass
@@ -202,7 +237,10 @@ class SimulatedEngine:
         return self.sim.episode
 
     def engine_info(self) -> dict[str, Any]:
-        twin_dt = datetime(2027, 1, 1, tzinfo=timezone.utc) + timedelta(hours=self.sim.tick * HOURS_PER_TICK)
+        twin_h = round(self.sim.tick * HOURS_PER_TICK, 4)
+        twin_dt = datetime(2027, 1, 1, tzinfo=timezone.utc) + timedelta(hours=twin_h)
+        scenario_h = round(max(0, self.sim.tick - self.sim.start) * HOURS_PER_TICK, 4)
+        iso = twin_dt.isoformat()
         return {
             "engine_mode": "fallback",
             "is_fallback": True,
@@ -212,7 +250,8 @@ class SimulatedEngine:
                 "classifier": "signature-rule",
                 "forecaster": "theilsen-fallback",
             },
-            "twin_clock": twin_dt.isoformat(),
+            "twin_clock": iso,
+            "twin_time": {"iso": iso, "hours": scenario_h},
         }
 
     def scenarios(self, include_extended: bool = False) -> list[str]:
@@ -459,9 +498,14 @@ class SimulatedEngine:
         # 9. remaining useful life with uncertainty (trend of severity)
         rul = self._rul(worst)
 
+        twin_dt = datetime(2027, 1, 1, tzinfo=timezone.utc) + timedelta(hours=tick * HOURS_PER_TICK)
+        twin_iso = twin_dt.isoformat()
+        twin_h = round(max(0, tick - self.sim.start) * HOURS_PER_TICK, 4)
         state = {
-            "ts": now_ms, "tick": tick, "scenario": scenario, "status": status, "health_score": round(health_score, 3),
-            "anomaly_score": round(anomaly, 3), "risk": round(risk, 3), "rul_hours": rul,
+            "ts": now_ms, "tick": tick, "twin_clock": twin_iso, "twin_time": {"iso": twin_iso, "hours": twin_h},
+            "scenario": scenario, "status": status, "health_score": round(health_score, 3),
+            "health_index": round(health_score, 3),
+            "anomaly_score": round(anomaly, 3), "risk": round(risk, 3), "risk_24h": None, "rul_hours": rul,
             "telemetry": {**{k: (None if measured.get(k) is None else round(measured[k], 3)) for k in SENSOR_KEYS},
                           "speed_rpm": round(speed_rpm, 1), "ambient_temp_c": round(ambient, 1), "load_pct": round(load, 1)},
             "expected": {k: round(v, 3) for k, v in expected.items()}, "quality": quality, "components": components,

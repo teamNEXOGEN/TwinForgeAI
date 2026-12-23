@@ -178,13 +178,23 @@ class Baseline:
                 else:
                     X[col] = np.nan
         X = X[self.feature_names]
-        ok = X.notna().all(axis=1)
-        out = pd.DataFrame(np.nan, index=df.index, columns=self.signals)
-        if ok.any():
-            X_ok = X.loc[ok].to_numpy(dtype=float)
+        X_arr = X.to_numpy(dtype=float)
+        ok_arr = ~np.isnan(X_arr).any(axis=1)
+        n_rows = len(df)
+        out_cols: dict[str, np.ndarray] = {}
+        if ok_arr.all():
             for sig in self.signals:
-                out.loc[ok, sig] = self.models[sig].predict(X_ok)
-        return out
+                out_cols[sig] = np.asarray(self.models[sig].predict(X_arr), dtype=float)
+        elif ok_arr.any():
+            X_ok = X_arr[ok_arr]
+            for sig in self.signals:
+                arr = np.full(n_rows, np.nan, dtype=float)
+                arr[ok_arr] = self.models[sig].predict(X_ok)
+                out_cols[sig] = arr
+        else:
+            for sig in self.signals:
+                out_cols[sig] = np.full(n_rows, np.nan, dtype=float)
+        return pd.DataFrame(out_cols, index=df.index)
 
     def residuals(self, df: pd.DataFrame) -> pd.DataFrame:
         """Compute measured minus expected residuals for each health signal."""

@@ -43,18 +43,26 @@ def causal_cusum(
     builds evidence up to `cap`, while quiescent periods decay toward zero.
     """
     threshold = float(baseline_slack) + float(k)
+    gain_f = float(gain)
+    cap_f = float(cap)
     arr = np.abs(z_smooth.fillna(0.0).to_numpy(dtype=float))
-    out = np.zeros_like(arr, dtype=float)
-    state = np.zeros(arr.shape[1], dtype=float)
-    for t in range(arr.shape[0]):
-        delta = np.where(
-            arr[t] > threshold,
-            gain * (arr[t] - threshold),
-            -0.45,
-        )
-        state = np.clip(state + delta, 0.0, float(cap))
-        out[t] = state
-    return pd.DataFrame(out, index=z_smooth.index, columns=z_smooth.columns)
+    n_rows, n_cols = arr.shape
+    rows = arr.tolist()
+    state = [0.0] * n_cols
+    out_rows: list[list[float]] = [None] * n_rows  # type: ignore[list-item]
+    for t, r in enumerate(rows):
+        row_out = [0.0] * n_cols
+        for j in range(n_cols):
+            v = r[j]
+            s_j = state[j] + (gain_f * (v - threshold) if v > threshold else -0.45)
+            if s_j < 0.0:
+                s_j = 0.0
+            elif s_j > cap_f:
+                s_j = cap_f
+            state[j] = s_j
+            row_out[j] = s_j
+        out_rows[t] = row_out
+    return pd.DataFrame(np.asarray(out_rows, dtype=float), index=z_smooth.index, columns=z_smooth.columns)
 
 
 def score(
@@ -84,27 +92,34 @@ def score(
     # while staying near zero under steady or smoothly varying healthy loads.
     z_vol = (z_raw.rolling(smooth, min_periods=min_periods).std().fillna(0.0) - 2.4).clip(lower=0.0) * 1.4
 
-    out = pd.DataFrame(index=residuals.index)
+    z_arr = z.to_numpy(dtype=float)
+    zcs_arr = z_cusum.to_numpy(dtype=float)
+    zv_arr = z_vol.to_numpy(dtype=float)
+    col_idx = {col: idx for idx, col in enumerate(sig_names)}
+
+    out_cols: dict[str, np.ndarray] = {}
+    n_rows = len(residuals)
     for comp, spec in profile["components"].items():
-        comp_signals = [s for s in spec.get("signals", []) if s in z.columns]
-        if not comp_signals:
-            out[comp] = np.nan
+        idxs = [col_idx[s] for s in spec.get("signals", []) if s in col_idx]
+        if not idxs:
+            out_cols[comp] = np.full(n_rows, np.nan, dtype=float)
             continue
 
-        zc = z[comp_signals]
-        zcs = z_cusum[comp_signals]
-        zv = z_vol[comp_signals]
-        z_uni = np.maximum(np.maximum(zc.abs().max(axis=1), zv.max(axis=1)), zcs.max(axis=1))
-        valid_count = zc.notna().sum(axis=1)
-        if len(comp_signals) >= 2:
-            sum_sq = zc.fillna(0.0).pow(2).sum(axis=1) + zv.pow(2).sum(axis=1)
-            denom = 1.0 + 0.25 * (valid_count - 1).clip(lower=0)
-            z_multi = 1.55 * np.sqrt(sum_sq / denom)
-            z_multi = z_multi.where(valid_count > 0, np.nan)
-            out[comp] = np.maximum(z_uni, z_multi)
+        zc_a = z_arr[:, idxs]
+        zcs_a = zcs_arr[:, idxs]
+        zv_a = zv_arr[:, idxs]
+        valid_count = np.sum(~np.isnan(zc_a), axis=1)
+        zc_filled = np.where(np.isnan(zc_a), 0.0, zc_a)
+        zc_abs_max = np.where(valid_count > 0, np.max(np.abs(zc_filled), axis=1), np.nan)
+        z_uni = np.maximum(np.maximum(zc_abs_max, np.max(zv_a, axis=1)), np.max(zcs_a, axis=1))
+        if len(idxs) >= 2:
+            sum_sq = np.sum(zc_filled * zc_filled, axis=1) + np.sum(zv_a * zv_a, axis=1)
+            denom = 1.0 + 0.25 * np.maximum(valid_count - 1, 0)
+            z_multi = np.where(valid_count > 0, 1.55 * np.sqrt(sum_sq / denom), np.nan)
+            out_cols[comp] = np.maximum(z_uni, z_multi)
         else:
-            out[comp] = z_uni
-    return out
+            out_cols[comp] = z_uni
+    return pd.DataFrame(out_cols, index=residuals.index)
 
 
 def signed_z_scores(

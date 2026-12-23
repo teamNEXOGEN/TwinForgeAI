@@ -38,32 +38,44 @@ def degradation_index(
     0 = expected behaviour, 1 = deviation has reached the stated functional limit.
     Supports optional `limit_direction` ('high' or 'low') per signal, defaulting to |r|.
     """
-    out = pd.DataFrame(index=residuals.index)
+    import numpy as np
+
+    if residuals.empty:
+        return pd.DataFrame(index=residuals.index, columns=list(profile["components"].keys()), dtype=float)
+
     signals_cfg = profile["signals"]
-
-    for comp, spec in profile["components"].items():
-        parts: list[pd.Series] = []
-        for s in spec.get("signals", []):
-            if s not in residuals or s not in signals_cfg or "limit_delta" not in signals_cfg[s]:
-                continue
-            limit_delta = float(signals_cfg[s]["limit_delta"])
-            direction = signals_cfg[s].get("limit_direction")
-            if direction == "high":
-                ratio = residuals[s].clip(lower=0.0) / limit_delta
-            elif direction == "low":
-                ratio = (-residuals[s]).clip(lower=0.0) / limit_delta
-            else:
-                ratio = residuals[s].abs() / limit_delta
-            parts.append(ratio)
-
-        if not parts:
-            out[comp] = float("nan")
+    ratios: dict[str, np.ndarray] = {}
+    for sig, spec in signals_cfg.items():
+        if sig not in residuals or not isinstance(spec, Mapping) or "limit_delta" not in spec:
             continue
+        arr = residuals[sig].to_numpy(dtype=float)
+        limit_delta = float(spec["limit_delta"])
+        direction = spec.get("limit_direction")
+        if direction == "high":
+            ratios[sig] = np.clip(arr, 0.0, None) / limit_delta
+        elif direction == "low":
+            ratios[sig] = np.clip(-arr, 0.0, None) / limit_delta
+        else:
+            ratios[sig] = np.abs(arr) / limit_delta
 
-        worst = pd.concat(parts, axis=1).max(axis=1)
-        out[comp] = worst.rolling(30, min_periods=10).median()
+    worst_cols: dict[str, np.ndarray] = {}
+    nan_comps: list[str] = []
+    for comp, spec in profile["components"].items():
+        parts = [ratios[s] for s in spec.get("signals", []) if s in ratios]
+        if not parts:
+            nan_comps.append(comp)
+            continue
+        stacked = np.vstack(parts)
+        all_nan = np.all(np.isnan(stacked), axis=0)
+        stacked_safe = np.where(np.isnan(stacked), -np.inf, stacked)
+        worst_arr = np.max(stacked_safe, axis=0)
+        worst_arr[all_nan] = np.nan
+        worst_cols[comp] = worst_arr
 
-    return out
+    out = pd.DataFrame(worst_cols, index=residuals.index).rolling(30, min_periods=10).median()
+    for comp in nan_comps:
+        out[comp] = float("nan")
+    return out[list(profile["components"].keys())]
 
 
 def forecast(

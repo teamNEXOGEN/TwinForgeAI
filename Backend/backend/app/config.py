@@ -45,6 +45,7 @@ class Settings(BaseModel):
     seed: int = 42
     autostart: bool = True
     tick_seconds: float = Field(1.0, gt=0)
+    samples_per_tick: int = Field(30, ge=1, le=240)
     default_speed: float = Field(1.0, gt=0)
     min_speed: float = Field(0.25, gt=0)
     max_speed: float = Field(10.0, gt=0)

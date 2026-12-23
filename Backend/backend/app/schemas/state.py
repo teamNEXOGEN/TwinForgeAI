@@ -81,6 +81,7 @@ class TwinState(BaseModel):
     forecaster_loaded: bool = False
     model_versions: dict[str, str] = {}
     twin_clock: str = ""
+    twin_time: Optional[dict[str, float | str]] = None
 
 
 class GraphNode(BaseModel):

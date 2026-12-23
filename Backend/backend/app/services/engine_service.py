@@ -73,7 +73,7 @@ def build_engine(settings: Settings) -> EngineProtocol:
     )
     if settings.engine == "fallback":
         return SimulatedEngine(**kwargs)
-    return TwinForgeAdapter(**kwargs, models_dir=settings.models_dir)
+    return TwinForgeAdapter(**kwargs, models_dir=settings.models_dir, samples_per_tick=settings.samples_per_tick)
 
 
 class EngineService:
@@ -146,7 +146,7 @@ class EngineService:
             self._saved_forecaster = None
         else:
             if not isinstance(self.engine, TwinForgeAdapter):
-                self.engine = TwinForgeAdapter(**kwargs, models_dir=self.settings.models_dir)
+                self.engine = TwinForgeAdapter(**kwargs, models_dir=self.settings.models_dir, samples_per_tick=self.settings.samples_per_tick)
                 self._saved_forecaster = None
             elif getattr(self.engine.aiml, "rul_forecaster", None) is None and self._saved_forecaster is not None:
                 self.engine.aiml.rul_forecaster = self._saved_forecaster
@@ -189,6 +189,10 @@ class EngineService:
             "forecaster_loaded": bool(info.get("forecaster_loaded", False)),
             "model_versions": dict(info.get("model_versions", {})),
             "twin_clock": state.get("twin_clock") or info.get("twin_clock", ""),
+            "twin_time": state.get("twin_time") or info.get("twin_time") or {
+                "iso": state.get("twin_clock") or info.get("twin_clock", ""),
+                "hours": 0.0,
+            },
         }
 
     def current(self) -> dict:

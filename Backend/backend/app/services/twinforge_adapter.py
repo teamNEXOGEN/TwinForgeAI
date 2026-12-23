@@ -29,9 +29,7 @@ from .pump_trip import (
 )
 from .simulated_engine import (
     FAULTS,
-    FAULT_TICKS,
     GRAPH,
-    HOURS_PER_TICK,
     NOMINAL_LIFE_H,
     NOTE_TRUTH,
     SAMPLE_SECONDS,
@@ -110,6 +108,13 @@ _QUALITY_MAP = {
     "out_of_range": "dropout",
     "drift": "drift",
 }
+_EXTRA_QUALITY_MAP = {
+    "ok": "ok",
+    "stuck": "stuck",
+    "missing": "missing",
+    "out_of_range": "missing",
+    "drift": "drift",
+}
 
 
 def _clamp(v: float, lo: float, hi: float) -> float:
@@ -143,6 +148,20 @@ def inspect_model_artifacts(models_dir: Path, tag: str = "local") -> list[dict[s
     ]
 
 
+class _EpisodeScaleRng:
+    """Wrap numpy Generator so fault scale stays constant across batches while noise stays fresh."""
+
+    def __init__(self, rng: np.random.Generator, scale: np.ndarray) -> None:
+        self._rng = rng
+        self._scale = scale
+
+    def uniform(self, low: float = 0.0, high: float = 1.0, size: Any = None) -> np.ndarray:
+        return self._scale
+
+    def normal(self, loc: float = 0.0, scale: float = 1.0, size: Any = None) -> Any:
+        return self._rng.normal(loc, scale, size=size)
+
+
 class TwinForgeAdapter:
     """EngineProtocol adapter powered by `twinforge.Engine`, `PumpFaultClassifier`, `RULForecaster`, and `AgentService`."""
 
@@ -153,21 +172,38 @@ class TwinForgeAdapter:
         costs: Optional[dict[str, Any]] = None,
         thresholds: Optional[dict[str, Any]] = None,
         models_dir: Optional[str | Path] = None,
+        samples_per_tick: int = 30,
+        warmup_h: float = 20.0,
+        fault_onset_h: float = 4.0,
+        episode_fail_h: float = 48.0,
+        anomaly_smooth: Optional[int] = None,
+        anomaly_persist: Optional[int] = None,
     ) -> None:
         ensure_aiml_src_on_path()
         from twinforge import Engine as AiMlEngine  # type: ignore
-        from twinforge.decide import optimize_maintenance_timing  # type: ignore
+        from twinforge.anomaly import diagnose_fault, trailing_z_std  # type: ignore
+        from twinforge.decide import optimize_maintenance_timing, recommend  # type: ignore
+        from twinforge.predict import trend as trend_mod  # type: ignore
         from twinforge.profile import load_profile  # type: ignore
-        from twinforge.simulate.faults import apply_pump_fault_effects  # type: ignore
+        from twinforge.simulate.faults import apply_pump_fault_effects, degradation_curve  # type: ignore
         from twinforge.simulate.pump_model import simulate_healthy_pump_signals  # type: ignore
         from twinforge.state.baseline import Baseline  # type: ignore
 
+        self._diagnose_fault = diagnose_fault
+        self._trailing_z_std = trailing_z_std
+        self._trend_forecast = trend_mod.forecast
+        self._recommend_fn = recommend
         self._apply_fault = apply_pump_fault_effects
+        self._degradation_curve = degradation_curve
         self._pump_steady = simulate_healthy_pump_signals
         self._optimize_timing = optimize_maintenance_timing
         self._baseline_cls = Baseline
 
         self.seed = int(seed)
+        self.samples_per_tick = max(1, int(samples_per_tick))
+        self.warmup_h = max(1.0, float(warmup_h))
+        self.fault_onset_h = max(0.5, float(fault_onset_h))
+        self.episode_fail_h = max(self.fault_onset_h + 1.0, float(episode_fail_h))
         self.costs = costs or {
             "planned_maintenance_usd": 4200,
             "planned_downtime_hours": 6,
@@ -176,9 +212,10 @@ class TwinForgeAdapter:
         }
         self.thr = thresholds or {"warning_risk": 0.30, "critical_risk": 0.70}
         self.profile = load_profile()
-        # Use responsive streaming persistence while preserving multivariate + CQR AI/ML models.
-        self.profile["anomaly"]["smooth"] = min(int(self.profile["anomaly"].get("smooth", 15)), 6)
-        self.profile["anomaly"]["persist"] = min(int(self.profile["anomaly"].get("persist", 10)), 4)
+        if anomaly_smooth is not None:
+            self.profile["anomaly"]["smooth"] = int(anomaly_smooth)
+        if anomaly_persist is not None:
+            self.profile["anomaly"]["persist"] = int(anomaly_persist)
 
         self.aiml = AiMlEngine(profile=self.profile, db=":memory:", models_dir=models_dir)
         self.agent_service = AgentService()
@@ -201,6 +238,12 @@ class TwinForgeAdapter:
         self._held_stuck: float | None = None
         self._last_telemetry: dict[str, float] = {}
         self._ts_cursor = datetime(2027, 1, 1, tzinfo=timezone.utc)
+        self._scenario_start_ts = self._ts_cursor
+        self._scenario_elapsed_min = 0
+        self._speed = 1.0
+        self._fault_scale = np.ones(4, dtype=float)
+        self._last_target_aiml = "bearing"
+        self._last_fc_aiml: dict[str, Any] = {}
         self._rng = random.Random(self.seed)
         self._np_rng = np.random.default_rng(self.seed)
         self.reset()
@@ -338,7 +381,12 @@ class TwinForgeAdapter:
                 "forecaster": f"CQR-P25-{cal_method}@{tag}" if forecaster_loaded else "theilsen-fallback",
             },
             "twin_clock": self._ts_cursor.isoformat(),
+            "twin_time": self._twin_time_dict(),
         }
+
+    def _twin_time_dict(self) -> dict[str, Any]:
+        hours = round(max(0.0, (self._ts_cursor - self._scenario_start_ts).total_seconds() / 3600.0), 4)
+        return {"iso": self._ts_cursor.isoformat(), "hours": hours}
 
     @property
     def episode(self) -> int:
@@ -368,6 +416,38 @@ class TwinForgeAdapter:
             for k, v in source.items()
         }
 
+    def _ingest_warmup_batch(self) -> None:
+        """Seed healthy 60s baseline history once before scenario t=0 without recording truth."""
+        n_w = int(round(self.warmup_h * 60))
+        if n_w <= 0:
+            self._scenario_start_ts = self._ts_cursor
+            return
+        t_w = np.arange(1, n_w + 1, dtype=float) / 60.0
+        load_w = np.clip(0.75 + 0.30 * np.sin(2.0 * np.pi * t_w / 24.0) + self._np_rng.normal(0.0, 0.03, n_w), 0.2, 1.45)
+        amb_w = 28.0 + 8.0 * np.sin(2.0 * np.pi * (t_w - 3.0) / 24.0) + self._np_rng.normal(0.0, 0.3, n_w)
+        sig_w = self._pump_steady(load_w, amb_w, self._np_rng)
+        rows_w: list[dict[str, Any]] = []
+        base_ts = self._ts_cursor
+        for i in range(n_w):
+            ts_i = base_ts + timedelta(seconds=60 * (i + 1))
+            r: dict[str, Any] = {
+                "timestamp": ts_i.isoformat(),
+                "load": float(load_w[i]),
+                "ambient_temp": float(amb_w[i]),
+            }
+            for k, arr in sig_w.items():
+                r[k] = float(arr[i])
+            rows_w.append(r)
+        self._ts_cursor = base_ts + timedelta(seconds=60 * n_w)
+        self._scenario_start_ts = self._ts_cursor
+        self.aiml.ingest(rows_w)
+        last_row = rows_w[-1]
+        self._last_telemetry = {
+            b_sig: round(float(last_row[a_sig]), 3)
+            for b_sig, a_sig in _SENSOR_TO_AIML.items()
+            if a_sig in last_row
+        }
+
     def reset(self) -> dict[str, Any]:
         self._episode += 1
         self._tick = 0
@@ -379,26 +459,36 @@ class TwinForgeAdapter:
         self._history.clear()
         self.truth.clear()
         self._ts_cursor = datetime(2027, 1, 1, tzinfo=timezone.utc)
+        self._scenario_elapsed_min = 0
+        self._fault_scale = np.ones(4, dtype=float)
+        self._last_target_aiml = "bearing"
+        self._last_fc_aiml = {}
         self._rng = random.Random(self.seed)
         self._np_rng = np.random.default_rng(self.seed)
         self.aiml.reset()
 
-        # Pre-seed a brief healthy buffer so rolling medians & Ridge residuals initialize cleanly.
-        for _ in range(8):
-            self._tick += 1
-            self._current = self._run_sim_step(record_truth=False)
+        self._ingest_warmup_batch()
+        self._tick += 1
+        self._current = self._run_sim_step(record_truth=False)
         return self._current
 
     def inject(self, name: str) -> dict[str, Any]:
         if name not in EXTENDED_SCENARIOS:
             raise KeyError(name)
+        vib_prev = self._last_telemetry.get("vibration_mm_s")
         self._episode += 1
         self._scenario = name
         self._start_tick = self._tick
         self._trip = None
-        self._held_stuck = self._last_telemetry.get("vibration_mm_s") if name == "sensor_stuck" else None
+        self._scenario_elapsed_min = 0
+        self._last_target_aiml = "bearing"
+        self._last_fc_aiml = {}
+        self._fault_scale = self._np_rng.uniform(0.85, 1.15, 4)
         self.aiml.reset()
-        # Keep rolling continuity visually on chart, advance 1 step in new scenario.
+        self._ingest_warmup_batch()
+        self._held_stuck = vib_prev if vib_prev is not None else self._last_telemetry.get("vibration_mm_s")
+        if name != "sensor_stuck":
+            self._held_stuck = None
         self._tick += 1
         self._current = self._run_sim_step(record_truth=True)
         return self._current
@@ -406,8 +496,15 @@ class TwinForgeAdapter:
     def step(self) -> dict[str, Any]:
         self._tick += 1
         if self._trip is not None:
+            self._ts_cursor += timedelta(seconds=60 * self.samples_per_tick)
+            self._scenario_elapsed_min += self.samples_per_tick
             # Pump has tripped: nothing runs any more, only temperatures decay.
-            self._current = stopped_state(self._current, tick=self._tick, scenario=self._scenario, trip=self._trip)
+            stopped = stopped_state(self._current, tick=self._tick, scenario=self._scenario, trip=self._trip)
+            stopped["twin_clock"] = self._ts_cursor.isoformat()
+            stopped["twin_time"] = self._twin_time_dict()
+            stopped["speed"] = self._speed
+            stopped["health_index"] = 0.0
+            self._current = stopped
             self._history.append(self._current)
             return self._current
         self._current = self._run_sim_step(record_truth=True)
@@ -421,7 +518,7 @@ class TwinForgeAdapter:
         amb = float(reading.get("ambient_temp_c", 28.0))
         speed_rpm = float(reading.get("speed_rpm", 2900.0))
 
-        # Estimate healthy expected signals via Baseline for auxiliary pump signals omitted in external 6-sensor payload.
+        # Never fabricate uninstrumented sensors; pass absent channels as None so quality flags record them as missing.
         row = {
             "timestamp": self._next_ts(),
             "load": load_pu,
@@ -433,10 +530,10 @@ class TwinForgeAdapter:
             "suction_pressure": reading.get("suction_pressure_bar"),
             "flow_rate": reading.get("flow_m3h"),
             "rpm": speed_rpm,
-            "motor_temp": reading.get("motor_temp_c") if reading.get("motor_temp_c") is not None else (34.0 + 25.0 * load_pu + 0.65 * (amb - 25.0)),
-            "seal_leakage": reading.get("seal_leakage_ml_min") if reading.get("seal_leakage_ml_min") is not None else (0.45 + 0.1 * load_pu),
+            "motor_temp": reading.get("motor_temp_c"),
+            "seal_leakage": reading.get("seal_leakage_ml_min"),
         }
-        self._current = self._process_aiml_row(row, scenario="external_feed", load_pct=load_pct, amb=amb, speed_rpm=speed_rpm)
+        self._current = self._process_aiml_batch([row], scenario="external_feed", load_pct=load_pct, amb=amb, speed_rpm=speed_rpm)
         return self._current
 
     def _next_ts(self) -> str:
@@ -444,81 +541,119 @@ class TwinForgeAdapter:
         return self._ts_cursor.isoformat()
 
     def _run_sim_step(self, *, record_truth: bool) -> dict[str, Any]:
-        t = self._tick
         sc = self._scenario
-        load_pct = (92.0 + self._rng.uniform(-2.0, 2.0)) if sc == "high_load_normal" else 60.0 + 8.0 * math.sin(t / 25.0) + self._rng.gauss(0.0, 1.5)
-        load_pct = _clamp(load_pct, 15.0, 120.0)
-        load_pu = _clamp(load_pct / 100.0, 0.15, 1.4)
-        amb = 28.0 + 4.0 * math.sin(t / 60.0)
+        n = self.samples_per_tick
+        t_h = (self._scenario_elapsed_min + np.arange(1, n + 1, dtype=float)) / 60.0
+        phase_h = t_h + self.warmup_h
+        self._scenario_elapsed_min += n
 
-        signals = self._pump_steady(np.array([load_pu]), np.array([amb]), self._np_rng)
+        if sc == "high_load_normal":
+            load_pu = np.clip(0.95 + 0.04 * self._np_rng.normal(0.0, 0.5, n), 0.85, 1.08)
+        else:
+            load_pu = np.clip(0.75 + 0.30 * np.sin(2.0 * np.pi * phase_h / 24.0) + self._np_rng.normal(0.0, 0.03, n), 0.2, 1.45)
+        amb = 28.0 + 8.0 * np.sin(2.0 * np.pi * (phase_h - 3.0) / 24.0) + self._np_rng.normal(0.0, 0.3, n)
+
+        signals = self._pump_steady(load_pu, amb, self._np_rng)
 
         fault_meta = ALL_FAULTS.get(sc)
         progress = 0.0
+        dmg = np.zeros(n, dtype=float)
         if fault_meta is not None:
-            progress = _clamp((t - self._start_tick) / FAULT_TICKS, 0.0, 1.0)
-            signals = self._apply_fault(signals, sc, np.array([progress]), self._np_rng)
-            effects = CASCADE_EFFECTS.get(sc)
-            if effects:
-                # Secondary damage: the failing part hurts its neighbours as it nears total failure.
-                c = cascade_strength(progress)
-                for sig, delta in effects.get("add", {}).items():
-                    if sig in signals:
-                        signals[sig] = signals[sig] + delta * c
-                for sig, amp in effects.get("erratic", {}).items():
-                    if sig in signals:
-                        signals[sig] = signals[sig] + amp * c * self._np_rng.normal(0.0, 1.0, size=np.shape(signals[sig]))
+            dmg = self._degradation_curve(
+                t_h,
+                onset_h=self.fault_onset_h,
+                fail_h=self.episode_fail_h,
+                shape="power",
+                exponent=1.4,
+            )
+            progress = float(_clamp((t_h[-1] - self.fault_onset_h) / (self.episode_fail_h - self.fault_onset_h), 0.0, 1.0))
+            signals = self._apply_fault(signals, sc, dmg, _EpisodeScaleRng(self._np_rng, self._fault_scale))
+            if sc in EXTENDED_FAULTS:
+                effects = CASCADE_EFFECTS.get(sc)
+                if effects:
+                    c_arr = np.array([
+                        cascade_strength(float(_clamp((ti - self.fault_onset_h) / (self.episode_fail_h - self.fault_onset_h), 0.0, 1.0)))
+                        for ti in t_h
+                    ])
+                    for sig, delta in effects.get("add", {}).items():
+                        if sig in signals:
+                            signals[sig] = signals[sig] + delta * c_arr
+                    for sig, amp in effects.get("erratic", {}).items():
+                        if sig in signals:
+                            signals[sig] = signals[sig] + amp * c_arr * self._np_rng.normal(0.0, 1.0, size=n)
         elif sc == "sensor_stuck":
-            prev_vib = self._last_telemetry.get("vibration_mm_s", float(signals["vibration"][0]))
-            signals["vibration"][0] = prev_vib
+            prev_vib = self._held_stuck if self._held_stuck is not None else float(signals["vibration"][0])
+            self._held_stuck = prev_vib
+            signals["vibration"][:] = prev_vib
         elif sc == "sensor_dropout":
-            signals["bearing_temp"][0] = np.nan
+            signals["bearing_temp"][:] = np.nan
         elif sc == "sensor_drift":
-            signals["bearing_temp"][0] += 0.25 * (t - self._start_tick)
+            signals["bearing_temp"] = signals["bearing_temp"] + 0.4 * t_h
 
-        row: dict[str, Any] = {
-            "timestamp": self._next_ts(),
-            "load": float(load_pu),
-            "ambient_temp": float(amb),
-        }
-        for k, arr in signals.items():
-            v = float(arr[0])
-            row[k] = None if np.isnan(v) else v
+        rows: list[dict[str, Any]] = []
+        for i in range(n):
+            row: dict[str, Any] = {
+                "timestamp": self._next_ts(),
+                "load": float(load_pu[i]),
+                "ambient_temp": float(amb[i]),
+            }
+            for k, arr in signals.items():
+                v = float(arr[i])
+                row[k] = None if np.isnan(v) else v
+            rows.append(row)
 
-        state = self._process_aiml_row(
-            row,
+        load_pct = float(load_pu[-1] * 100.0)
+        amb_last = float(amb[-1])
+        speed_rpm = float(signals["rpm"][-1])
+
+        state = self._process_aiml_batch(
+            rows,
             scenario=sc,
             load_pct=load_pct,
-            amb=amb,
-            speed_rpm=float(signals["rpm"][0]),
+            amb=amb_last,
+            speed_rpm=speed_rpm,
         )
 
-        tripped_now = should_trip(sc, progress, float(signals["motor_temp"][0]) if "motor_temp" in signals else None, state["components"])
+        tripped_now = should_trip(sc, progress, components=state["components"])
 
+        elapsed_h = float(t_h[-1])
+        fc_degrading = bool(
+            self._last_fc_aiml.get("status") == "degrading"
+            and self._last_fc_aiml.get("rul_h") is not None
+        )
         if record_truth:
-            truth_rul = max(0.5, (1.0 - progress) * FAULT_TICKS * HOURS_PER_TICK) if fault_meta else NOMINAL_LIFE_H
-            detected = (state["diagnosis"] is not None and not state["diagnosis"]["sensor_fault"]) or state["status"] != "normal"
+            truth_rul = max(0.0, self.episode_fail_h - elapsed_h) if fault_meta else NOMINAL_LIFE_H
+            detected = bool(
+                (state["diagnosis"] is not None and not state["diagnosis"]["sensor_fault"])
+                or any(c["status"] != "normal" for c in state["components"])
+            )
             self.truth.add(
                 tick=state["tick"],
                 episode=self._episode,
                 scenario=sc,
                 truth_rul=truth_rul,
                 progress=progress,
-                fault_active=bool(fault_meta) and progress > 0.0,
+                fault_active=bool(fault_meta) and float(dmg[-1]) > 0.0,
                 pred=state["rul_hours"],
                 detected=detected,
-                warned=state["status"] != "normal",
+                warned=any(c["status"] != "normal" for c in state["components"]) or (state["diagnosis"] is not None and not state["diagnosis"]["sensor_fault"]),
+                has_rul=bool(fault_meta) and fc_degrading and (not tripped_now) and elapsed_h < self.episode_fail_h,
+                twin_hours=elapsed_h,
             )
         if tripped_now:
             self._trip = trip_info(sc, self._tick)
             state = stopped_state(state, tick=self._tick, scenario=sc, trip=self._trip)
+            state["twin_clock"] = self._ts_cursor.isoformat()
+            state["twin_time"] = self._twin_time_dict()
+            state["speed"] = self._speed
+            state["health_index"] = 0.0
             if self._history:
                 self._history[-1] = state  # replace this tick's running snapshot
         return state
 
-    def _process_aiml_row(
+    def _process_aiml_batch(
         self,
-        row: dict[str, Any],
+        rows: list[dict[str, Any]],
         *,
         scenario: str,
         load_pct: float,
@@ -526,7 +661,8 @@ class TwinForgeAdapter:
         speed_rpm: float,
     ) -> dict[str, Any]:
         t0 = time.perf_counter()
-        snap = self.aiml.ingest([row])
+        snap = self.aiml.ingest(rows)
+        row = rows[-1]
 
         # Compute expected healthy signals from Ridge Baseline (no truth used)
         import pandas as pd
@@ -550,7 +686,7 @@ class TwinForgeAdapter:
             for b_sig, a_sig in _SENSOR_TO_AIML.items()
         }
         quality_extra = {
-            b_sig: _QUALITY_MAP.get(raw_flags.get(a_sig, "ok"), "ok")
+            b_sig: _EXTRA_QUALITY_MAP.get(raw_flags.get(a_sig, "ok"), "ok")
             for b_sig, a_sig in _EXTRA_SENSOR_TO_AIML.items()
         }
 
@@ -563,53 +699,112 @@ class TwinForgeAdapter:
             for b_sig, a_sig in _EXTRA_SENSOR_TO_AIML.items()
         }
 
-        # Aggregate 9 AI/ML components -> 5 Backend UI subsystem components
+        # Aggregate 9 AI/ML components -> 5 Backend UI subsystem components (health comes purely from degradation index).
         aiml_comps = snap.get("components", {})
+        dx_raw = self.aiml.latest_diagnosis or {}
+        if (
+            scenario == "external_feed"
+            and dx_raw.get("status") == "sensor_fault"
+            and dx_raw.get("faulty_sensors")
+            and set(dx_raw["faulty_sensors"]) <= set(_EXTRA_SENSOR_TO_AIML.values())
+        ):
+            # Missing optional auxiliary channels in external feed must not mask core-sensor health/faults.
+            present_flags = {
+                k: v
+                for k, v in raw_flags.items()
+                if not (k in _EXTRA_SENSOR_TO_AIML.values() and v == "missing")
+            }
+            buf_tail = self.aiml.buffer.tail(60)
+            exp_tail = self.aiml.baseline.expected(buf_tail)
+            resid_tail = buf_tail[self.aiml.baseline.signals] - exp_tail
+            z_std_ext = self._trailing_z_std(resid_tail, self.aiml.baseline.sigma)
+            active_ext = [c for c, s in aiml_comps.items() if s.get("alert")]
+            dx_raw = self._diagnose_fault(
+                active_components=active_ext,
+                signed_z=self.aiml.latest_signed_z,
+                profile=self.aiml.profile,
+                quality_flags=present_flags,
+                classifier=self.aiml.fault_classifier,
+                z_std=z_std_ext,
+            )
+            self.aiml.latest_diagnosis = dx_raw
+
+        dx_status = dx_raw.get("status", "normal")
+        faulty_set = set(dx_raw.get("faulty_sensors", [])) if dx_status == "sensor_fault" else set()
+        if faulty_set:
+            for a_sig in faulty_set:
+                if a_sig in _AIML_TO_SENSOR:
+                    b_sig = _AIML_TO_SENSOR[a_sig]
+                    if quality.get(b_sig) == "ok":
+                        quality[b_sig] = "drift"
+                elif a_sig in _EXTRA_SENSOR_TO_AIML.values():
+                    for b_ex, a_ex in _EXTRA_SENSOR_TO_AIML.items():
+                        if a_ex == a_sig and quality_extra.get(b_ex) == "ok":
+                            quality_extra[b_ex] = "drift"
+
         components: list[dict[str, Any]] = []
         comp_risks: list[float] = []
         comp_anomalies: list[float] = []
-        comp_indices: dict[str, float] = {}
         for bid, bname in _BACKEND_COMP_META:
             group = _COMP_GROUPS[bid]
             sub = [aiml_comps[c] for c in group if c in aiml_comps]
             worst_idx = max((float(s.get("index", 0.0)) for s in sub), default=0.0)
             worst_z = max((float(s.get("anomaly_score", 0.0)) for s in sub), default=0.0)
             any_alert = any(bool(s.get("alert", False)) for s in sub)
-            comp_indices[bid] = worst_idx
-            h = _clamp(1.0 - min(worst_idx, 1.0), 0.0, 1.0)
-            r = _clamp(1.0 - h, 0.0, 1.0)
-            if any_alert and r < self.thr["warning_risk"]:
-                r = self.thr["warning_risk"] + 0.05
-                h = 1.0 - r
-            st = "critical" if r >= self.thr["critical_risk"] else ("warning" if (r >= self.thr["warning_risk"] or any_alert) else "normal")
+            group_sigs = {
+                sig
+                for c in group
+                for sig in (self.profile.get("components", {}).get(c, {}).get("signals", []))
+            }
+            if dx_status == "sensor_fault" and (group_sigs & faulty_set) and not any_alert:
+                h = _clamp(1.0 - min(worst_idx, 1.0), 0.0, 1.0)
+                r = 0.0
+                st = "normal"
+            else:
+                h = _clamp(1.0 - min(worst_idx, 1.0), 0.0, 1.0)
+                r = _clamp(1.0 - h, 0.0, 1.0)
+                st = "critical" if r >= self.thr["critical_risk"] else ("warning" if (r >= self.thr["warning_risk"] or any_alert) else "normal")
             components.append({"id": bid, "name": bname, "health": round(h, 3), "status": st, "risk": round(r, 3)})
             comp_risks.append(r)
             comp_anomalies.append(worst_z)
 
         risk = _clamp(max(comp_risks, default=0.0), 0.0, 1.0)
         health_score = _clamp(min(c["health"] for c in components), 0.0, 1.0)
+        health_index = round(health_score, 3)
         anomaly_norm = _clamp(max(comp_anomalies, default=0.0) / 10.0, 0.0, 1.0)
 
-        dx_raw = self.aiml.latest_diagnosis or {}
-        dx_status = dx_raw.get("status", "normal")
+        any_asset_alert = any(bool(s.get("alert", False)) for s in aiml_comps.values()) or any(
+            c["status"] != "normal" for c in components
+        )
         diagnosis = None
         if dx_status == "sensor_fault":
             faulty = dx_raw.get("faulty_sensors", [])
             lbl_sens = _AIML_TO_SENSOR.get(faulty[0], faulty[0]) if faulty else "sensor"
+            signed_z = self.aiml.latest_signed_z or {}
+            faulty_z = max(
+                (abs(float(signed_z[s])) for s in faulty if s in signed_z and signed_z[s] is not None and not math.isnan(float(signed_z[s]))),
+                default=0.0,
+            )
+            missing_frac = sum(1 for s in faulty if raw_flags.get(s) in ("missing", "out_of_range")) / max(len(faulty), 1)
+            sf_conf = _clamp(0.45 + 0.04 * faulty_z + 0.25 * missing_frac + 0.05 * len(faulty), 0.15, 0.99)
             diagnosis = {
                 "component": None,
                 "failure_mode": "sensor_fault",
                 "label": f"Sensor fault: {lbl_sens}",
-                "confidence": 0.9,
+                "confidence": round(sf_conf, 4),
                 "sensor_fault": True,
                 "evidence": dx_raw.get("reasons", [])[:4],
             }
-        elif dx_status == "alert" or dx_raw.get("likely_source"):
+        elif any_asset_alert and (dx_status == "alert" or dx_raw.get("likely_source")):
             src_aiml = dx_raw.get("likely_source")
             b_comp = _AIML_TO_BACKEND_COMP.get(str(src_aiml), "bearings")
             fm_mode = str(dx_raw.get("likely_failure_mode") or "degradation")
             cands = dx_raw.get("failure_candidates", [])
-            conf = float(cands[0].get("score", 0.78)) if cands else 0.78
+            if cands and cands[0].get("confidence") is not None:
+                conf = float(cands[0]["confidence"])
+            else:
+                src_z = float((aiml_comps.get(str(src_aiml)) or {}).get("anomaly_score", 0.0))
+                conf = _clamp(src_z / 12.0, 0.05, 0.99)
             label = ALL_FAULTS.get(fm_mode, {}).get("label", fm_mode.replace("_", " ").title())
             raw_chain = dx_raw.get("causal_chain") or [src_aiml]
             mapped_chain: list[str] = []
@@ -624,7 +819,7 @@ class TwinForgeAdapter:
                 "component": b_comp,
                 "failure_mode": fm_mode,
                 "label": label,
-                "confidence": round(_clamp(conf, 0.35, 0.98), 2),
+                "confidence": round(_clamp(conf, 0.0, 1.0), 4),
                 "sensor_fault": False,
                 "evidence": dx_raw.get("reasons", [])[:4],
                 "causal_chain": mapped_chain,
@@ -635,21 +830,44 @@ class TwinForgeAdapter:
             status = "critical"
         elif risk >= self.thr["warning_risk"] or any(c["status"] == "warning" for c in components) or (diagnosis and not diagnosis["sensor_fault"]):
             status = "warning"
-        if status == "critical" and diagnosis and diagnosis["sensor_fault"]:
-            # A faulty instrument is not a failing pump: warn the operator to verify the reading, never "critical".
-            status = "warning"
+        if dx_status == "sensor_fault" and not any(c["status"] != "normal" for c in components):
+            # Pure sensor malfunction produces zero pump asset alarms.
+            status = "normal"
 
         # Query real AI/ML forecast on primary affected AI/ML component
         target_aiml = str(dx_raw.get("likely_source") or "bearing")
-        fc_aiml = self.aiml.forecast(target_aiml)
+        fc_model = getattr(self.aiml, "rul_forecaster", None)
+        cal_obj = getattr(fc_model, "risk_calibrator", None) if fc_model is not None else None
+        calibrator_loaded = bool(
+            fc_model is not None
+            and getattr(fc_model, "is_fitted", False)
+            and cal_obj is not None
+            and getattr(cal_obj, "is_fitted", False)
+        )
+        if fc_model is not None and calibrator_loaded:
+            fc_aiml = self.aiml.forecast(target_aiml)
+        else:
+            fc_aiml = self._trend_forecast(
+                self.aiml.index[target_aiml],
+                self.aiml.profile,
+                forecaster=None,
+                use_pretrained=False,
+            )
+        self._last_target_aiml = target_aiml
+        self._last_fc_aiml = fc_aiml
+        risk_24h: Optional[float] = None
         if fc_aiml.get("status") == "degrading" and fc_aiml.get("rul_h") is not None:
             p50 = float(fc_aiml["rul_h"])
             p10 = float(fc_aiml.get("rul_low_h") or p50 * 0.75)
             p25 = float(fc_aiml.get("rul_p25_h") or (0.65 * p50 + 0.35 * p10))
             p90 = float(fc_aiml.get("rul_high_h") or p50 * 1.35)
+            if calibrator_loaded and fc_aiml.get("risk_in_horizon") is not None:
+                risk_24h = round(_clamp(float(fc_aiml["risk_in_horizon"]), 0.0, 1.0), 4)
             if fc_aiml.get("risk_in_horizon") is not None:
                 risk = _clamp(max(risk, float(fc_aiml["risk_in_horizon"])), 0.0, 1.0)
         else:
+            if calibrator_loaded:
+                risk_24h = 0.0
             p50 = round(max(1.0, NOMINAL_LIFE_H * health_score), 1)
             p10 = round(max(0.5, p50 * 0.85), 1)
             p25 = round(max(p10, 0.65 * p50 + 0.35 * p10), 1)
@@ -670,7 +888,14 @@ class TwinForgeAdapter:
             })
 
         # Run the 4 AI/ML intelligent agents (Diagnosis, Prediction, Simulation, Maintenance)
-        adv_rec = self.aiml.advise(target_aiml)
+        adv_rec = self._recommend_fn(
+            target_aiml,
+            snap,
+            fc_aiml,
+            self.aiml.profile,
+            self.aiml.history,
+            failure_mode=dx_raw.get("likely_failure_mode"),
+        )
         self.agent_service.run_cycle(
             snapshot=snap,
             diagnosis=dx_raw,
@@ -682,11 +907,14 @@ class TwinForgeAdapter:
             "ts": now_ms,
             "tick": self._tick,
             "twin_clock": self._ts_cursor.isoformat(),
+            "twin_time": self._twin_time_dict(),
             "scenario": scenario,
             "status": status,
             "health_score": round(health_score, 3),
+            "health_index": health_index,
             "anomaly_score": round(anomaly_norm, 3),
             "risk": round(risk, 3),
+            "risk_24h": risk_24h,
             "rul_hours": rul_hours,
             "rul_p25_h": rul_p25_h,
             "telemetry": {
@@ -705,7 +933,7 @@ class TwinForgeAdapter:
             "alerts": alerts,
             "cycle_ms": round((time.perf_counter() - t0) * 1000.0, 3),
             "playing": True,
-            "speed": 1.0,
+            "speed": self._speed,
             "pump_state": "running",
             "trip": None,
         }
@@ -743,7 +971,10 @@ class TwinForgeAdapter:
         try:
             snap_aiml = self.aiml.state.snapshot()
             cur_idx = float((snap_aiml.get("components", {}).get(target_aiml) or {}).get("index", 0.0))
-            rate_per_h = max(0.0, float(self.aiml.forecast(target_aiml).get("rate_per_h") or 0.0))
+            if self._last_target_aiml == target_aiml and self._last_fc_aiml:
+                rate_per_h = max(0.0, float(self._last_fc_aiml.get("rate_per_h") or 0.0))
+            else:
+                rate_per_h = max(0.0, float(self.aiml.forecast(target_aiml).get("rate_per_h") or 0.0))
         except Exception:
             cur_idx = max(0.0, 1.0 - float(s["health_score"]))
         opt = self._optimize_timing(
@@ -927,6 +1158,8 @@ class TwinForgeAdapter:
 
     def rul_vs_truth(self, n: int = 300) -> dict[str, Any]:
         rows = list(self.truth.rows)[-n:]
+        scored = [r for r in rows if r.get("has_rul", True)]
+        view_rows = scored if scored else rows
         series = [
             {
                 "tick": r["tick"],
@@ -936,13 +1169,13 @@ class TwinForgeAdapter:
                 "predicted_p10": r["p10"],
                 "predicted_p90": r["p90"],
             }
-            for r in rows
+            for r in view_rows
         ]
-        if not rows:
-            return {"series": [], "summary": {"mae_h": None, "coverage": None, "n": 0}, "note": NOTE_TRUTH}
-        mae = sum(abs(r["p50"] - r["truth_rul"]) for r in rows) / len(rows)
-        cov = sum(1 for r in rows if r["p10"] <= r["truth_rul"] <= r["p90"]) / len(rows)
-        return {"series": series, "summary": {"mae_h": round(mae, 1), "coverage": round(cov, 3), "n": len(rows)}, "note": NOTE_TRUTH}
+        if not scored:
+            return {"series": series, "summary": {"mae_h": None, "coverage": None, "n": 0}, "note": NOTE_TRUTH}
+        mae = sum(abs(r["p50"] - r["truth_rul"]) for r in scored) / len(scored)
+        cov = sum(1 for r in scored if r["p10"] <= r["truth_rul"] <= r["p90"]) / len(scored)
+        return {"series": series, "summary": {"mae_h": round(mae, 1), "coverage": round(cov, 3), "n": len(scored)}, "note": NOTE_TRUTH}
 
     def metrics(self) -> dict[str, Any]:
         rows = list(self.truth.rows)
@@ -974,9 +1207,12 @@ class TwinForgeAdapter:
         lat, lead = [], []
         for ep in self.truth.episodes.values():
             if ep["first_detect"] is not None:
-                lat.append((ep["first_detect"] - ep["start"]) * SAMPLE_SECONDS)
-            if ep["first_warn"] is not None:
-                lead.append((ep["start"] + FAULT_TICKS - ep["first_warn"]) * HOURS_PER_TICK)
+                if ep.get("first_detect_h") is not None and ep.get("start_h") is not None:
+                    lat.append(max(0.0, (ep["first_detect_h"] - ep["start_h"]) * 3600.0))
+                else:
+                    lat.append(max(0.0, (ep["first_detect"] - ep["start"]) * self.samples_per_tick * SAMPLE_SECONDS))
+            if ep["first_warn"] is not None and ep.get("first_warn_h") is not None:
+                lead.append(max(0.0, self.episode_fail_h - ep["first_warn_h"]))
         if lat:
             out["detection_latency_s"] = round(sum(lat) / len(lat), 1)
         if lead:

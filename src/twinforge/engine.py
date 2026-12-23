@@ -131,9 +131,10 @@ class Engine:
         )
         resid = measured_df - expected_df
 
-        smooth = int(self.profile["anomaly"].get("smooth", 15))
+        smooth = max(1, int(self.profile["anomaly"].get("smooth", 15)))
+        resid_tail = resid.iloc[-smooth:]
         signed_z_df = detector.signed_z_scores(
-            resid, self.baseline.sigma, smooth=smooth, profile=self.profile
+            resid_tail, self.baseline.sigma, smooth=smooth, profile=self.profile
         )
         scores = detector.score(resid, self.baseline.sigma, self.profile)
         alarm = detector.alerts(scores, self.profile)
@@ -151,7 +152,11 @@ class Engine:
             for sig, spec in self.profile.get("signals", {}).items()
             if isinstance(spec, Mapping) and "limit_delta" in spec
         }
-        spike_df = detector.detect_spikes(clean[list(spike_limits)], spike_limits) if spike_limits else pd.DataFrame()
+        spike_df = (
+            detector.detect_spikes(clean[list(spike_limits)].iloc[-2:], spike_limits)
+            if spike_limits
+            else pd.DataFrame()
+        )
         latest_spikes = (
             {k: bool(v) for k, v in spike_df.iloc[-1].to_dict().items()}
             if not spike_df.empty
