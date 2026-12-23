@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 from typing import Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AliasChoices, BaseModel, Field, field_validator
 
 # The six monitored process sensors (order is used for charts and scoring).
 SENSOR_KEYS = (
@@ -26,9 +26,14 @@ SENSOR_RANGE = {
     "flow_m3h": (0.0, 1000.0),
 }
 
+EXTRA_SENSOR_RANGE = {
+    "motor_temp_c": (-20.0, 220.0),
+    "seal_leakage_ml_min": (0.0, 100.0),
+}
+
 
 class TelemetryReading(BaseModel):
-    """A reading. A sensor set to null (or omitted) is treated as a dropout, not as zero."""
+    """A reading. Absent or null sensors are marked missing/dropout rather than fabricated."""
 
     vibration_mm_s: Optional[float] = None
     bearing_temp_c: Optional[float] = None
@@ -36,6 +41,14 @@ class TelemetryReading(BaseModel):
     discharge_pressure_bar: Optional[float] = None
     suction_pressure_bar: Optional[float] = None
     flow_m3h: Optional[float] = None
+    motor_temp_c: Optional[float] = Field(
+        None,
+        validation_alias=AliasChoices("motor_temp_c", "motor_temp"),
+    )
+    seal_leakage_ml_min: Optional[float] = Field(
+        None,
+        validation_alias=AliasChoices("seal_leakage_ml_min", "seal_leakage"),
+    )
     load_pct: float = Field(..., ge=0, le=150, description="Operating load, % of rated")
     ambient_temp_c: float = Field(28.0, ge=-40, le=70)
     speed_rpm: float = Field(2900.0, ge=0, le=6000)
@@ -48,6 +61,18 @@ class TelemetryReading(BaseModel):
         if not math.isfinite(v):
             raise ValueError("must be a finite number")
         lo, hi = SENSOR_RANGE[info.field_name]
+        if not lo <= v <= hi:
+            raise ValueError(f"outside physical range {lo}..{hi}")
+        return v
+
+    @field_validator("motor_temp_c", "seal_leakage_ml_min")
+    @classmethod
+    def _physical_extra(cls, v, info):
+        if v is None:
+            return v
+        if not math.isfinite(v):
+            raise ValueError("must be a finite number")
+        lo, hi = EXTRA_SENSOR_RANGE[info.field_name]
         if not lo <= v <= hi:
             raise ValueError(f"outside physical range {lo}..{hi}")
         return v

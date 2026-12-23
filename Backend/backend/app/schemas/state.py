@@ -6,7 +6,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 Status = Literal["normal", "warning", "critical"]
-Quality = Literal["ok", "stuck", "dropout", "drift"]
+Quality = Literal["ok", "stuck", "dropout", "drift", "missing"]
 
 
 class RulBand(BaseModel):
@@ -54,8 +54,10 @@ class TwinState(BaseModel):
     scenario: str
     status: Status
     health_score: float = Field(..., ge=0, le=1)
+    health_index: Optional[float] = Field(None, ge=0, le=1)
     anomaly_score: float = Field(..., ge=0, le=1)
     risk: float = Field(..., ge=0, le=1)
+    risk_24h: Optional[float] = Field(None, ge=0, le=1)
     rul_hours: RulBand
     rul_p25_h: Optional[float] = None
     telemetry: dict[str, Optional[float]]
