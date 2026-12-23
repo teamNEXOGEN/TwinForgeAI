@@ -53,6 +53,7 @@ def diagnose_fault(
         signed_z=signed_z,
         quality_flags=quality_flags,
         spike_flags=spike_flags,
+        z_threshold=2.4 if active_components else 3.0,
         z_std=z_std,
     )
     causal = trace_causal_fault(active_components, profile=profile)

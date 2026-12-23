@@ -30,3 +30,9 @@ calibration:
   method: isotonic
   n_bins: 10
   fit_on: validation
+
+anomaly:
+  smooth: 10
+  persist: 4
+  z_alert: 4.0
+  stuck_count: 8

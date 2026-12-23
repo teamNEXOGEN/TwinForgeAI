@@ -1,0 +1,533 @@
+{
+  "test_seeds": [
+    201,
+    202,
+    203,
+    204,
+    205,
+    206,
+    207,
+    208,
+    209,
+    210
+  ],
+  "samples_per_tick": 30,
+  "smooth": null,
+  "persist": null,
+  "overall": {
+    "precision": 1.0,
+    "recall": 0.8541,
+    "f1": 0.9213,
+    "false_alarm_rate": 0.0,
+    "nonfault_false_alarm_rate": 0.0,
+    "preonset_false_positives": 0,
+    "sensor_disruption_asset_alarms": 0,
+    "detection_latency_s": {
+      "mean": 20160.0,
+      "std": 3784.5028,
+      "ci95_low": 18987.1704,
+      "ci95_high": 21332.8296,
+      "n": 40
+    },
+    "warning_lead_time_h": {
+      "mean": 37.9,
+      "std": 1.0513,
+      "ci95_low": 37.5742,
+      "ci95_high": 38.2258,
+      "n": 40
+    },
+    "rul_mae_h": {
+      "mean": 2.2675,
+      "std": 0.8739,
+      "ci95_low": 1.9967,
+      "ci95_high": 2.5383,
+      "n": 40
+    },
+    "coverage": {
+      "mean": 0.9688,
+      "std": 0.0853,
+      "ci95_low": 0.9424,
+      "ci95_high": 0.9952,
+      "n": 40
+    }
+  },
+  "per_scenario": {
+    "normal_operation": {
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "false_alarm_rate": 0.0,
+      "total_asset_alarms": 0,
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "tn": 480,
+      "detection_latency_s": {
+        "mean": null,
+        "std": null,
+        "ci95_low": null,
+        "ci95_high": null,
+        "n": 0
+      },
+      "warning_lead_time_h": {
+        "mean": null,
+        "std": null,
+        "ci95_low": null,
+        "ci95_high": null,
+        "n": 0
+      },
+      "rul_mae_h": {
+        "mean": null,
+        "std": null,
+        "ci95_low": null,
+        "ci95_high": null,
+        "n": 0
+      },
+      "coverage": {
+        "mean": null,
+        "std": null,
+        "ci95_low": null,
+        "ci95_high": null,
+        "n": 0
+      }
+    },
+    "high_load_normal": {
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "false_alarm_rate": 0.0,
+      "total_asset_alarms": 0,
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "tn": 480,
+      "detection_latency_s": {
+        "mean": null,
+        "std": null,
+        "ci95_low": null,
+        "ci95_high": null,
+        "n": 0
+      },
+      "warning_lead_time_h": {
+        "mean": null,
+        "std": null,
+        "ci95_low": null,
+        "ci95_high": null,
+        "n": 0
+      },
+      "rul_mae_h": {
+        "mean": null,
+        "std": null,
+        "ci95_low": null,
+        "ci95_high": null,
+        "n": 0
+      },
+      "coverage": {
+        "mean": null,
+        "std": null,
+        "ci95_low": null,
+        "ci95_high": null,
+        "n": 0
+      }
+    },
+    "bearing_wear": {
+      "precision": 1.0,
+      "recall": 0.8723,
+      "f1": 0.9318,
+      "false_alarm_rate": 0.0,
+      "total_asset_alarms": 697,
+      "tp": 697,
+      "fp": 0,
+      "fn": 102,
+      "tn": 80,
+      "detection_latency_s": {
+        "mean": 17820.0,
+        "std": 1328.1566,
+        "ci95_low": 16996.8,
+        "ci95_high": 18643.2,
+        "n": 10
+      },
+      "warning_lead_time_h": {
+        "mean": 38.55,
+        "std": 0.3689,
+        "ci95_low": 38.3213,
+        "ci95_high": 38.7787,
+        "n": 10
+      },
+      "rul_mae_h": {
+        "mean": 2.08,
+        "std": 0.7885,
+        "ci95_low": 1.5913,
+        "ci95_high": 2.5687,
+        "n": 10
+      },
+      "coverage": {
+        "mean": 0.9603,
+        "std": 0.0837,
+        "ci95_low": 0.9084,
+        "ci95_high": 1.0122,
+        "n": 10
+      },
+      "diagnosis_accuracy": 1.0
+    },
+    "cavitation": {
+      "precision": 1.0,
+      "recall": 0.8543,
+      "f1": 0.9214,
+      "false_alarm_rate": 0.0,
+      "total_asset_alarms": 604,
+      "tp": 604,
+      "fp": 0,
+      "fn": 103,
+      "tn": 80,
+      "detection_latency_s": {
+        "mean": 18360.0,
+        "std": 1419.8591,
+        "ci95_low": 17479.9622,
+        "ci95_high": 19240.0378,
+        "n": 10
+      },
+      "warning_lead_time_h": {
+        "mean": 38.4,
+        "std": 0.3944,
+        "ci95_low": 38.1555,
+        "ci95_high": 38.6445,
+        "n": 10
+      },
+      "rul_mae_h": {
+        "mean": 2.55,
+        "std": 0.6078,
+        "ci95_low": 2.1733,
+        "ci95_high": 2.9267,
+        "n": 10
+      },
+      "coverage": {
+        "mean": 1.0,
+        "std": 0.0,
+        "ci95_low": 1.0,
+        "ci95_high": 1.0,
+        "n": 10
+      },
+      "diagnosis_accuracy": 1.0
+    },
+    "overheating": {
+      "precision": 1.0,
+      "recall": 0.8092,
+      "f1": 0.8945,
+      "false_alarm_rate": 0.0,
+      "total_asset_alarms": 632,
+      "tp": 632,
+      "fp": 0,
+      "fn": 149,
+      "tn": 80,
+      "detection_latency_s": {
+        "mean": 25740.0,
+        "std": 2820.6382,
+        "ci95_low": 23991.7503,
+        "ci95_high": 27488.2497,
+        "n": 10
+      },
+      "warning_lead_time_h": {
+        "mean": 36.35,
+        "std": 0.7835,
+        "ci95_low": 35.8644,
+        "ci95_high": 36.8356,
+        "n": 10
+      },
+      "rul_mae_h": {
+        "mean": 1.76,
+        "std": 0.5873,
+        "ci95_low": 1.396,
+        "ci95_high": 2.124,
+        "n": 10
+      },
+      "coverage": {
+        "mean": 1.0,
+        "std": 0.0,
+        "ci95_low": 1.0,
+        "ci95_high": 1.0,
+        "n": 10
+      },
+      "diagnosis_accuracy": 1.0
+    },
+    "seal_leakage": {
+      "precision": 1.0,
+      "recall": 0.8773,
+      "f1": 0.9346,
+      "false_alarm_rate": 0.0,
+      "total_asset_alarms": 772,
+      "tp": 772,
+      "fp": 0,
+      "fn": 108,
+      "tn": 80,
+      "detection_latency_s": {
+        "mean": 18720.0,
+        "std": 1934.9419,
+        "ci95_low": 17520.7106,
+        "ci95_high": 19919.2894,
+        "n": 10
+      },
+      "warning_lead_time_h": {
+        "mean": 38.3,
+        "std": 0.5375,
+        "ci95_low": 37.9669,
+        "ci95_high": 38.6331,
+        "n": 10
+      },
+      "rul_mae_h": {
+        "mean": 2.68,
+        "std": 1.1708,
+        "ci95_low": 1.9544,
+        "ci95_high": 3.4056,
+        "n": 10
+      },
+      "coverage": {
+        "mean": 0.915,
+        "std": 0.1379,
+        "ci95_low": 0.8295,
+        "ci95_high": 1.0005,
+        "n": 10
+      },
+      "diagnosis_accuracy": 1.0
+    },
+    "sensor_stuck": {
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "false_alarm_rate": 0.0,
+      "total_asset_alarms": 0,
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "tn": 480,
+      "detection_latency_s": {
+        "mean": null,
+        "std": null,
+        "ci95_low": null,
+        "ci95_high": null,
+        "n": 0
+      },
+      "warning_lead_time_h": {
+        "mean": null,
+        "std": null,
+        "ci95_low": null,
+        "ci95_high": null,
+        "n": 0
+      },
+      "rul_mae_h": {
+        "mean": null,
+        "std": null,
+        "ci95_low": null,
+        "ci95_high": null,
+        "n": 0
+      },
+      "coverage": {
+        "mean": null,
+        "std": null,
+        "ci95_low": null,
+        "ci95_high": null,
+        "n": 0
+      }
+    },
+    "sensor_dropout": {
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "false_alarm_rate": 0.0,
+      "total_asset_alarms": 0,
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "tn": 480,
+      "detection_latency_s": {
+        "mean": null,
+        "std": null,
+        "ci95_low": null,
+        "ci95_high": null,
+        "n": 0
+      },
+      "warning_lead_time_h": {
+        "mean": null,
+        "std": null,
+        "ci95_low": null,
+        "ci95_high": null,
+        "n": 0
+      },
+      "rul_mae_h": {
+        "mean": null,
+        "std": null,
+        "ci95_low": null,
+        "ci95_high": null,
+        "n": 0
+      },
+      "coverage": {
+        "mean": null,
+        "std": null,
+        "ci95_low": null,
+        "ci95_high": null,
+        "n": 0
+      }
+    },
+    "sensor_drift": {
+      "precision": null,
+      "recall": null,
+      "f1": null,
+      "false_alarm_rate": 0.0,
+      "total_asset_alarms": 0,
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "tn": 480,
+      "detection_latency_s": {
+        "mean": null,
+        "std": null,
+        "ci95_low": null,
+        "ci95_high": null,
+        "n": 0
+      },
+      "warning_lead_time_h": {
+        "mean": null,
+        "std": null,
+        "ci95_low": null,
+        "ci95_high": null,
+        "n": 0
+      },
+      "rul_mae_h": {
+        "mean": null,
+        "std": null,
+        "ci95_low": null,
+        "ci95_high": null,
+        "n": 0
+      },
+      "coverage": {
+        "mean": null,
+        "std": null,
+        "ci95_low": null,
+        "ci95_high": null,
+        "n": 0
+      }
+    }
+  },
+  "offline_comparison": {
+    "bearing_wear": {
+      "offline_mae_h": 2.001473333333334,
+      "offline_coverage": 1.0,
+      "offline_precision": 1.0,
+      "offline_recall": 0.9854014598540146,
+      "offline_delay_s": 360.0,
+      "live_mae_h": {
+        "mean": 2.08,
+        "std": 0.7885,
+        "ci95_low": 1.5913,
+        "ci95_high": 2.5687,
+        "n": 10
+      },
+      "live_coverage": {
+        "mean": 0.9603,
+        "std": 0.0837,
+        "ci95_low": 0.9084,
+        "ci95_high": 1.0122,
+        "n": 10
+      },
+      "live_precision": 1.0,
+      "live_recall": 0.8723,
+      "live_delay_s": {
+        "mean": 17820.0,
+        "std": 1328.1566,
+        "ci95_low": 16996.8,
+        "ci95_high": 18643.2,
+        "n": 10
+      }
+    },
+    "cavitation": {
+      "offline_mae_h": 2.181036666666666,
+      "offline_coverage": 0.9,
+      "offline_precision": 1.0,
+      "offline_recall": 0.9884185303514377,
+      "offline_delay_s": 1740.0,
+      "live_mae_h": {
+        "mean": 2.55,
+        "std": 0.6078,
+        "ci95_low": 2.1733,
+        "ci95_high": 2.9267,
+        "n": 10
+      },
+      "live_coverage": {
+        "mean": 1.0,
+        "std": 0.0,
+        "ci95_low": 1.0,
+        "ci95_high": 1.0,
+        "n": 10
+      },
+      "live_precision": 1.0,
+      "live_recall": 0.8543,
+      "live_delay_s": {
+        "mean": 18360.0,
+        "std": 1419.8591,
+        "ci95_low": 17479.9622,
+        "ci95_high": 19240.0378,
+        "n": 10
+      }
+    },
+    "overheating": {
+      "offline_mae_h": 0.9832939393939394,
+      "offline_coverage": 1.0,
+      "offline_precision": 1.0,
+      "offline_recall": 0.9606741573033708,
+      "offline_delay_s": 5400.0,
+      "live_mae_h": {
+        "mean": 1.76,
+        "std": 0.5873,
+        "ci95_low": 1.396,
+        "ci95_high": 2.124,
+        "n": 10
+      },
+      "live_coverage": {
+        "mean": 1.0,
+        "std": 0.0,
+        "ci95_low": 1.0,
+        "ci95_high": 1.0,
+        "n": 10
+      },
+      "live_precision": 1.0,
+      "live_recall": 0.8092,
+      "live_delay_s": {
+        "mean": 25740.0,
+        "std": 2820.6382,
+        "ci95_low": 23991.7503,
+        "ci95_high": 27488.2497,
+        "n": 10
+      }
+    },
+    "seal_leakage": {
+      "offline_mae_h": 1.5367629629629629,
+      "offline_coverage": 1.0,
+      "offline_precision": 1.0,
+      "offline_recall": 0.9635974304068522,
+      "offline_delay_s": 600.0,
+      "live_mae_h": {
+        "mean": 2.68,
+        "std": 1.1708,
+        "ci95_low": 1.9544,
+        "ci95_high": 3.4056,
+        "n": 10
+      },
+      "live_coverage": {
+        "mean": 0.915,
+        "std": 0.1379,
+        "ci95_low": 0.8295,
+        "ci95_high": 1.0005,
+        "n": 10
+      },
+      "live_precision": 1.0,
+      "live_recall": 0.8773,
+      "live_delay_s": {
+        "mean": 18720.0,
+        "std": 1934.9419,
+        "ci95_low": 17520.7106,
+        "ci95_high": 19919.2894,
+        "n": 10
+      }
+    }
+  }
+}

@@ -114,8 +114,8 @@ components:
 
 anomaly:
   z_alert: 4.0
-  persist: 10
-  smooth: 15
+  persist: 4
+  smooth: 10
   stuck_count: 8
 
 predict:

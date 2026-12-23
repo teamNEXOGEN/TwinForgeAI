@@ -633,7 +633,7 @@ class TwinForgeAdapter:
                 scenario=sc,
                 truth_rul=truth_rul,
                 progress=progress,
-                fault_active=bool(fault_meta) and float(dmg[-1]) > 0.0,
+                fault_active=bool(fault_meta) and float(dmg[-1]) > 0.05,
                 pred=state["rul_hours"],
                 detected=detected,
                 warned=any(c["status"] != "normal" for c in state["components"]) or (state["diagnosis"] is not None and not state["diagnosis"]["sensor_fault"]),
