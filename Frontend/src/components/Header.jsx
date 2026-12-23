@@ -4,7 +4,6 @@ import { useTwin } from '../TwinContext.jsx';
 import { api } from '../api.js';
 import { ASSET_META, SCENARIO_LABELS, STATUS_LABELS } from '../constants.js';
 import ScenarioInjector from './ScenarioInjector.jsx';
-import ThemeToggle from './ThemeToggle';
 
 function formatTwinClock(rawClock, tick) {
   if (typeof rawClock === 'string' && rawClock.length >= 19) {
@@ -183,13 +182,6 @@ export function Header() {
           {wsLabel}
         </span>
         <span className="muted mono" style={{ fontSize: '0.76rem' }}>{utcTime}</span>
-      </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-        <span className="status-pill">
-          <span className="status-dot" />
-          Live Twin
-        </span>
-        <ThemeToggle />
       </div>
     </header>
   );
