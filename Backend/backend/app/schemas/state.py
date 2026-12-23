@@ -74,6 +74,11 @@ class TwinState(BaseModel):
     episode: int = 1
     recommendation_hash: str = ""
     event_count: int = 0
+    engine_mode: Literal["twinforge", "simulated", "fallback"] = "twinforge"
+    is_fallback: bool = False
+    forecaster_loaded: bool = False
+    model_versions: dict[str, str] = {}
+    twin_clock: str = ""
 
 
 class GraphNode(BaseModel):

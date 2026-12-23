@@ -153,6 +153,21 @@ a { color: var(--accent); text-decoration: none; }
 
 .banner { padding: 10px 20px; font-weight: 600; }
 .banner.stale { background: #4a3410; color: #ffd28a; border-bottom: 1px solid var(--warn); }
+.banner.fallback {
+  background: rgba(127, 29, 29, 0.92);
+  color: #ffe4e6;
+  border-bottom: 2px solid var(--crit);
+}
+.engine-meta-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev-2);
+}
 
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; }
 .kpi {

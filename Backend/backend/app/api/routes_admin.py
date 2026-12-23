@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import time
+from typing import Literal
 
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel
 
 from ..config import Settings
-from ..dependencies import get_engine, get_manager, get_repo, get_settings
+from ..dependencies import get_engine, get_manager, get_replay, get_repo, get_settings
 from ..services.broadcast import ConnectionManager
 from ..services.engine_service import EngineService
+from ..services.replay_service import ReplayService
 from ..storage.repository import Repository
 
 router = APIRouter(tags=["admin"])
@@ -25,7 +28,13 @@ def health(
     db_ok = repo.db.ping()
     return {
         "status": "ok" if db_ok else "degraded",
-        "mode": settings.engine,
+        "mode": s.get("engine_mode", settings.engine),
+        "engine_mode": s.get("engine_mode", settings.engine),
+        "is_fallback": bool(s.get("is_fallback", False)),
+        "forecaster_loaded": bool(s.get("forecaster_loaded", False)),
+        "model_versions": s.get("model_versions", {}),
+        "twin_clock": s.get("twin_clock", ""),
+        "speed": s.get("speed", engine.playback.speed),
         "version": settings.version,
         "db": "ok" if db_ok else "error",
         "tick": s["tick"],
@@ -44,6 +53,28 @@ def stats(engine: EngineService = Depends(get_engine), repo: Repository = Depend
         "episode": engine.engine.episode,
         "agents_available": bool(getattr(agent_svc, "available", False)),
         "last_agent_run": getattr(agent_svc, "last_run", None),
+    }
+
+
+class EngineSwitchRequest(BaseModel):
+    mode: Literal["twinforge", "fallback", "simulated"]
+
+
+@router.post("/admin/engine", summary="Switch active engine mode ('twinforge', 'fallback', or 'simulated') immediately")
+async def switch_engine(
+    body: EngineSwitchRequest,
+    engine: EngineService = Depends(get_engine),
+    replay: ReplayService = Depends(get_replay),
+):
+    state = engine.switch_engine(body.mode)
+    await replay.publish_current()
+    return {
+        "ok": True,
+        "engine_mode": state.get("engine_mode"),
+        "is_fallback": state.get("is_fallback"),
+        "forecaster_loaded": state.get("forecaster_loaded"),
+        "model_versions": state.get("model_versions"),
+        "tick": state.get("tick"),
     }
 
 

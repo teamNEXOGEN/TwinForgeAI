@@ -30,6 +30,7 @@ class EngineProtocol(Protocol):
     def inject(self, name: str) -> dict: ...
     def reset(self) -> dict: ...
     def scenarios(self, include_extended: bool = False) -> list[str]: ...
+    def engine_info(self) -> dict[str, Any]: ...
     def history(self, n: int = 120) -> list[dict]: ...
     def whatif(
         self,
@@ -77,16 +78,64 @@ class EngineService:
         self.repo = repo
         self.latency = latency
         self.engine = engine or build_engine(settings)
+        self._saved_forecaster: Any = None
         self.playback = PlaybackState(playing=settings.autostart, speed=settings.default_speed)
         self._last_status = self.engine.current()["status"]
         self._flagged: set[str] = set()
         self._trip_logged = self.engine.current().get("pump_state") == "tripped"
 
+    def switch_engine(self, mode: str) -> dict[str, Any]:
+        """Switch live backend engine mode ('twinforge', 'fallback', or 'simulated') immediately."""
+        if mode not in ("twinforge", "fallback", "simulated"):
+            raise AppError(f"unknown engine mode '{mode}'. Valid: twinforge, fallback, simulated")
+        kwargs = dict(
+            seed=self.settings.seed,
+            history_size=self.settings.history_size,
+            costs=self.settings.costs.model_dump(),
+            thresholds=self.settings.thresholds.model_dump(),
+        )
+        if mode == "simulated":
+            self.engine = SimulatedEngine(**kwargs)
+            self._saved_forecaster = None
+        else:
+            if not isinstance(self.engine, TwinForgeAdapter):
+                self.engine = TwinForgeAdapter(**kwargs)
+                self._saved_forecaster = None
+            aiml = self.engine.aiml
+            if mode == "fallback":
+                if getattr(aiml, "rul_forecaster", None) is not None:
+                    self._saved_forecaster = aiml.rul_forecaster
+                aiml.rul_forecaster = None
+            else:
+                if getattr(aiml, "rul_forecaster", None) is None and self._saved_forecaster is not None:
+                    aiml.rul_forecaster = self._saved_forecaster
+                self._saved_forecaster = None
+        self._flagged.clear()
+        self._last_status = self.engine.current()["status"]
+        self._trip_logged = self.engine.current().get("pump_state") == "tripped"
+        info = self._engine_meta()
+        lvl = "warning" if info.get("is_fallback") else "info"
+        self.repo.add_event(lvl, f"Engine mode switched to {info.get('engine_mode', mode)}")
+        return self.current()
+
     # ---- state -------------------------------------------------------------------
+    def _engine_meta(self) -> dict[str, Any]:
+        if hasattr(self.engine, "engine_info"):
+            return dict(self.engine.engine_info())
+        mode = "simulated" if isinstance(self.engine, SimulatedEngine) else self.settings.engine
+        return {
+            "engine_mode": mode,
+            "is_fallback": mode != "twinforge",
+            "forecaster_loaded": mode == "twinforge",
+            "model_versions": {},
+            "twin_clock": "",
+        }
+
     def _decorate(self, state: dict) -> dict:
         rec = self.engine.recommendation()
         sig = f"{rec.get('action', '')}|{rec.get('urgency', '')}|{rec.get('component', '')}"
         rec_hash = hashlib.sha1(sig.encode("utf-8")).hexdigest()[:8]
+        info = self._engine_meta()
         return {
             **state,
             "playing": self.playback.playing,
@@ -94,6 +143,11 @@ class EngineService:
             "episode": self.engine.episode,
             "recommendation_hash": rec_hash,
             "event_count": self.repo.count_events(),
+            "engine_mode": info.get("engine_mode", self.settings.engine),
+            "is_fallback": bool(info.get("is_fallback", False)),
+            "forecaster_loaded": bool(info.get("forecaster_loaded", False)),
+            "model_versions": dict(info.get("model_versions", {})),
+            "twin_clock": state.get("twin_clock") or info.get("twin_clock", ""),
         }
 
     def current(self) -> dict:
@@ -186,7 +240,13 @@ class EngineService:
         cyc = sorted(s["cycle_ms"] for s in self.engine.history(self.settings.history_size))
         m["api_p95_ms"] = lat["p95_ms"]
         m["cycle_p95_ms"] = round(cyc[int(0.95 * (len(cyc) - 1))], 3) if cyc else None
-        mode_label = "TwinForgeAI AI/ML engine" if self.settings.engine == "twinforge" else "Simulated engine"
+        info = self._engine_meta()
+        mode = info.get("engine_mode", self.settings.engine)
+        mode_label = (
+            "TwinForgeAI AI/ML engine"
+            if mode == "twinforge"
+            else ("TwinForgeAI fallback engine" if mode == "fallback" else "Simulated engine")
+        )
         m["note"] = (f"{mode_label}; computed from {m['samples']} ticks of the current run. "
                      "Ground truth is used for evaluation only. RUL is least reliable in the first ~20 ticks of a fault, before a trend exists.")
         return m

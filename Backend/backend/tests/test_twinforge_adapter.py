@@ -60,7 +60,38 @@ class TestTwinForgeBackendIntegration(unittest.TestCase):
         self.assertIn("motor_temp_c", cur.get("expected_extra", {}))
         self.assertTrue(bool(cur.get("recommendation_hash")))
         self.assertIn("event_count", cur)
+        self.assertEqual(cur.get("engine_mode"), "twinforge")
+        self.assertFalse(cur.get("is_fallback"))
+        self.assertTrue(cur.get("forecaster_loaded"))
+        self.assertIn("baseline", cur.get("model_versions", {}))
+        self.assertIn("forecaster", cur.get("model_versions", {}))
+        self.assertTrue(bool(cur.get("twin_clock")))
         self.assertEqual(len(cur["components"]), 5)
+
+        # Fallback transition is visible within 1 tick when forecaster drops or engine switches
+        saved_fc = adapter.aiml.rul_forecaster
+        adapter.aiml.rul_forecaster = None
+        fb_snap = svc.step()
+        self.assertEqual(fb_snap["engine_mode"], "fallback")
+        self.assertTrue(fb_snap["is_fallback"])
+        self.assertFalse(fb_snap["forecaster_loaded"])
+        adapter.aiml.rul_forecaster = saved_fc
+        recov_snap = svc.step()
+        self.assertEqual(recov_snap["engine_mode"], "twinforge")
+        self.assertFalse(recov_snap["is_fallback"])
+        self.assertTrue(recov_snap["forecaster_loaded"])
+
+        # Runtime engine switch API method reflects fallback/simulated/twinforge immediately
+        fb_via_switch = svc.switch_engine("fallback")
+        self.assertEqual(fb_via_switch["engine_mode"], "fallback")
+        self.assertTrue(fb_via_switch["is_fallback"])
+        sim_via_switch = svc.switch_engine("simulated")
+        self.assertEqual(sim_via_switch["engine_mode"], "simulated")
+        self.assertTrue(sim_via_switch["is_fallback"])
+        restored = svc.switch_engine("twinforge")
+        self.assertEqual(restored["engine_mode"], "twinforge")
+        self.assertFalse(restored["is_fallback"])
+        self.assertTrue(restored["forecaster_loaded"])
 
         # Core vs extended scenarios and failure modes
         self.assertEqual(len(svc.scenarios(include_extended=False)), 9)

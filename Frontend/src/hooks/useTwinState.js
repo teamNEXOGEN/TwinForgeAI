@@ -12,10 +12,21 @@ export function useTwinState() {
   const [lastUpdate, setLastUpdate] = useState(0);
   const [now, setNow] = useState(Date.now());
   const lastTick = useRef(-1);
+  const lastControlSig = useRef('');
 
   const ingest = useCallback((s) => {
-    if (!s || s.tick === lastTick.current) return;
+    if (!s) return;
+    const sig = `${s.engine_mode ?? ''}|${s.is_fallback ?? ''}|${s.forecaster_loaded ?? ''}|${s.speed ?? ''}|${s.playing ?? ''}`;
+    if (s.tick === lastTick.current) {
+      // Allow same-tick engine-mode/fallback/speed/pause updates to reach UI immediately without resetting staleness timer.
+      if (sig !== lastControlSig.current) {
+        lastControlSig.current = sig;
+        setState(s);
+      }
+      return;
+    }
     lastTick.current = s.tick;
+    lastControlSig.current = sig;
     setState(s);
     setLastUpdate(Date.now());
     setHistory((h) => [...h, s].slice(-MAX_HISTORY));

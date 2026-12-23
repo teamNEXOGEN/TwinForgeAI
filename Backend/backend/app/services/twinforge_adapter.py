@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from collections import deque
 from datetime import datetime, timedelta, timezone
+import json
 import math
+from pathlib import Path
 import random
 import time
 from typing import Any, Optional
@@ -150,6 +152,10 @@ class TwinForgeAdapter:
         self.truth = TruthLog()
         self._history: deque[dict[str, Any]] = deque(maxlen=history_size)
 
+        self._model_tag = self._read_model_tag(self.aiml.models_dir)
+        self._baseline_file_loaded = (Path(self.aiml.models_dir) / "baseline_ridge.joblib").is_file()
+        self._risk_cal = self._read_calibration_method(self.aiml.models_dir)
+
         self._episode = 0
         self._tick = 0
         self._trip: dict[str, Any] | None = None
@@ -161,6 +167,51 @@ class TwinForgeAdapter:
         self._rng = random.Random(self.seed)
         self._np_rng = np.random.default_rng(self.seed)
         self.reset()
+
+    @staticmethod
+    def _read_model_tag(models_dir: Path) -> str:
+        for fname, key in (("baseline_meta.json", "trained_at_utc"), ("training_report.json", "generated_at_utc")):
+            p = Path(models_dir) / fname
+            if p.is_file():
+                try:
+                    raw = json.loads(p.read_text(encoding="utf-8")).get(key, "")
+                    if isinstance(raw, str) and len(raw) >= 10:
+                        return raw[:10]
+                except Exception:
+                    pass
+        return "local"
+
+    @staticmethod
+    def _read_calibration_method(models_dir: Path) -> str:
+        p = Path(models_dir) / "forecast_params.json"
+        if p.is_file():
+            try:
+                val = json.loads(p.read_text(encoding="utf-8")).get("predict", {}).get("risk_calibration")
+                if val:
+                    return str(val)
+            except Exception:
+                pass
+        return "isotonic"
+
+    def engine_info(self) -> dict[str, Any]:
+        fc = getattr(self.aiml, "rul_forecaster", None)
+        clf = getattr(self.aiml, "fault_classifier", None)
+        forecaster_loaded = bool(fc is not None and getattr(fc, "is_fitted", False))
+        classifier_loaded = bool(clf is not None and getattr(clf, "is_fitted", False))
+        is_fallback = not (forecaster_loaded and classifier_loaded)
+        tag = self._model_tag
+        cal_method = getattr(getattr(fc, "risk_calibrator", None), "method", self._risk_cal) if forecaster_loaded else "fallback"
+        return {
+            "engine_mode": "fallback" if is_fallback else "twinforge",
+            "is_fallback": is_fallback,
+            "forecaster_loaded": forecaster_loaded,
+            "model_versions": {
+                "baseline": f"RidgeCV@{tag}" if self._baseline_file_loaded else "RidgeCV-inline",
+                "classifier": f"HistGB-9m@{tag}" if classifier_loaded else "heuristic-fallback",
+                "forecaster": f"CQR-P25-{cal_method}@{tag}" if forecaster_loaded else "theilsen-fallback",
+            },
+            "twin_clock": self._ts_cursor.isoformat(),
+        }
 
     @property
     def episode(self) -> int:
@@ -503,6 +554,7 @@ class TwinForgeAdapter:
         state: dict[str, Any] = {
             "ts": now_ms,
             "tick": self._tick,
+            "twin_clock": self._ts_cursor.isoformat(),
             "scenario": scenario,
             "status": status,
             "health_score": round(health_score, 3),

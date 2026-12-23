@@ -5,10 +5,18 @@ import { api } from '../api.js';
 import { ASSET_META, SCENARIO_LABELS, STATUS_LABELS } from '../constants.js';
 import ScenarioInjector from './ScenarioInjector.jsx';
 
+function formatTwinClock(rawClock, tick) {
+  if (typeof rawClock === 'string' && rawClock.length >= 19) {
+    return `${rawClock.slice(0, 10)} ${rawClock.slice(11, 19)} UTC`;
+  }
+  if (tick !== undefined && tick !== null) return `t=${tick}`;
+  return null;
+}
+
 export function Header() {
-  const { state, wsStatus } = useTwin();
+  const { state, wsStatus, stale, ageMs } = useTwin();
   const [utcTime, setUtcTime] = useState(() => `${new Date().toISOString().slice(11, 19)} UTC`);
-  const [engineMode, setEngineMode] = useState(null);
+  const [healthMeta, setHealthMeta] = useState(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [projector, setProjector] = useState(false);
 
@@ -25,7 +33,7 @@ export function Header() {
       if (typeof api.health !== 'function') return;
       api.health()
         .then((h) => {
-          if (alive && h?.mode) setEngineMode(h.mode);
+          if (alive && h) setHealthMeta(h);
         })
         .catch(() => {});
     };
@@ -54,6 +62,29 @@ export function Header() {
   const sensorFeedLabel = badSensors.length === 0 ? 'Sensors: Nominal' : `Sensors: ${badSensors.length} ${badSensors[0][1]}`;
   const sensorFeedTone = badSensors.length === 0 ? 'ok' : 'warning';
 
+  // Prefer per-tick state metadata so fallback transitions appear within a single tick.
+  const engineMode = state?.engine_mode ?? healthMeta?.engine_mode ?? healthMeta?.mode ?? null;
+  const isFallback = state
+    ? Boolean(state.is_fallback || engineMode === 'simulated' || engineMode === 'fallback')
+    : Boolean(healthMeta?.is_fallback || (engineMode && engineMode !== 'twinforge'));
+  const forecasterLoaded = state?.forecaster_loaded ?? healthMeta?.forecaster_loaded ?? null;
+  const modelVersions = state?.model_versions || healthMeta?.model_versions || null;
+  const modelEntries = modelVersions && typeof modelVersions === 'object' ? Object.entries(modelVersions) : [];
+  const twinClockLabel = formatTwinClock(state?.twin_clock ?? healthMeta?.twin_clock, state?.tick);
+  const speed = state?.speed ?? healthMeta?.speed ?? 1;
+  const playing = state?.playing ?? healthMeta?.playing ?? true;
+
+  const isStale = Boolean(stale);
+  const isLive = wsStatus === 'open' && !isStale;
+  const wsTone = isStale ? 'warning' : wsStatus;
+  const wsLabel = isStale ? 'Stale' : isLive ? 'Live' : wsStatus;
+
+  const modeLabel = engineMode === 'twinforge'
+    ? 'AI/ML Engine'
+    : engineMode === 'fallback'
+      ? 'Fallback Engine'
+      : 'Simulated Engine';
+
   return (
     <header className="header tf-scan-grid">
       <div className="brand">
@@ -74,9 +105,28 @@ export function Header() {
       <div className="spacer" />
 
       <div className="header-meta">
-        {engineMode && (
-          <span className={`badge ${engineMode === 'twinforge' ? 'ok' : 'warning'}`} data-testid="engine-mode-badge">
-            {engineMode === 'twinforge' ? 'AI/ML Engine' : 'Simulated Engine'}
+        {(engineMode || forecasterLoaded !== null || modelEntries.length > 0) && (
+          <div className="engine-meta-group" data-testid="engine-model-meta">
+            {engineMode && (
+              <span className={`badge ${isFallback ? 'critical' : 'ok'}`} data-testid="engine-mode-badge">
+                {modeLabel}
+              </span>
+            )}
+            {modelEntries.length > 0 && (
+              <span className="muted mono" style={{ fontSize: '0.72rem' }} data-testid="model-versions-badge">
+                {modelEntries.map(([k, v]) => `${k}:${v}`).join(' · ')}
+              </span>
+            )}
+            {forecasterLoaded !== null && (
+              <span className={`badge ${forecasterLoaded ? 'ok' : 'critical'}`} data-testid="forecaster-loaded-badge">
+                {forecasterLoaded ? 'forecaster loaded' : 'forecaster fallback'}
+              </span>
+            )}
+          </div>
+        )}
+        {state && (
+          <span className="badge ok mono" style={{ fontSize: '0.72rem', color: 'var(--text)' }} data-testid="twin-clock-badge">
+            {twinClockLabel ? `Twin ${twinClockLabel}` : `t=${state.tick}`} · {Number(speed)}×{!playing ? ' (Paused)' : ''}
           </span>
         )}
         {state && (
@@ -123,9 +173,13 @@ export function Header() {
             {tripped ? (state.trip?.kind === 'shutdown' ? 'Shut down · pump stopped' : 'Tripped · pump stopped') : STATUS_LABELS[statusKey] || statusKey}
           </span>
         )}
-        <span className={`pill ${wsStatus}`} data-testid="ws-pill">
+        <span
+          className={`pill ${wsTone}`}
+          data-testid="ws-pill"
+          title={isStale ? `Data stale for ${Math.round((ageMs || 0) / 1000)} s` : undefined}
+        >
           <span className="dot" aria-hidden="true" />
-          {wsStatus === 'open' ? 'Live' : wsStatus}
+          {wsLabel}
         </span>
         <span className="muted mono" style={{ fontSize: '0.76rem' }}>{utcTime}</span>
       </div>

@@ -52,4 +52,5 @@ export const api = {
   injectScenario: (scenario) => post('/api/scenarios/inject', { scenario }),
   replay: (action, body) => post(`/api/replay/${action}`, body),
   submitApproval: (decision, note = '') => post('/api/approval', { decision, note }),
+  switchEngine: (mode) => post('/api/admin/engine', { mode }),
 };

@@ -18,6 +18,7 @@ import random
 import time
 from collections import deque
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 import numpy as np
@@ -199,6 +200,20 @@ class SimulatedEngine:
     @property
     def episode(self) -> int:
         return self.sim.episode
+
+    def engine_info(self) -> dict[str, Any]:
+        twin_dt = datetime(2027, 1, 1, tzinfo=timezone.utc) + timedelta(hours=self.sim.tick * HOURS_PER_TICK)
+        return {
+            "engine_mode": "simulated",
+            "is_fallback": True,
+            "forecaster_loaded": False,
+            "model_versions": {
+                "baseline": "physics-sim",
+                "classifier": "signature-rule",
+                "forecaster": "theilsen-sim",
+            },
+            "twin_clock": twin_dt.isoformat(),
+        }
 
     def scenarios(self, include_extended: bool = False) -> list[str]:
         return list(SCENARIOS)

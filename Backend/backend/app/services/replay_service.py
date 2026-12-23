@@ -59,10 +59,12 @@ class ReplayService:
     # ---- commands ----------------------------------------------------------------
     async def play(self) -> dict:
         self.engine.playback.playing = True
+        await self.publish_current()
         return self.status()
 
     async def pause(self) -> dict:
         self.engine.playback.playing = False
+        await self.publish_current()
         return self.status()
 
     async def set_speed(self, speed: Optional[float]) -> dict:
@@ -70,6 +72,7 @@ class ReplayService:
         if speed is None or not lo <= speed <= hi:
             raise ValidationFailure(f"speed must be between {lo} and {hi}")
         self.engine.playback.speed = float(speed)
+        await self.publish_current()
         return self.status()
 
     async def reset(self) -> dict:
