@@ -10,8 +10,10 @@ export default function ReplayTimeline({ history = [] }) {
   const anomalyOnset = history.find((h) => h.anomaly_score >= 0.35 || h.status !== 'normal');
   const firstWarning = history.find((h) => h.status !== 'normal');
   const failurePoint = history.find((h) => h.status === 'critical' || h.pump_state === 'tripped');
-  const peakRisk = history.length ? Math.max(...history.map((h) => h.risk || 0)) : 0;
-  const minHealth = history.length ? Math.min(...history.map((h) => h.health_score ?? 1)) : 1;
+  const riskVals = history.map((h) => h.risk).filter((v) => typeof v === 'number' && Number.isFinite(v));
+  const healthVals = history.map((h) => h.health_score).filter((v) => typeof v === 'number' && Number.isFinite(v));
+  const peakRisk = riskVals.length ? Math.max(...riskVals) : null;
+  const minHealth = healthVals.length ? Math.min(...healthVals) : null;
 
   return (
     <div className="card">

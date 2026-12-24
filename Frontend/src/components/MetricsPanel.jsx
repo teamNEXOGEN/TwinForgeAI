@@ -32,18 +32,15 @@ export default function MetricsPanel({ metrics, benchmarks, trainingReport }) {
   const valSignals = trainingReport?.report?.validation_metrics_per_signal || {};
   const valEntries = Object.entries(valSignals);
 
-  const avgF1 = faultModes.length
-    ? faultModes.reduce((acc, m) => acc + (a1[m]?.f1 || 0), 0) / faultModes.length
-    : null;
-  const maxFaDay = faultModes.length
-    ? Math.max(...faultModes.map((m) => a1[m]?.false_alarms_per_day ?? 0))
-    : null;
-  const avgMae = faultModes.length
-    ? faultModes.reduce((acc, m) => acc + (a2[m]?.mae || 0), 0) / faultModes.length
-    : null;
-  const avgCov = faultModes.length
-    ? faultModes.reduce((acc, m) => acc + (a2[m]?.coverage || 0), 0) / faultModes.length
-    : null;
+  const meanFinite = (arr) => {
+    const valid = arr.filter((v) => typeof v === 'number' && Number.isFinite(v));
+    return valid.length ? valid.reduce((a, b) => a + b, 0) / valid.length : null;
+  };
+  const avgF1 = meanFinite(faultModes.map((m) => a1[m]?.f1));
+  const faVals = faultModes.map((m) => a1[m]?.false_alarms_per_day).filter((v) => typeof v === 'number' && Number.isFinite(v));
+  const maxFaDay = faVals.length ? Math.max(...faVals) : null;
+  const avgMae = meanFinite(faultModes.map((m) => a2[m]?.mae));
+  const avgCov = meanFinite(faultModes.map((m) => a2[m]?.coverage));
 
   return (
     <div className="grid">

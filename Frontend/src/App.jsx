@@ -13,23 +13,25 @@ import { TwinProvider, useTwin } from './TwinContext.jsx';
 import { api } from './api.js';
 
 function AppShell() {
-  const { state } = useTwin();
-  const [healthMeta, setHealthMeta] = useState(null);
+  const { state, healthMeta: ctxHealth } = useTwin();
+  const [localHealth, setLocalHealth] = useState(null);
 
   useEffect(() => {
+    if (ctxHealth) return undefined;
     let alive = true;
     if (typeof api.health === 'function') {
       api.health()
         .then((h) => {
-          if (alive && h) setHealthMeta(h);
+          if (alive && h) setLocalHealth(h);
         })
         .catch(() => {});
     }
     return () => {
       alive = false;
     };
-  }, []);
+  }, [ctxHealth]);
 
+  const healthMeta = ctxHealth || localHealth;
   const engineMode = state?.engine_mode ?? healthMeta?.engine_mode ?? healthMeta?.mode ?? null;
   const isFallback = state
     ? Boolean(state.is_fallback || engineMode === 'simulated' || engineMode === 'fallback')
@@ -43,6 +45,8 @@ function AppShell() {
         engineMode={engineMode}
         isFallback={isFallback}
         forecasterLoaded={forecasterLoaded}
+        healthStatus={healthMeta?.status ?? null}
+        degradedReasons={healthMeta?.degraded_reasons}
       />
       <ErrorBoundary>
         <Routes>

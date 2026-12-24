@@ -50,7 +50,7 @@ export default function TelemetryChart({ history = [], quality = {}, qualityExtr
           <span>Actual: <strong>{formatNumber(res.actual, 2)} {meta.unit}</strong></span>
           {res.expected !== null && <span>Expected: {formatNumber(res.expected, 2)} {meta.unit}</span>}
           {res.delta !== null && (
-            <span style={{ color: Math.abs(res.pct || 0) > 15 ? 'var(--warn)' : 'var(--ok)' }}>
+            <span style={{ color: res.pct != null && Math.abs(res.pct) > 15 ? 'var(--warn)' : 'var(--ok)' }}>
               {isVib ? 'ISO Criterion II Δ: ' : 'Residual Δ: '}
               {res.delta >= 0 ? '+' : ''}{formatNumber(res.delta, 2)} ({res.pct >= 0 ? '+' : ''}{formatNumber(res.pct, 1)}%)
             </span>

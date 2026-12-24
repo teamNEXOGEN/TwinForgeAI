@@ -62,8 +62,8 @@ export default function WhatIf() {
               <div className="kpis">
                 <div className="kpi">
                   <div className="label">RUL</div>
-                  <div className="value">{formatHours(r.rul_hours)}</div>
-                  <div className="sub">baseline {formatHours(b.rul_hours)}{rulDelta !== null ? ` (${rulDelta >= 0 ? `+${rulDelta}` : rulDelta} h)` : ''}</div>
+                  <div className="value">{r.rul_hours != null ? formatHours(r.rul_hours) : (result.rul_reason === 'healthy' ? 'Healthy, not estimable' : 'No trend yet')}</div>
+                  <div className="sub">baseline {b.rul_hours != null ? formatHours(b.rul_hours) : 'No trend yet'}{rulDelta !== null ? ` (${rulDelta >= 0 ? `+${rulDelta}` : rulDelta} h)` : ''}</div>
                 </div>
                 <div className="kpi">
                   <div className="label">Risk</div>

@@ -41,7 +41,7 @@ export default function Replay() {
             <div className="kpi">
               <div className="label">Early Warning Lead</div>
               <div className="value">{histAudit.warning_lead_time_h ?? '–'} h</div>
-              <div className="sub">actionable: {histAudit.actionable_before_lead_time ? 'yes' : 'no'} (target {histAudit.required_lead_time_h ?? 12}h)</div>
+              <div className="sub">actionable: {histAudit.actionable_before_lead_time ? 'yes' : 'no'}{histAudit.required_lead_time_h != null ? ` (target ${histAudit.required_lead_time_h}h)` : ''}</div>
             </div>
             <div className="kpi">
               <div className="label">Earliest Warning</div>

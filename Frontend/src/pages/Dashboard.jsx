@@ -45,6 +45,9 @@ export function Dashboard() {
   const exp = state.expected || {};
   const hyd = computePumpHydraulics(t, exp);
   const highLoadNormal = t.load_pct >= 80 && state.status === 'normal';
+  const isFallback = Boolean(state.is_fallback || state.engine_mode === 'fallback' || state.engine_mode === 'simulated');
+  const riskIsCalibrated = !isFallback && Boolean(state.forecaster_loaded) && state.risk_24h !== null && state.risk_24h !== undefined;
+  const displayedRisk = riskIsCalibrated ? state.risk_24h : state.risk;
 
   return (
     <>
@@ -89,8 +92,14 @@ export function Dashboard() {
             </div>
             <div className="kpi">
               <div className="label">Failure risk</div>
-              <div className="value" data-testid="kpi-risk">{formatPercent(state.risk)}</div>
-              <div className="sub">calibrated horizon</div>
+              <div className="value" data-testid="kpi-risk">{formatPercent(displayedRisk)}</div>
+              <div className="sub">
+                {riskIsCalibrated ? (
+                  <span className="badge ok" data-testid="calibrated-risk-badge">Calibrated · 24h horizon</span>
+                ) : (
+                  <span className="badge warning" data-testid="uncalibrated-risk-badge">Heuristic · uncalibrated</span>
+                )}
+              </div>
             </div>
             <div className="kpi">
               <div className="label">Operating load</div>
@@ -136,6 +145,7 @@ export function Dashboard() {
           rootCause={state.diagnosis?.component}
           selectedId={selectedComp}
           rulHours={state.rul_hours}
+          rulReason={state.rul_reason}
           tripped={state.pump_state === 'tripped'}
           tripKind={state.trip?.kind}
           onSelect={setSelectedComp}
@@ -154,7 +164,7 @@ export function Dashboard() {
           <div className="grid">
             <TelemetryChart history={history} quality={state.quality} qualityExtra={state.quality_extra} />
             <HydraulicCurveChart telemetry={t} expected={exp} />
-            <RiskRulChart history={history} rul={state.rul_hours} rulP25={state.rul_p25_h} />
+            <RiskRulChart history={history} rul={state.rul_hours} rulP25={state.rul_p25_h} rulReason={state.rul_reason} />
           </div>
           <div className="grid">
             <RecommendationCard

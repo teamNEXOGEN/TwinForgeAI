@@ -103,4 +103,37 @@ describe('Engine & Model Header Badge + Fallback Red Banner + Stale Guard', () =
     expect(pill).not.toHaveTextContent(/Live/i);
     expect(screen.queryByText(/^Live$/i)).not.toBeInTheDocument();
   });
+
+  it('shows Reconnecting link state, models loaded n/n with sha256 hover tooltip, >=14px bar, and degraded red banner', () => {
+    const healthDegraded = {
+      status: 'degraded',
+      models: [
+        { name: 'baseline_ridge', loaded: true, version: 'RidgeCV@2026-12-21', sha256: 'abc123def4567890' },
+        { name: 'fault_classifier', loaded: true, version: 'HistGB-9m@2026-12-21', sha256: '1112223334445556' },
+        { name: 'rul_forecaster', loaded: false, version: null, sha256: null },
+      ],
+      degraded_reasons: ['rul_forecaster missing'],
+    };
+    useTwin.mockReturnValue({ state: { ...healthyAiMlState, forecaster_loaded: false }, healthMeta: healthDegraded, wsStatus: 'connecting', stale: false });
+    render(
+      <MemoryRouter>
+        <Header />
+        <EngineModeBanner
+          engineMode="twinforge"
+          isFallback={false}
+          forecasterLoaded={false}
+          healthStatus={healthDegraded.status}
+          degradedReasons={healthDegraded.degraded_reasons}
+        />
+      </MemoryRouter>,
+    );
+
+    const bar = screen.getByTestId('header-status-bar');
+    expect(bar).toHaveStyle({ fontSize: '14px' });
+    const modelsBadge = screen.getByTestId('models-loaded-badge');
+    expect(modelsBadge).toHaveTextContent('Models loaded: 2/3');
+    expect(modelsBadge.getAttribute('title')).toContain('sha256:abc123def456');
+    expect(screen.getByTestId('ws-pill')).toHaveTextContent('Reconnecting');
+    expect(screen.getByTestId('fallback-engine-banner')).toHaveClass('banner', 'fallback');
+  });
 });

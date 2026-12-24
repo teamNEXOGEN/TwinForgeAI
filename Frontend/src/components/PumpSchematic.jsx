@@ -270,7 +270,8 @@ class WebGLErrorBoundary extends React.Component {
 
 function PumpPidFallbackSvg({ componentMap, activeId, onSelect, telemetry, tripped, overallPalette }) {
   const tone = (id) => STATUS_PALETTE[componentMap[id]?.status || 'normal']?.accent || overallPalette.accent;
-  const pct = (id) => `${Math.round((componentMap[id]?.health ?? 0.97) * 100)}%`;
+  const pct = (id) => (componentMap[id]?.health != null ? `${Math.round(componentMap[id].health * 100)}%` : '–');
+  const fmtVal = (v, digits = 1) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(digits) : '–');
 
   return (
     <div
@@ -292,8 +293,8 @@ function PumpPidFallbackSvg({ componentMap, activeId, onSelect, telemetry, tripp
         {/* Piping: Suction -> Impeller -> Vertical Discharge */}
         <line x1="30" y1="215" x2="175" y2="215" stroke="#38bdf8" strokeWidth="6" strokeDasharray={tripped ? '4 4' : '12 6'} markerEnd="url(#flowArrow)" />
         <line x1="250" y1="145" x2="250" y2="45" stroke="#22d3ee" strokeWidth="6" strokeDasharray={tripped ? '4 4' : '12 6'} markerEnd="url(#flowArrow)" />
-        <text x="36" y="198" fill="#94a3b8" fontSize="13">Suction {(telemetry.suction_pressure_bar ?? 1.8).toFixed(2)} bar</text>
-        <text x="266" y="68" fill="#94a3b8" fontSize="13">Discharge {(telemetry.discharge_pressure_bar ?? 5.4).toFixed(2)} bar · {(telemetry.flow_m3h ?? 110).toFixed(0)} m³/h</text>
+        <text x="36" y="198" fill="#94a3b8" fontSize="13">Suction {fmtVal(telemetry.suction_pressure_bar, 2)} bar</text>
+        <text x="266" y="68" fill="#94a3b8" fontSize="13">Discharge {fmtVal(telemetry.discharge_pressure_bar, 2)} bar · {fmtVal(telemetry.flow_m3h, 0)} m³/h</text>
 
         {/* Drive Shaft */}
         <rect x="260" y="207" width="320" height="16" rx="4" fill="#64748b" />
@@ -323,7 +324,7 @@ function PumpPidFallbackSvg({ componentMap, activeId, onSelect, telemetry, tripp
           <circle cx="438" cy="215" r="14" fill="none" stroke={tone('bearings')} strokeWidth="2.2" />
           <circle cx="486" cy="215" r="14" fill="none" stroke={tone('bearings')} strokeWidth="2.2" />
           <text x="462" y="280" textAnchor="middle" fill={tone('bearings')} fontSize="13" fontWeight="600">
-            Bearings ({pct('bearings')}) · {(telemetry.bearing_temp_c ?? 44).toFixed(1)} °C
+            Bearings ({pct('bearings')}) · {fmtVal(telemetry.bearing_temp_c, 1)} °C
           </text>
         </g>
 
@@ -335,7 +336,7 @@ function PumpPidFallbackSvg({ componentMap, activeId, onSelect, telemetry, tripp
           ))}
           <text x="680" y="210" textAnchor="middle" fill="#f8fafc" fontSize="16" fontWeight="700">Drive Motor ({pct('motor')})</text>
           <text x="680" y="236" textAnchor="middle" fill="#cbd5e1" fontSize="13">
-            {(telemetry.motor_current_a ?? 18).toFixed(1)} A · {(telemetry.speed_rpm ?? 2900).toFixed(0)} RPM
+            {fmtVal(telemetry.motor_current_a, 1)} A · {fmtVal(telemetry.speed_rpm, 0)} RPM
           </text>
         </g>
       </svg>
@@ -446,9 +447,9 @@ function HolographicPumpAssembly({
   const bearingTone = toneFor('bearings', '#fbbf24');
   const motorShell = makeShell('motor', 0.32, '#38bdf8');
 
-  const speedFactor = paused ? 0 : Math.max(0.2, (Number(rpm) || 2900) / 2900);
-  const flowFactor = Math.max(0.35, Math.min(1.6, (Number(flowRate) || 135) / 135));
-  const bearingHeatGlow = Math.min(1.8, 0.7 + Math.max(0, (Number(bearingTemp) || 44) - 42) * 0.045);
+  const speedFactor = paused ? 0 : (rpm != null ? Math.max(0.2, Number(rpm) / 2900) : 1);
+  const flowFactor = flowRate != null ? Math.max(0.35, Math.min(1.6, Number(flowRate) / 135)) : 1;
+  const bearingHeatGlow = bearingTemp != null ? Math.min(1.8, 0.7 + Math.max(0, Number(bearingTemp) - 42) * 0.045) : 0.7;
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05) * speedFactor * 7.2;
@@ -812,7 +813,7 @@ function HolographicPumpAssembly({
                     <meshStandardMaterial
                       color="#fb923c"
                       emissive="#f59e0b"
-                      emissiveIntensity={0.65 + Math.min(0.8, (Number(motorCurrent) || 12) * 0.035)}
+                      emissiveIntensity={0.65 + (motorCurrent != null ? Math.min(0.8, Number(motorCurrent) * 0.035) : 0.4)}
                       transparent
                       opacity={0.9}
                     />
@@ -827,7 +828,7 @@ function HolographicPumpAssembly({
                 <meshStandardMaterial
                   color="#38bdf8"
                   emissive="#0ea5e9"
-                  emissiveIntensity={0.35 + Math.min(0.45, (Number(motorCurrent) || 12) * 0.02)}
+                  emissiveIntensity={0.35 + (motorCurrent != null ? Math.min(0.45, Number(motorCurrent) * 0.02) : 0.2)}
                   transparent
                   opacity={0.55}
                 />
@@ -961,13 +962,14 @@ function HudTelemetryCard({ title, value, unit, accent = '#22e5a8', values = [],
   );
 }
 
-function RadialHealthGauge({ health = 0.97, color = '#22e5a8' }) {
-  const pct = Math.max(0, Math.min(100, Math.round((Number(health) || 0) * 100)));
+function RadialHealthGauge({ health = null, color = '#22e5a8' }) {
+  const hasVal = typeof health === 'number' && Number.isFinite(health);
+  const pct = hasVal ? Math.max(0, Math.min(100, Math.round(health * 100))) : null;
   const r = 21;
   const c = 2 * Math.PI * r;
-  const offset = c * (1 - pct / 100);
+  const offset = pct !== null ? c * (1 - pct / 100) : c;
   return (
-    <svg width="54" height="54" viewBox="0 0 54 54" aria-label={`Subsystem health ${pct}%`}>
+    <svg width="54" height="54" viewBox="0 0 54 54" aria-label={pct !== null ? `Subsystem health ${pct}%` : 'Subsystem health unavailable'}>
       <circle cx="27" cy="27" r={r} fill="none" stroke="rgba(148, 163, 184, 0.2)" strokeWidth="4.5" />
       <circle
         cx="27"
@@ -982,7 +984,7 @@ function RadialHealthGauge({ health = 0.97, color = '#22e5a8' }) {
         transform="rotate(-90 27 27)"
       />
       <text x="27" y="31" textAnchor="middle" fill="#f8fafc" fontSize="11.5" fontWeight="700" fontFamily="monospace">
-        {pct}%
+        {pct !== null ? `${pct}%` : '–'}
       </text>
     </svg>
   );
@@ -996,6 +998,7 @@ export function PumpSchematic({
   rootCause = null,
   selectedId = null,
   rulHours = null,
+  rulReason = null,
   tripped = false,
   tripKind = 'trip',
   onSelect,
@@ -1079,10 +1082,10 @@ export function PumpSchematic({
   const bearingPalette = STATUS_PALETTE[componentMap.bearings?.status || status] || overallPalette;
   const motorPalette = STATUS_PALETTE[componentMap.motor?.status || status] || overallPalette;
 
-  const suctionVal = telemetry.suction_pressure_bar ?? 1.9;
-  const dischargeVal = telemetry.discharge_pressure_bar ?? 8.7;
-  const bearingVal = telemetry.bearing_temp_c ?? 44.4;
-  const motorCurrentVal = telemetry.motor_current_a ?? 12.3;
+  const suctionVal = telemetry.suction_pressure_bar ?? null;
+  const dischargeVal = telemetry.discharge_pressure_bar ?? null;
+  const bearingVal = telemetry.bearing_temp_c ?? null;
+  const motorCurrentVal = telemetry.motor_current_a ?? null;
 
   const suctionHist = useMemo(() => history.map((h) => h?.telemetry?.suction_pressure_bar), [history]);
   const dischargeHist = useMemo(() => history.map((h) => h?.telemetry?.discharge_pressure_bar), [history]);
@@ -1091,13 +1094,15 @@ export function PumpSchematic({
   const vibrationHist = useMemo(() => history.map((h) => h?.telemetry?.vibration_mm_s), [history]);
 
   const activeMeta = PUMP_SUBSYSTEMS.find((s) => s.id === activeId) || PUMP_SUBSYSTEMS[4];
-  const activeState = componentMap[activeMeta.id] || { health: 0.97, status: 'normal' };
+  const activeState = componentMap[activeMeta.id] || { health: null, status: 'normal' };
   const activePalette = STATUS_PALETTE[activeState.status] || STATUS_PALETTE.normal;
-  const activePct = Math.round((Number(activeState.health) || 0.97) * 100);
+  const activePct = activeState.health != null && Number.isFinite(Number(activeState.health))
+    ? Math.round(Number(activeState.health) * 100)
+    : null;
   const rulP50 = typeof rulHours === 'number' ? rulHours : rulHours?.p50;
   const activeRulText = typeof rulP50 === 'number' && Number.isFinite(rulP50)
     ? `RUL: ${rulP50 >= 24 ? `${(rulP50 / 24).toFixed(1)} d` : `${rulP50.toFixed(1)} h`}`
-    : 'RUL: — (no trend)';
+    : (rulReason === 'healthy' ? 'RUL: Healthy, not estimable' : 'RUL: No trend yet');
 
   return (
     <section className="card tf-hud-card twin-hero-card" aria-label="Pump Digital Twin 3D Inspector">
@@ -1372,9 +1377,9 @@ export function PumpSchematic({
               selectedId={activeMeta.id}
               rootCause={rootCause}
               onSelect={handleSelect}
-              rpm={telemetry.speed_rpm ?? 2900}
+              rpm={telemetry.speed_rpm ?? null}
               bearingTemp={bearingVal}
-              flowRate={telemetry.flow_m3h ?? 135}
+              flowRate={telemetry.flow_m3h ?? null}
               motorCurrent={motorCurrentVal}
               paused={motionPaused || tripped || show2D}
               anchorRefs={anchorRefs}
@@ -1447,7 +1452,7 @@ export function PumpSchematic({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
-          <RadialHealthGauge health={activeState.health ?? 0.97} color={activePalette.accent} />
+          <RadialHealthGauge health={activeState.health ?? null} color={activePalette.accent} />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <span
@@ -1459,7 +1464,7 @@ export function PumpSchematic({
                   fontFamily: 'var(--mono)',
                 }}
               >
-                {activePalette.badge} · {activePct}%
+                {activePalette.badge} · {activePct !== null ? `${activePct}%` : '–'}
               </span>
               <span className="mono" style={{ fontSize: '0.78rem', color: '#38bdf8', fontWeight: 600 }}>
                 {activeRulText}

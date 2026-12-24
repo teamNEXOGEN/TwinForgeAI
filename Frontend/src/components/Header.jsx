@@ -13,10 +13,53 @@ function formatTwinClock(rawClock, tick) {
   return null;
 }
 
+function StatusIcon({ kind }) {
+  if (kind === 'ok' || kind === 'open' || kind === 'normal') {
+    return (
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
+        <polyline points="20 6 9 17 4 12" />
+      </svg>
+    );
+  }
+  if (kind === 'critical') {
+    return (
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
+        <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+        <line x1="12" y1="9" x2="12" y2="13" />
+        <line x1="12" y1="17" x2="12.01" y2="17" />
+      </svg>
+    );
+  }
+  if (kind === 'clock') {
+    return (
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" />
+        <polyline points="12 7 12 12 15 14" />
+      </svg>
+    );
+  }
+  if (kind === 'models') {
+    return (
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+        <polygon points="12 2 2 7 12 12 22 7 12 2" />
+        <polyline points="2 17 12 22 22 17" />
+        <polyline points="2 12 12 17 22 12" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <line x1="12" y1="8" x2="12" y2="12" />
+      <line x1="12" y1="16" x2="12.01" y2="16" />
+    </svg>
+  );
+}
+
 export function Header() {
-  const { state, wsStatus, stale, ageMs } = useTwin();
+  const { state, healthMeta: ctxHealth, wsStatus, stale, ageMs } = useTwin();
   const [utcTime, setUtcTime] = useState(() => `${new Date().toISOString().slice(11, 19)} UTC`);
-  const [healthMeta, setHealthMeta] = useState(null);
+  const [localHealth, setLocalHealth] = useState(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [projector, setProjector] = useState(false);
 
@@ -28,12 +71,13 @@ export function Header() {
   }, []);
 
   useEffect(() => {
+    if (ctxHealth) return undefined;
     let alive = true;
     const poll = () => {
       if (typeof api.health !== 'function') return;
       api.health()
         .then((h) => {
-          if (alive && h) setHealthMeta(h);
+          if (alive && h) setLocalHealth(h);
         })
         .catch(() => {});
     };
@@ -43,7 +87,7 @@ export function Header() {
       alive = false;
       clearInterval(id);
     };
-  }, []);
+  }, [ctxHealth]);
 
   const toggleProjector = () => {
     setProjector((prev) => {
@@ -53,6 +97,7 @@ export function Header() {
     });
   };
 
+  const healthMeta = ctxHealth || localHealth;
   const link = ({ isActive }) => (isActive ? 'active' : '');
   const tripped = state?.pump_state === 'tripped';
   const statusKey = state?.status || 'normal';
@@ -64,124 +109,181 @@ export function Header() {
 
   // Prefer per-tick state metadata so fallback transitions appear within a single tick.
   const engineMode = state?.engine_mode ?? healthMeta?.engine_mode ?? healthMeta?.mode ?? null;
+  const isDegraded = healthMeta?.status === 'degraded';
   const isFallback = state
-    ? Boolean(state.is_fallback || engineMode === 'simulated' || engineMode === 'fallback')
-    : Boolean(healthMeta?.is_fallback || (engineMode && engineMode !== 'twinforge'));
+    ? Boolean(state.is_fallback || isDegraded || engineMode === 'simulated' || engineMode === 'fallback')
+    : Boolean(healthMeta?.is_fallback || isDegraded || (engineMode && engineMode !== 'twinforge'));
   const forecasterLoaded = state?.forecaster_loaded ?? healthMeta?.forecaster_loaded ?? null;
   const modelVersions = state?.model_versions || healthMeta?.model_versions || null;
   const modelEntries = modelVersions && typeof modelVersions === 'object' ? Object.entries(modelVersions) : [];
+  const healthModels = Array.isArray(healthMeta?.models) ? healthMeta.models : [];
+
+  let modelsTotal = null;
+  let modelsLoaded = null;
+  let modelHoverTitle = '';
+  if (healthModels.length > 0) {
+    modelsTotal = healthModels.length;
+    modelsLoaded = healthModels.filter((m) => m.loaded).length;
+    modelHoverTitle = healthModels
+      .map((m) => {
+        const ver = m.version || 'unversioned';
+        const hash = m.sha256 ? ` sha256:${m.sha256.slice(0, 12)}` : '';
+        return `${m.name}: ${m.loaded ? 'loaded' : 'missing'} (${ver}${hash})`;
+      })
+      .join('\n');
+  } else if (modelEntries.length > 0) {
+    modelsTotal = modelEntries.length;
+    if (forecasterLoaded === true && !isFallback) {
+      modelsLoaded = modelEntries.length;
+    } else if (forecasterLoaded === false) {
+      modelsLoaded = modelEntries.filter(([k]) => k !== 'forecaster').length;
+    }
+    modelHoverTitle = modelEntries.map(([k, v]) => `${k}: ${v}`).join('\n');
+  }
+
   const twinClockLabel = formatTwinClock(state?.twin_clock ?? healthMeta?.twin_clock, state?.tick);
-  const speed = state?.speed ?? healthMeta?.speed ?? 1;
-  const playing = state?.playing ?? healthMeta?.playing ?? true;
+  const speed = state?.speed ?? healthMeta?.speed ?? null;
+  const playing = state?.playing ?? healthMeta?.playing ?? null;
 
   const isStale = Boolean(stale);
   const isLive = wsStatus === 'open' && !isStale;
-  const wsTone = isStale ? 'warning' : wsStatus;
-  const wsLabel = isStale ? 'Stale' : isLive ? 'Live' : wsStatus;
+  const wsTone = isStale ? 'warning' : (isLive ? 'open' : 'warning');
+  const wsLabel = isStale ? 'Stale' : isLive ? 'Live' : 'Reconnecting';
+  const wsIconKind = isStale ? 'warning' : isLive ? 'ok' : 'warning';
 
   const modeLabel = engineMode === 'twinforge'
-    ? 'AI/ML Engine'
+    ? 'twinforge · AI/ML Engine'
     : engineMode === 'fallback'
-      ? 'Fallback Engine'
-      : 'Simulated Engine';
+      ? 'fallback · Fallback Engine'
+      : engineMode === 'simulated'
+        ? 'Simulated Engine (fallback)'
+        : 'Connecting';
+  const engineTone = isFallback ? 'critical' : (engineMode ? 'ok' : 'warning');
 
   return (
     <header className="header tf-scan-grid">
-      <div className="brand">
-        <img src="/logo_twinforgeai.svg" alt="" width="28" height="28" />
-        <div>
-          <div>TwinForgeAI</div>
-          <div className="brand-sub">{ASSET_META.name} · {ASSET_META.id}</div>
+      <div className="header-top-row">
+        <div className="brand">
+          <img src="/logo_twinforgeai.svg" alt="" width="28" height="28" />
+          <div>
+            <div>TwinForgeAI</div>
+            <div className="brand-sub">{ASSET_META.name} · {ASSET_META.id}</div>
+          </div>
+        </div>
+
+        <nav className="nav" aria-label="Main">
+          <NavLink to="/" end className={link}>Dashboard</NavLink>
+          <NavLink to="/whatif" className={link}>What-If</NavLink>
+          <NavLink to="/evaluation" className={link}>Evaluation</NavLink>
+          <NavLink to="/replay" className={link}>Replay</NavLink>
+        </nav>
+
+        <div className="spacer" />
+
+        <div className="header-controls">
+          {state && (
+            <span className="muted" style={{ fontSize: '0.82rem' }}>Scenario: {scenarioText}</span>
+          )}
+          <div className="injector-wrap">
+            <button
+              type="button"
+              className="btn"
+              style={{ minBlockSize: 28, padding: '3px 10px', fontSize: '0.78rem' }}
+              onClick={() => setDrawerOpen((v) => !v)}
+              aria-expanded={drawerOpen}
+              data-testid="header-scenario-trigger"
+            >
+              Scenarios ▾
+            </button>
+            {drawerOpen && (
+              <div className="injector-popover" role="dialog" aria-label="Judge scenario injector">
+                <ScenarioInjector current={state?.scenario} onInjected={() => setDrawerOpen(false)} />
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            className={`btn ${projector ? 'active' : ''}`}
+            style={{ minBlockSize: 28, padding: '3px 10px', fontSize: '0.78rem' }}
+            onClick={toggleProjector}
+            aria-pressed={projector}
+            data-testid="projector-toggle"
+          >
+            {projector ? 'Standard Contrast' : 'High Contrast'}
+          </button>
+          {state && (
+            <span className={`pill ${statusKey}`} data-testid="status-pill">
+              <span className="dot" aria-hidden="true" />
+              {tripped ? (state.trip?.kind === 'shutdown' ? 'Shut down · pump stopped' : 'Tripped · pump stopped') : STATUS_LABELS[statusKey] || statusKey}
+            </span>
+          )}
+          <span className="muted mono" style={{ fontSize: '0.78rem' }}>{utcTime}</span>
         </div>
       </div>
 
-      <nav className="nav" aria-label="Main">
-        <NavLink to="/" end className={link}>Dashboard</NavLink>
-        <NavLink to="/whatif" className={link}>What-If</NavLink>
-        <NavLink to="/evaluation" className={link}>Evaluation</NavLink>
-        <NavLink to="/replay" className={link}>Replay</NavLink>
-      </nav>
+      {/* Control-room status bar (>= 14px) with text + icon + colour for every status */}
+      <div className="header-status-bar" data-testid="header-status-bar" style={{ fontSize: '14px' }}>
+        <span className={`status-chip ${engineTone}`} data-testid="engine-mode-badge">
+          <StatusIcon kind={engineTone} />
+          <span>Engine: <strong>{modeLabel}</strong></span>
+        </span>
 
-      <div className="spacer" />
-
-      <div className="header-meta">
-        {(engineMode || forecasterLoaded !== null || modelEntries.length > 0) && (
-          <div className="engine-meta-group" data-testid="engine-model-meta">
-            {engineMode && (
-              <span className={`badge ${isFallback ? 'critical' : 'ok'}`} data-testid="engine-mode-badge">
-                {modeLabel}
-              </span>
-            )}
-            {modelEntries.length > 0 && (
-              <span className="muted mono" style={{ fontSize: '0.72rem' }} data-testid="model-versions-badge">
-                {modelEntries.map(([k, v]) => `${k}:${v}`).join(' · ')}
-              </span>
-            )}
-            {forecasterLoaded !== null && (
-              <span className={`badge ${forecasterLoaded ? 'ok' : 'critical'}`} data-testid="forecaster-loaded-badge">
-                {forecasterLoaded ? 'forecaster loaded' : 'forecaster fallback'}
-              </span>
-            )}
-          </div>
-        )}
-        {state && (
-          <span className="badge ok mono" style={{ fontSize: '0.72rem', color: 'var(--text)' }} data-testid="twin-clock-badge">
-            {twinClockLabel ? `Twin ${twinClockLabel}` : `t=${state.tick}`} · {Number(speed)}×{!playing ? ' (Paused)' : ''}
+        {modelsTotal !== null && (
+          <span
+            className={`status-chip ${modelsLoaded === modelsTotal ? 'ok' : 'critical'}`}
+            data-testid="models-loaded-badge"
+            title={modelHoverTitle || undefined}
+          >
+            <StatusIcon kind="models" />
+            <span>
+              Models loaded: <strong>{modelsLoaded !== null ? `${modelsLoaded}/${modelsTotal}` : `–/${modelsTotal}`}</strong>
+            </span>
           </span>
         )}
-        {state && (
-          <span className={`badge ${sensorFeedTone}`} data-testid="global-sensor-badge">
-            {sensorFeedLabel}
+
+        {modelEntries.length > 0 && (
+          <span className="muted mono" style={{ fontSize: '14px' }} data-testid="model-versions-badge" title={modelHoverTitle || undefined}>
+            {modelEntries.map(([k, v]) => `${k}:${v}`).join(' · ')}
           </span>
         )}
-        {state && state.cycle_ms !== undefined && (
-          <span className="muted mono" style={{ fontSize: '0.75rem' }} title="Backend inference cycle time">
+
+        {forecasterLoaded !== null && (
+          <span className={`status-chip ${forecasterLoaded ? 'ok' : 'critical'}`} data-testid="forecaster-loaded-badge">
+            <StatusIcon kind={forecasterLoaded ? 'ok' : 'critical'} />
+            <span>{forecasterLoaded ? 'forecaster loaded' : 'forecaster fallback'}</span>
+          </span>
+        )}
+
+        <span className="status-chip info mono" data-testid="twin-clock-badge">
+          <StatusIcon kind="clock" />
+          <span>
+            {twinClockLabel ? `Twin ${twinClockLabel}` : 'Twin clock: –'}
+            {speed !== null && speed !== undefined ? ` · ${Number(speed)}×` : ''}
+            {playing === false ? ' (Paused)' : ''}
+          </span>
+        </span>
+
+        {state && (
+          <span className={`status-chip ${sensorFeedTone}`} data-testid="global-sensor-badge">
+            <StatusIcon kind={sensorFeedTone} />
+            <span>{sensorFeedLabel}</span>
+          </span>
+        )}
+
+        {state && state.cycle_ms !== undefined && state.cycle_ms !== null && (
+          <span className="muted mono" style={{ fontSize: '14px' }} title="Backend inference cycle time">
             {Number(state.cycle_ms).toFixed(1)} ms
           </span>
         )}
-        {state && <span className="muted">Scenario: {scenarioText}</span>}
-        <div className="injector-wrap">
-          <button
-            type="button"
-            className="btn"
-            style={{ minBlockSize: 28, padding: '3px 10px', fontSize: '0.76rem' }}
-            onClick={() => setDrawerOpen((v) => !v)}
-            aria-expanded={drawerOpen}
-            data-testid="header-scenario-trigger"
-          >
-            Scenarios ▾
-          </button>
-          {drawerOpen && (
-            <div className="injector-popover" role="dialog" aria-label="Judge scenario injector">
-              <ScenarioInjector current={state?.scenario} onInjected={() => setDrawerOpen(false)} />
-            </div>
-          )}
-        </div>
-        <button
-          type="button"
-          className={`btn ${projector ? 'active' : ''}`}
-          style={{ minBlockSize: 28, padding: '3px 10px', fontSize: '0.76rem' }}
-          onClick={toggleProjector}
-          aria-pressed={projector}
-          data-testid="projector-toggle"
-        >
-          {projector ? 'Standard Contrast' : 'High Contrast'}
-        </button>
-        {state && (
-          <span className={`pill ${statusKey}`} data-testid="status-pill">
-            <span className="dot" aria-hidden="true" />
-            {tripped ? (state.trip?.kind === 'shutdown' ? 'Shut down · pump stopped' : 'Tripped · pump stopped') : STATUS_LABELS[statusKey] || statusKey}
-          </span>
-        )}
+
         <span
-          className={`pill ${wsTone}`}
+          className={`status-chip ${wsTone}`}
           data-testid="ws-pill"
-          title={isStale ? `Data stale for ${Math.round((ageMs || 0) / 1000)} s` : undefined}
+          title={isStale && ageMs !== null && ageMs !== undefined ? `Data stale for ${Math.round(ageMs / 1000)} s` : undefined}
         >
-          <span className="dot" aria-hidden="true" />
-          {wsLabel}
+          <StatusIcon kind={wsIconKind} />
+          <span>Link: <strong>{wsLabel}</strong></span>
         </span>
-        <span className="muted mono" style={{ fontSize: '0.76rem' }}>{utcTime}</span>
       </div>
     </header>
   );

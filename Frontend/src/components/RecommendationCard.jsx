@@ -41,7 +41,7 @@ export default function RecommendationCard({ recommendation, onDecide, pending, 
         Confidence {formatPercent(r.confidence)}
         {r.cost_if_ignored_usd ? ` · Cost if ignored $${r.cost_if_ignored_usd.toLocaleString()}` : ''}
         {r.optimal_repair_at_h !== null && r.optimal_repair_at_h !== undefined && r.urgency !== 'normal'
-          ? ` · Optimal window: ${r.optimal_repair_at_h}h ($${(r.expected_cost_usd || 0).toLocaleString()})`
+          ? ` · Optimal window: ${r.optimal_repair_at_h}h${r.expected_cost_usd != null ? ` ($${r.expected_cost_usd.toLocaleString()})` : ''}`
           : ''}
       </div>
       <div style={{ marginBottom: 10 }}>

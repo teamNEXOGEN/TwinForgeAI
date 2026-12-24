@@ -5,18 +5,34 @@ import { STALE_MS } from '../constants.js';
 
 const MAX_HISTORY = 180;
 
-/** Live twin state: WebSocket push, REST fallback, rolling history, staleness detection. */
+/** Live twin state: WebSocket push, REST fallback, /api/health metadata, rolling history, staleness detection. */
 export function useTwinState() {
   const [state, setState] = useState(null);
+  const [healthMeta, setHealthMeta] = useState(null);
   const [history, setHistory] = useState([]);
   const [lastUpdate, setLastUpdate] = useState(0);
   const [now, setNow] = useState(Date.now());
   const lastTick = useRef(-1);
   const lastControlSig = useRef('');
+  const lastModeSig = useRef('');
+
+  const refreshHealth = useCallback(() => {
+    if (typeof api.health !== 'function') return;
+    api.health()
+      .then((h) => {
+        if (h) setHealthMeta(h);
+      })
+      .catch(() => {});
+  }, []);
 
   const ingest = useCallback((s) => {
     if (!s) return;
-    const sig = `${s.engine_mode ?? ''}|${s.is_fallback ?? ''}|${s.forecaster_loaded ?? ''}|${s.speed ?? ''}|${s.playing ?? ''}`;
+    const modeSig = `${s.engine_mode ?? ''}|${s.is_fallback ?? ''}|${s.forecaster_loaded ?? ''}`;
+    if (modeSig !== lastModeSig.current) {
+      lastModeSig.current = modeSig;
+      refreshHealth();
+    }
+    const sig = `${modeSig}|${s.speed ?? ''}|${s.playing ?? ''}`;
     if (s.tick === lastTick.current) {
       // Allow same-tick engine-mode/fallback/speed/pause updates to reach UI immediately without resetting staleness timer.
       if (sig !== lastControlSig.current) {
@@ -30,10 +46,16 @@ export function useTwinState() {
     setState(s);
     setLastUpdate(Date.now());
     setHistory((h) => [...h, s].slice(-MAX_HISTORY));
-  }, []);
+  }, [refreshHealth]);
 
   const onMessage = useCallback((msg) => msg?.type === 'state' && ingest(msg.data), [ingest]);
   const wsStatus = useWebSocket(onMessage);
+
+  useEffect(() => {
+    refreshHealth();
+    const id = setInterval(refreshHealth, 15000);
+    return () => clearInterval(id);
+  }, [refreshHealth]);
 
   // initial snapshot + REST fallback when socket is down
   useEffect(() => {
@@ -56,5 +78,5 @@ export function useTwinState() {
   }, []);
 
   const stale = lastUpdate > 0 && now - lastUpdate > STALE_MS;
-  return { state, history, wsStatus, stale, lastUpdate, ageMs: lastUpdate ? now - lastUpdate : null };
+  return { state, healthMeta, history, wsStatus, stale, lastUpdate, ageMs: lastUpdate ? now - lastUpdate : null };
 }
