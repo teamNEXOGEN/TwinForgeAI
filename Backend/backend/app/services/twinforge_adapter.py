@@ -243,6 +243,7 @@ class TwinForgeAdapter:
         self._fault_scale = np.ones(4, dtype=float)
         self._last_target_aiml = "bearing"
         self._last_fc_aiml: dict[str, Any] = {}
+        self._current_v2: dict[str, Any] = {}
         self._rng = random.Random(self.seed)
         self._np_rng = np.random.default_rng(self.seed)
         self.reset()
@@ -397,6 +398,9 @@ class TwinForgeAdapter:
     def current(self) -> dict[str, Any]:
         return self._current
 
+    def current_v2(self) -> dict[str, Any]:
+        return self._current_v2
+
     def history(self, n: int = 120) -> list[dict[str, Any]]:
         return list(self._history)[-n:]
 
@@ -503,6 +507,7 @@ class TwinForgeAdapter:
             stopped["twin_time"] = self._twin_time_dict()
             stopped["speed"] = self._speed
             stopped["health_index"] = 0.0
+            self._current_v2 = self._trip_v2_state(self._current_v2, tick=self._tick, scenario=self._scenario, trip=stopped["trip"])
             self._current = stopped
             self._history.append(self._current)
             return self._current
@@ -646,9 +651,255 @@ class TwinForgeAdapter:
             state["twin_time"] = self._twin_time_dict()
             state["speed"] = self._speed
             state["health_index"] = 0.0
+            self._current_v2 = self._trip_v2_state(self._current_v2, tick=self._tick, scenario=sc, trip=state["trip"])
             if self._history:
                 self._history[-1] = state  # replace this tick's running snapshot
         return state
+
+    def _trip_v2_state(
+        self,
+        prev_v2: dict[str, Any],
+        *,
+        tick: int,
+        scenario: str,
+        trip: dict[str, Any],
+    ) -> dict[str, Any]:
+        dead_groups = set(trip.get("component") and [trip["component"]] or [])
+        from .pump_trip import TRIPPABLE
+
+        dead_sub = set(TRIPPABLE.get(scenario, {}).get("dead", dead_groups))
+        dead_aiml = {c for b in dead_sub for c in _COMP_GROUPS.get(b, ())}
+        comps_out = []
+        for c in prev_v2.get("components", []):
+            if c["id"] in dead_aiml:
+                comps_out.append({
+                    **c,
+                    "health": 0.0,
+                    "index": 1.0,
+                    "alert": True,
+                    "rul": {"p10": 0.0, "p50": 0.0, "p90": 0.0, "reason": "tripped"},
+                })
+            else:
+                comps_out.append(dict(c))
+        return {
+            **prev_v2,
+            "tick": tick,
+            "scenario": scenario,
+            "status": "critical",
+            "status_reason": "tripped",
+            "pump_state": "tripped",
+            "trip": trip,
+            "twin_time": self._twin_time_dict(),
+            "speed": self._speed,
+            "components": comps_out,
+        }
+
+    def _v2_to_v1(
+        self,
+        v2: dict[str, Any],
+        *,
+        prior_rul: Optional[float],
+        fc_aiml: dict[str, Any],
+        target_aiml: str,
+        now_ms: int,
+    ) -> dict[str, Any]:
+        """Project native 9-signal / 9-component v2 state down to legacy v1 UI shape."""
+        sig_map = {s["id"]: s for s in v2["signals"]}
+        comp_map = {c["id"]: c for c in v2["components"]}
+        ctx = v2.get("context") or {}
+
+        measured = {
+            b_sig: (None if sig_map.get(a_sig, {}).get("measured") is None else round(float(sig_map[a_sig]["measured"]), 3))
+            for b_sig, a_sig in _SENSOR_TO_AIML.items()
+        }
+        measured_extra = {
+            b_sig: (None if sig_map.get(a_sig, {}).get("measured") is None else round(float(sig_map[a_sig]["measured"]), 3))
+            for b_sig, a_sig in _EXTRA_SENSOR_TO_AIML.items()
+        }
+        expected = {
+            b_sig: round(float(sig_map[a_sig]["expected"]), 3)
+            for b_sig, a_sig in _SENSOR_TO_AIML.items()
+            if sig_map.get(a_sig, {}).get("expected") is not None
+        }
+        expected_extra = {
+            b_sig: round(float(sig_map[a_sig]["expected"]), 3)
+            for b_sig, a_sig in _EXTRA_SENSOR_TO_AIML.items()
+            if sig_map.get(a_sig, {}).get("expected") is not None
+        }
+        quality = {
+            b_sig: _QUALITY_MAP.get(sig_map.get(a_sig, {}).get("quality", "ok"), "ok")
+            for b_sig, a_sig in _SENSOR_TO_AIML.items()
+        }
+        quality_extra = {
+            b_sig: _EXTRA_QUALITY_MAP.get(sig_map.get(a_sig, {}).get("quality", "ok"), "ok")
+            for b_sig, a_sig in _EXTRA_SENSOR_TO_AIML.items()
+        }
+
+        dx_v2 = v2.get("diagnosis")
+        verdict = dx_v2.get("verdict") if dx_v2 else None
+        faulty_set = set(dx_v2.get("faulty_sensors", [])) if dx_v2 else set()
+
+        components: list[dict[str, Any]] = []
+        comp_risks: list[float] = []
+        comp_anomalies: list[float] = []
+        for bid, bname in _BACKEND_COMP_META:
+            group = _COMP_GROUPS[bid]
+            sub = [comp_map[c] for c in group if c in comp_map]
+            worst_idx = max((float(s["index"]) for s in sub), default=0.0)
+            worst_z = max((float(s["z"]) for s in sub), default=0.0)
+            any_alert = any(bool(s["alert"]) for s in sub)
+            group_sigs = {
+                sig
+                for c in group
+                for sig in (self.profile.get("components", {}).get(c, {}).get("signals", []))
+            }
+            if verdict == "sensor" and (group_sigs & faulty_set) and not any_alert:
+                h = _clamp(1.0 - min(worst_idx, 1.0), 0.0, 1.0)
+                r = 0.0
+                st = "normal"
+            else:
+                h = _clamp(1.0 - min(worst_idx, 1.0), 0.0, 1.0)
+                r = _clamp(1.0 - h, 0.0, 1.0)
+                st = "critical" if r >= self.thr["critical_risk"] else ("warning" if (r >= self.thr["warning_risk"] or any_alert) else "normal")
+            components.append({"id": bid, "name": bname, "health": round(h, 3), "status": st, "risk": round(r, 3)})
+            comp_risks.append(r)
+            comp_anomalies.append(worst_z)
+
+        risk = _clamp(max(comp_risks, default=0.0), 0.0, 1.0)
+        health_score = _clamp(min(c["health"] for c in components), 0.0, 1.0)
+        health_index = round(health_score, 3)
+        anomaly_norm = _clamp(max(comp_anomalies, default=0.0) / 10.0, 0.0, 1.0)
+
+        any_asset_alert = any(c["alert"] for c in v2["components"]) or any(c["status"] != "normal" for c in components)
+        diagnosis = None
+        if dx_v2 and verdict == "sensor":
+            lbl_sens = _AIML_TO_SENSOR.get(dx_v2["faulty_sensors"][0], dx_v2["faulty_sensors"][0]) if dx_v2.get("faulty_sensors") else "sensor"
+            faulty_z = max(
+                (abs(float(sig_map[s]["z"])) for s in dx_v2.get("faulty_sensors", []) if sig_map.get(s, {}).get("z") is not None),
+                default=0.0,
+            )
+            missing_frac = sum(
+                1 for s in dx_v2.get("faulty_sensors", []) if sig_map.get(s, {}).get("quality") in ("missing", "out_of_range")
+            ) / max(len(dx_v2.get("faulty_sensors", [])), 1)
+            sf_conf = _clamp(0.45 + 0.04 * faulty_z + 0.25 * missing_frac + 0.05 * len(dx_v2.get("faulty_sensors", [])), 0.15, 0.99)
+            diagnosis = {
+                "component": None,
+                "failure_mode": "sensor_fault",
+                "label": f"Sensor fault: {lbl_sens}",
+                "confidence": round(sf_conf, 4),
+                "sensor_fault": True,
+                "evidence": list(dx_v2.get("reasons", []))[:4],
+            }
+        elif dx_v2 and verdict == "asset" and any_asset_alert:
+            top1 = (dx_v2.get("top3") or [None])[0]
+            src_aiml = (top1["component"] if top1 and top1.get("component") else None) or target_aiml
+            b_comp = _AIML_TO_BACKEND_COMP.get(str(src_aiml), "bearings")
+            fm_mode = str(top1["mode"]) if top1 else "degradation"
+            if top1 and top1.get("probability") is not None:
+                conf = float(top1["probability"])
+            else:
+                src_z = float((comp_map.get(str(src_aiml)) or {}).get("z", 0.0))
+                conf = _clamp(src_z / 12.0, 0.05, 0.99)
+            label = ALL_FAULTS.get(fm_mode, {}).get("label", fm_mode.replace("_", " ").title())
+            mapped_chain: list[str] = []
+            for item in (dx_v2.get("causal_path") or [src_aiml]):
+                mapped = _AIML_TO_BACKEND_COMP.get(str(item), b_comp)
+                if mapped not in mapped_chain:
+                    mapped_chain.append(mapped)
+            for e in GRAPH["edges"]:
+                if e["from"] in mapped_chain and e["to"] not in mapped_chain:
+                    mapped_chain.append(e["to"])
+            diagnosis = {
+                "component": b_comp,
+                "failure_mode": fm_mode,
+                "label": label,
+                "confidence": round(_clamp(conf, 0.0, 1.0), 4),
+                "sensor_fault": False,
+                "evidence": list(dx_v2.get("reasons", []))[:4],
+                "causal_chain": mapped_chain,
+            }
+
+        status = "normal"
+        status_reason = str(v2.get("status_reason") or "normal")
+        if risk >= self.thr["critical_risk"] or any(c["status"] == "critical" for c in components):
+            status = "critical"
+            status_reason = str((diagnosis or {}).get("failure_mode") or "critical_degradation")
+        elif risk >= self.thr["warning_risk"] or any(c["status"] == "warning" for c in components) or (diagnosis and not diagnosis["sensor_fault"]):
+            status = "warning"
+            status_reason = str((diagnosis or {}).get("failure_mode") or "degradation_warning")
+        if verdict == "sensor" and not any(c["status"] != "normal" for c in components):
+            status = "warning"
+            status_reason = "sensor fault"
+
+        r24 = v2["risk_24h"]
+        risk_24h: Optional[float] = r24["p"] if r24["calibrated"] else None
+        rul_raw = (comp_map.get(target_aiml) or {}).get("rul") or {"p10": None, "p50": None, "p90": None, "reason": "no_trend"}
+        if rul_raw["p50"] is not None:
+            p50 = round(float(rul_raw["p50"]), 1)
+            p10 = round(float(rul_raw["p10"]) if rul_raw["p10"] is not None else p50 * 0.75, 1)
+            p25_raw = fc_aiml.get("rul_p25_h")
+            p25 = round(float(p25_raw) if p25_raw is not None else (0.65 * p50 + 0.35 * p10), 1)
+            p90 = round(float(rul_raw["p90"]) if rul_raw["p90"] is not None else p50 * 1.35, 1)
+            rul_hours: dict[str, Optional[float]] = {"p10": round(min(p10, p50), 1), "p50": p50, "p90": round(max(p90, p50), 1)}
+            rul_p25_h: Optional[float] = round(min(p50, max(float(rul_hours["p10"]), p25)), 1)
+            rul_reason = str(rul_raw.get("reason") or "degrading")
+            if r24["p"] is not None:
+                risk = _clamp(max(risk, float(r24["p"])), 0.0, 1.0)
+        else:
+            rul_hours = {"p10": None, "p50": None, "p90": None}
+            rul_p25_h = None
+            rul_reason = str(rul_raw.get("reason") or ("healthy" if health_index >= 0.85 else "no_trend"))
+
+        alerts: list[dict[str, Any]] = []
+        if diagnosis:
+            lvl = "critical" if status == "critical" else "warning"
+            alerts.append({
+                "id": f"{diagnosis['failure_mode']}-{self._tick}",
+                "level": lvl,
+                "message": diagnosis["label"] if diagnosis["sensor_fault"] else f"{diagnosis['label']} developing in {diagnosis['component']}",
+                "ts": now_ms,
+            })
+
+        load_pct_v1 = round(float(ctx["load"]) * 100.0, 1) if ctx.get("load") is not None else None
+        amb_v1 = round(float(ctx["ambient"]), 1) if ctx.get("ambient") is not None else None
+        rpm_v1 = round(float(sig_map["rpm"]["measured"]), 1) if sig_map.get("rpm", {}).get("measured") is not None else None
+        return {
+            "ts": now_ms,
+            "tick": v2["tick"],
+            "twin_clock": v2["twin_time"]["iso"],
+            "twin_time": v2["twin_time"],
+            "scenario": v2["scenario"],
+            "status": status,
+            "status_reason": status_reason,
+            "health_score": round(health_score, 3),
+            "health_index": health_index,
+            "anomaly_score": round(anomaly_norm, 3),
+            "risk": round(risk, 3),
+            "risk_24h": risk_24h,
+            "rul_hours": rul_hours,
+            "rul_p25_h": rul_p25_h,
+            "rul_reason": rul_reason,
+            "prior_rul": prior_rul,
+            "telemetry": {
+                **measured,
+                **measured_extra,
+                "speed_rpm": rpm_v1,
+                "ambient_temp_c": amb_v1,
+                "load_pct": load_pct_v1,
+            },
+            "expected": expected,
+            "quality": quality,
+            "expected_extra": expected_extra,
+            "quality_extra": quality_extra,
+            "components": components,
+            "diagnosis": diagnosis,
+            "alerts": alerts,
+            "cycle_ms": v2["cycle_ms"],
+            "playing": v2["playing"],
+            "speed": v2["speed"],
+            "pump_state": v2["pump_state"],
+            "trip": v2["trip"],
+        }
 
     def _process_aiml_batch(
         self,
@@ -661,46 +912,11 @@ class TwinForgeAdapter:
     ) -> dict[str, Any]:
         t0 = time.perf_counter()
         snap = self.aiml.ingest(rows)
-        row = rows[-1]
-
-        # Compute expected healthy signals from Ridge Baseline (no truth used)
-        import pandas as pd
-
-        ctx_df = pd.DataFrame([{"load": row["load"], "ambient_temp": row["ambient_temp"]}])
-        exp_df = self.aiml.baseline.expected(ctx_df)
-        expected = {
-            b_sig: round(float(exp_df[a_sig].iloc[0]), 3)
-            for b_sig, a_sig in _SENSOR_TO_AIML.items()
-            if a_sig in exp_df.columns
-        }
-        expected_extra = {
-            b_sig: round(float(exp_df[a_sig].iloc[0]), 3)
-            for b_sig, a_sig in _EXTRA_SENSOR_TO_AIML.items()
-            if a_sig in exp_df.columns
-        }
-
         raw_flags = self.aiml.latest_flags or {}
-        quality = {
-            b_sig: _QUALITY_MAP.get(raw_flags.get(a_sig, "ok"), "ok")
-            for b_sig, a_sig in _SENSOR_TO_AIML.items()
-        }
-        quality_extra = {
-            b_sig: _EXTRA_QUALITY_MAP.get(raw_flags.get(a_sig, "ok"), "ok")
-            for b_sig, a_sig in _EXTRA_SENSOR_TO_AIML.items()
-        }
-
-        measured = {
-            b_sig: (None if row.get(a_sig) is None else round(float(row[a_sig]), 3))
-            for b_sig, a_sig in _SENSOR_TO_AIML.items()
-        }
-        measured_extra = {
-            b_sig: (None if row.get(a_sig) is None else round(float(row[a_sig]), 3))
-            for b_sig, a_sig in _EXTRA_SENSOR_TO_AIML.items()
-        }
-
-        # Aggregate 9 AI/ML components -> 5 Backend UI subsystem components (health comes purely from degradation index).
         aiml_comps = snap.get("components", {})
+        aiml_sigs = snap.get("signals", {})
         dx_raw = self.aiml.latest_diagnosis or {}
+
         if (
             scenario == "external_feed"
             and dx_raw.get("status") == "sensor_fault"
@@ -728,117 +944,6 @@ class TwinForgeAdapter:
             )
             self.aiml.latest_diagnosis = dx_raw
 
-        dx_status = dx_raw.get("status", "normal")
-        faulty_set = set(dx_raw.get("faulty_sensors", []))
-        if faulty_set:
-            for a_sig in faulty_set:
-                if a_sig in _AIML_TO_SENSOR:
-                    b_sig = _AIML_TO_SENSOR[a_sig]
-                    if quality.get(b_sig) == "ok":
-                        quality[b_sig] = "drift"
-                elif a_sig in _EXTRA_SENSOR_TO_AIML.values():
-                    for b_ex, a_ex in _EXTRA_SENSOR_TO_AIML.items():
-                        if a_ex == a_sig and quality_extra.get(b_ex) == "ok":
-                            quality_extra[b_ex] = "drift"
-
-        components: list[dict[str, Any]] = []
-        comp_risks: list[float] = []
-        comp_anomalies: list[float] = []
-        for bid, bname in _BACKEND_COMP_META:
-            group = _COMP_GROUPS[bid]
-            sub = [aiml_comps[c] for c in group if c in aiml_comps]
-            worst_idx = max((float(s.get("index", 0.0)) for s in sub), default=0.0)
-            worst_z = max((float(s.get("anomaly_score", 0.0)) for s in sub), default=0.0)
-            any_alert = any(bool(s.get("alert", False)) for s in sub)
-            group_sigs = {
-                sig
-                for c in group
-                for sig in (self.profile.get("components", {}).get(c, {}).get("signals", []))
-            }
-            if dx_status == "sensor_fault" and (group_sigs & faulty_set) and not any_alert:
-                h = _clamp(1.0 - min(worst_idx, 1.0), 0.0, 1.0)
-                r = 0.0
-                st = "normal"
-            else:
-                h = _clamp(1.0 - min(worst_idx, 1.0), 0.0, 1.0)
-                r = _clamp(1.0 - h, 0.0, 1.0)
-                st = "critical" if r >= self.thr["critical_risk"] else ("warning" if (r >= self.thr["warning_risk"] or any_alert) else "normal")
-            components.append({"id": bid, "name": bname, "health": round(h, 3), "status": st, "risk": round(r, 3)})
-            comp_risks.append(r)
-            comp_anomalies.append(worst_z)
-
-        risk = _clamp(max(comp_risks, default=0.0), 0.0, 1.0)
-        health_score = _clamp(min(c["health"] for c in components), 0.0, 1.0)
-        health_index = round(health_score, 3)
-        anomaly_norm = _clamp(max(comp_anomalies, default=0.0) / 10.0, 0.0, 1.0)
-
-        any_asset_alert = any(bool(s.get("alert", False)) for s in aiml_comps.values()) or any(
-            c["status"] != "normal" for c in components
-        )
-        diagnosis = None
-        if dx_status == "sensor_fault":
-            faulty = dx_raw.get("faulty_sensors", [])
-            lbl_sens = _AIML_TO_SENSOR.get(faulty[0], faulty[0]) if faulty else "sensor"
-            signed_z = self.aiml.latest_signed_z or {}
-            faulty_z = max(
-                (abs(float(signed_z[s])) for s in faulty if s in signed_z and signed_z[s] is not None and not math.isnan(float(signed_z[s]))),
-                default=0.0,
-            )
-            missing_frac = sum(1 for s in faulty if raw_flags.get(s) in ("missing", "out_of_range")) / max(len(faulty), 1)
-            sf_conf = _clamp(0.45 + 0.04 * faulty_z + 0.25 * missing_frac + 0.05 * len(faulty), 0.15, 0.99)
-            diagnosis = {
-                "component": None,
-                "failure_mode": "sensor_fault",
-                "label": f"Sensor fault: {lbl_sens}",
-                "confidence": round(sf_conf, 4),
-                "sensor_fault": True,
-                "evidence": dx_raw.get("reasons", [])[:4],
-            }
-        elif any_asset_alert and (dx_status == "alert" or dx_raw.get("likely_source")):
-            src_aiml = dx_raw.get("likely_source")
-            b_comp = _AIML_TO_BACKEND_COMP.get(str(src_aiml), "bearings")
-            fm_mode = str(dx_raw.get("likely_failure_mode") or "degradation")
-            cands = dx_raw.get("failure_candidates", [])
-            if cands and cands[0].get("confidence") is not None:
-                conf = float(cands[0]["confidence"])
-            else:
-                src_z = float((aiml_comps.get(str(src_aiml)) or {}).get("anomaly_score", 0.0))
-                conf = _clamp(src_z / 12.0, 0.05, 0.99)
-            label = ALL_FAULTS.get(fm_mode, {}).get("label", fm_mode.replace("_", " ").title())
-            raw_chain = dx_raw.get("causal_chain") or [src_aiml]
-            mapped_chain: list[str] = []
-            for item in raw_chain:
-                mapped = _AIML_TO_BACKEND_COMP.get(str(item), b_comp)
-                if mapped not in mapped_chain:
-                    mapped_chain.append(mapped)
-            for e in GRAPH["edges"]:
-                if e["from"] in mapped_chain and e["to"] not in mapped_chain:
-                    mapped_chain.append(e["to"])
-            diagnosis = {
-                "component": b_comp,
-                "failure_mode": fm_mode,
-                "label": label,
-                "confidence": round(_clamp(conf, 0.0, 1.0), 4),
-                "sensor_fault": False,
-                "evidence": dx_raw.get("reasons", [])[:4],
-                "causal_chain": mapped_chain,
-            }
-
-        status = "normal"
-        status_reason = str(snap.get("status_reason") or "normal")
-        if risk >= self.thr["critical_risk"] or any(c["status"] == "critical" for c in components):
-            status = "critical"
-            status_reason = str((diagnosis or {}).get("failure_mode") or "critical_degradation")
-        elif risk >= self.thr["warning_risk"] or any(c["status"] == "warning" for c in components) or (diagnosis and not diagnosis["sensor_fault"]):
-            status = "warning"
-            status_reason = str((diagnosis or {}).get("failure_mode") or "degradation_warning")
-        if dx_status == "sensor_fault" and not any(c["status"] != "normal" for c in components):
-            # Pure sensor malfunction: at most Warning with reason 'sensor fault' (zero asset alarms).
-            status = "warning"
-            status_reason = "sensor fault"
-
-        # Query real AI/ML forecast on primary affected AI/ML component
-        target_aiml = str(dx_raw.get("likely_source") or "bearing")
         fc_model = getattr(self.aiml, "rul_forecaster", None)
         cal_obj = getattr(fc_model, "risk_calibrator", None) if fc_model is not None else None
         calibrator_loaded = bool(
@@ -847,55 +952,121 @@ class TwinForgeAdapter:
             and cal_obj is not None
             and getattr(cal_obj, "is_fitted", False)
         )
-        if fc_model is not None and calibrator_loaded:
-            fc_aiml = self.aiml.forecast(target_aiml)
-        else:
-            fc_aiml = self._trend_forecast(
-                self.aiml.index[target_aiml],
-                self.aiml.profile,
-                forecaster=None,
-                use_pretrained=False,
-            )
+
+        # Build v2 pass-through state directly from engine output (zero defaults/synthesis).
+        signals_v2: list[dict[str, Any]] = []
+        signed_z_map = self.aiml.latest_signed_z or {}
+        for sig_id in self.aiml.baseline.signals:
+            s_raw = aiml_sigs.get(sig_id, {})
+            meas = s_raw.get("value")
+            exp_v = s_raw.get("expected")
+            res_v = round(float(meas) - float(exp_v), 4) if (meas is not None and exp_v is not None) else None
+            z_raw = signed_z_map.get(sig_id)
+            z_v = None if (z_raw is None or math.isnan(float(z_raw))) else float(z_raw)
+            signals_v2.append({
+                "id": sig_id,
+                "measured": meas,
+                "expected": exp_v,
+                "residual": res_v,
+                "z": z_v,
+                "quality": str(s_raw.get("quality", raw_flags.get(sig_id, "missing"))),
+            })
+
+        comp_forecasts: dict[str, dict[str, Any]] = {}
+        components_v2: list[dict[str, Any]] = []
+        for comp_id in self.profile["components"]:
+            c_raw = aiml_comps.get(comp_id, {})
+            if fc_model is not None and calibrator_loaded:
+                fc_c = self.aiml.forecast(comp_id)
+            else:
+                fc_c = self._trend_forecast(
+                    self.aiml.index[comp_id],
+                    self.aiml.profile,
+                    forecaster=None,
+                    use_pretrained=False,
+                )
+            comp_forecasts[comp_id] = fc_c
+            components_v2.append({
+                "id": comp_id,
+                "health": float(c_raw["health"]),
+                "index": float(c_raw["index"]),
+                "z": float(c_raw["anomaly_score"]),
+                "alert": bool(c_raw["alert"]),
+                "data_quality": str(c_raw["data_quality"]),
+                "rul": {
+                    "p10": fc_c.get("rul_low_h"),
+                    "p50": fc_c.get("rul_h"),
+                    "p90": fc_c.get("rul_high_h"),
+                    "reason": fc_c.get("reason"),
+                },
+            })
+
+        dx_status = dx_raw.get("status", "normal")
+        any_comp_alert = any(c["alert"] for c in components_v2)
+        diagnosis_v2: Optional[dict[str, Any]] = None
+        if dx_status == "sensor_fault" or (dx_status == "alert" and any_comp_alert):
+            chains = dx_raw.get("propagation_chains") or []
+            if chains:
+                causal_path = list(chains[0])
+            elif dx_raw.get("upstream_roots"):
+                causal_path = list(dx_raw["upstream_roots"])
+            elif dx_raw.get("likely_source"):
+                causal_path = [str(dx_raw["likely_source"])]
+            else:
+                causal_path = []
+            top3 = [
+                {
+                    "mode": str(c["failure_mode"]),
+                    "component": c.get("likely_component"),
+                    "probability": c.get("ml_probability", c.get("confidence")),
+                }
+                for c in (dx_raw.get("failure_candidates") or [])[:3]
+            ]
+            diagnosis_v2 = {
+                "top3": top3,
+                "verdict": "sensor" if dx_status == "sensor_fault" else "asset",
+                "causal_path": causal_path,
+                "faulty_sensors": list(dx_raw.get("faulty_sensors", [])),
+                "reasons": list(dx_raw.get("reasons", [])),
+            }
+
+        target_aiml = str(dx_raw.get("likely_source") or "bearing")
+        fc_aiml = comp_forecasts.get(target_aiml) or comp_forecasts.get("bearing") or {}
         self._last_target_aiml = target_aiml
         self._last_fc_aiml = fc_aiml
-        risk_24h: Optional[float] = None
-        prior_rul = fc_aiml.get("prior_rul")
-        if fc_aiml.get("status") == "degrading" and fc_aiml.get("rul_h") is not None:
-            p50 = round(float(fc_aiml["rul_h"]), 1)
-            p10_raw = fc_aiml.get("rul_low_h")
-            p10 = round(float(p10_raw) if p10_raw is not None else p50 * 0.75, 1)
-            p25_raw = fc_aiml.get("rul_p25_h")
-            p25 = round(float(p25_raw) if p25_raw is not None else (0.65 * p50 + 0.35 * p10), 1)
-            p90_raw = fc_aiml.get("rul_high_h")
-            p90 = round(float(p90_raw) if p90_raw is not None else p50 * 1.35, 1)
-            rul_hours: dict[str, Optional[float]] = {
-                "p10": round(min(p10, p50), 1),
-                "p50": p50,
-                "p90": round(max(p90, p50), 1),
-            }
-            rul_p25_h: Optional[float] = round(min(p50, max(float(rul_hours["p10"]), p25)), 1)
-            rul_reason = str(fc_aiml.get("reason") or "degrading")
-            if calibrator_loaded and fc_aiml.get("risk_in_horizon") is not None:
-                risk_24h = round(_clamp(float(fc_aiml["risk_in_horizon"]), 0.0, 1.0), 4)
-            if fc_aiml.get("risk_in_horizon") is not None:
-                risk = _clamp(max(risk, float(fc_aiml["risk_in_horizon"])), 0.0, 1.0)
-        else:
-            rul_reason = str(fc_aiml.get("reason") or ("healthy" if health_index >= 0.85 else "no_trend"))
-            if calibrator_loaded:
-                risk_24h = round(_clamp(float(fc_aiml["risk_in_horizon"]), 0.0, 1.0), 4) if fc_aiml.get("risk_in_horizon") is not None else (0.0 if rul_reason == "healthy" else None)
-            rul_hours = {"p10": None, "p50": None, "p90": None}
-            rul_p25_h = None
 
-        alerts: list[dict[str, Any]] = []
-        now_ms = int(time.time() * 1000)
-        if diagnosis:
-            lvl = "critical" if status == "critical" else "warning"
-            alerts.append({
-                "id": f"{diagnosis['failure_mode']}-{self._tick}",
-                "level": lvl,
-                "message": diagnosis["label"] if diagnosis["sensor_fault"] else f"{diagnosis['label']} developing in {diagnosis['component']}",
-                "ts": now_ms,
-            })
+        fc_risk = fc_aiml.get("risk_in_horizon")
+        risk_24h_v2 = {
+            "p": round(_clamp(float(fc_risk), 0.0, 1.0), 4) if fc_risk is not None else None,
+            "lo": fc_aiml.get("risk_low_in_horizon"),
+            "hi": fc_aiml.get("risk_high_in_horizon"),
+            "calibrated": bool(calibrator_loaded and fc_risk is not None),
+        }
+
+        cycle_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+        v2: dict[str, Any] = {
+            "schema_version": "2.0",
+            "asset_id": str(snap.get("asset_id", self.profile["asset_id"])),
+            "tick": self._tick,
+            "scenario": scenario,
+            "status": str(snap.get("status", "normal")),
+            "status_reason": str(snap.get("status_reason", "normal")),
+            "pump_state": "running",
+            "trip": None,
+            "twin_time": self._twin_time_dict(),
+            "speed": self._speed,
+            "playing": True,
+            "cycle_ms": cycle_ms,
+            "context": {
+                "load": snap.get("load"),
+                "ambient": snap.get("ambient"),
+            },
+            "components": components_v2,
+            "signals": signals_v2,
+            "diagnosis": diagnosis_v2,
+            "risk_24h": risk_24h_v2,
+        }
+        self._current_v2 = v2
 
         # Run the 4 AI/ML intelligent agents (Diagnosis, Prediction, Simulation, Maintenance)
         adv_rec = self._recommend_fn(
@@ -913,44 +1084,15 @@ class TwinForgeAdapter:
             recommendation=adv_rec,
         )
 
-        state: dict[str, Any] = {
-            "ts": now_ms,
-            "tick": self._tick,
-            "twin_clock": self._ts_cursor.isoformat(),
-            "twin_time": self._twin_time_dict(),
-            "scenario": scenario,
-            "status": status,
-            "status_reason": status_reason,
-            "health_score": round(health_score, 3),
-            "health_index": health_index,
-            "anomaly_score": round(anomaly_norm, 3),
-            "risk": round(risk, 3),
-            "risk_24h": risk_24h,
-            "rul_hours": rul_hours,
-            "rul_p25_h": rul_p25_h,
-            "rul_reason": rul_reason,
-            "prior_rul": prior_rul,
-            "telemetry": {
-                **measured,
-                **measured_extra,
-                "speed_rpm": round(speed_rpm, 1),
-                "ambient_temp_c": round(amb, 1),
-                "load_pct": round(load_pct, 1),
-            },
-            "expected": expected,
-            "quality": quality,
-            "expected_extra": expected_extra,
-            "quality_extra": quality_extra,
-            "components": components,
-            "diagnosis": diagnosis,
-            "alerts": alerts,
-            "cycle_ms": round((time.perf_counter() - t0) * 1000.0, 3),
-            "playing": True,
-            "speed": self._speed,
-            "pump_state": "running",
-            "trip": None,
-        }
-        self._last_telemetry = {k: v for k, v in measured.items() if v is not None}
+        now_ms = int(time.time() * 1000)
+        state = self._v2_to_v1(
+            v2,
+            prior_rul=fc_aiml.get("prior_rul"),
+            fc_aiml=fc_aiml,
+            target_aiml=target_aiml,
+            now_ms=now_ms,
+        )
+        self._last_telemetry = {k: v for k, v in state["telemetry"].items() if k in _SENSOR_TO_AIML and v is not None}
         self._history.append(state)
         return state
 

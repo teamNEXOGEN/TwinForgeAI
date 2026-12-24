@@ -52,7 +52,11 @@ class ReplayService:
                 continue
             try:
                 state = self.engine.step()
-                await self.manager.broadcast({"type": "state", "data": state})
+                state_v2 = self.engine.current_v2()
+                await self.manager.broadcast(
+                    {"type": "state", "data": state},
+                    {"type": "state_v2", "data": state_v2},
+                )
             except Exception:  # one bad tick must not kill the live loop
                 log.exception("tick failed")
 
@@ -77,7 +81,10 @@ class ReplayService:
 
     async def reset(self) -> dict:
         state = self.engine.reset()
-        await self.manager.broadcast({"type": "state", "data": state})
+        await self.manager.broadcast(
+            {"type": "state", "data": state},
+            {"type": "state_v2", "data": self.engine.current_v2()},
+        )
         return self.status()
 
     async def step(self, n: int = 1) -> dict:
@@ -85,9 +92,15 @@ class ReplayService:
         state = None
         for _ in range(max(1, min(n, 500))):
             state = self.engine.step()
-        await self.manager.broadcast({"type": "state", "data": state})
+        await self.manager.broadcast(
+            {"type": "state", "data": state},
+            {"type": "state_v2", "data": self.engine.current_v2()},
+        )
         return {**self.status(), "tick": state["tick"]}
 
     async def publish_current(self) -> None:
         """Push the current state now (after inject/reset), even while paused."""
-        await self.manager.broadcast({"type": "state", "data": self.engine.current()})
+        await self.manager.broadcast(
+            {"type": "state", "data": self.engine.current()},
+            {"type": "state_v2", "data": self.engine.current_v2()},
+        )

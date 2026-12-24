@@ -29,6 +29,7 @@ class EngineProtocol(Protocol):
     episode: int
 
     def current(self) -> dict: ...
+    def current_v2(self) -> dict: ...
     def step(self) -> dict: ...
     def ingest(self, reading: dict) -> dict: ...
     def inject(self, name: str) -> dict: ...
@@ -197,6 +198,12 @@ class EngineService:
 
     def current(self) -> dict:
         return self._decorate(self.engine.current())
+
+    def current_v2(self) -> dict:
+        v2 = dict(self.engine.current_v2())
+        v2["playing"] = self.playback.playing
+        v2["speed"] = self.playback.speed
+        return v2
 
     def _publish(self, state: dict) -> dict:
         """Persist, log notable transitions, return the decorated state."""

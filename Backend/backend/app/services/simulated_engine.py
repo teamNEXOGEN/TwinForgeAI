@@ -290,6 +290,75 @@ class SimulatedEngine:
     def current(self) -> dict:
         return self._current
 
+    def current_v2(self) -> dict[str, Any]:
+        """Minimal v2 projection for fallback SimulatedEngine without inventing absent fields."""
+        s = self._current
+        dx = s.get("diagnosis")
+        diag_v2 = None
+        if dx:
+            diag_v2 = {
+                "top3": [] if dx.get("sensor_fault") else [{
+                    "mode": str(dx["failure_mode"]),
+                    "component": dx.get("component"),
+                    "probability": dx.get("confidence"),
+                }],
+                "verdict": "sensor" if dx.get("sensor_fault") else "asset",
+                "causal_path": list(dx.get("causal_chain") or []),
+                "faulty_sensors": [],
+                "reasons": list(dx.get("evidence") or []),
+            }
+        rul_v1 = s.get("rul_hours") or {}
+        return {
+            "schema_version": "2.0",
+            "asset_id": "centrifugal_pump_01",
+            "tick": s["tick"],
+            "scenario": s["scenario"],
+            "status": s["status"],
+            "status_reason": str(s.get("status_reason") or ("sensor fault" if (dx and dx.get("sensor_fault")) else s["status"])),
+            "pump_state": s.get("pump_state", "running"),
+            "trip": s.get("trip"),
+            "twin_time": s.get("twin_time") or {"iso": s.get("twin_clock", ""), "hours": 0.0},
+            "speed": s.get("speed", 1.0),
+            "playing": s.get("playing", True),
+            "cycle_ms": s.get("cycle_ms", 0.0),
+            "context": {
+                "load": round(float(s["telemetry"]["load_pct"]) / 100.0, 3) if s.get("telemetry", {}).get("load_pct") is not None else None,
+                "ambient": s.get("telemetry", {}).get("ambient_temp_c"),
+            },
+            "components": [
+                {
+                    "id": c["id"],
+                    "health": round(float(c["health"]) * 100.0, 1),
+                    "index": round(1.0 - float(c["health"]), 4),
+                    "z": float(s.get("anomaly_score", 0.0)),
+                    "alert": c["status"] != "normal",
+                    "data_quality": "ok",
+                    "rul": {
+                        "p10": rul_v1.get("p10"),
+                        "p50": rul_v1.get("p50"),
+                        "p90": rul_v1.get("p90"),
+                        "reason": s.get("rul_reason"),
+                    },
+                }
+                for c in s.get("components", [])
+            ],
+            "signals": [
+                {
+                    "id": k,
+                    "measured": s["telemetry"].get(k),
+                    "expected": s["expected"].get(k),
+                    "residual": round(float(s["telemetry"][k]) - float(s["expected"][k]), 4)
+                    if (s["telemetry"].get(k) is not None and s["expected"].get(k) is not None)
+                    else None,
+                    "z": None,
+                    "quality": s["quality"].get(k, "missing"),
+                }
+                for k in SENSOR_KEYS
+            ],
+            "diagnosis": diag_v2,
+            "risk_24h": {"p": None, "lo": None, "hi": None, "calibrated": False},
+        }
+
     def history(self, n: int = 120) -> list[dict]:
         return list(self._history)[-n:]
 
