@@ -23,6 +23,7 @@ from .state.baseline import Baseline
 from .storage.db import Store
 from .twin.model import TwinState, update
 from .twin.state_history import StateHistory
+from .utils.model_io import verify_or_recover_models
 from .whatif import scenario
 
 _DEFAULT_MODELS_DIR = Path(__file__).resolve().parents[2] / "models"
@@ -37,13 +38,26 @@ class Engine:
         db: str = ":memory:",
         healthy: pd.DataFrame | None = None,
         models_dir: str | Path | None = None,
+        on_manifest_mismatch: str | None = None,
     ):
+        import os
+
         self.profile: dict[str, Any] = dict(profile) if profile is not None else load_profile()
         self.models_dir: Path = Path(models_dir) if models_dir is not None else _DEFAULT_MODELS_DIR
         self.fault_classifier: PumpFaultClassifier | None = None
         self.rul_forecaster: RULForecaster | None = None
+        self.manifest_report: dict[str, Any] | None = None
 
         is_pump = self.profile.get("asset_id") == "centrifugal_pump_01"
+        if healthy is None and is_pump:
+            auto_retrain = os.environ.get("TWINFORGE_AUTO_RETRAIN", "").lower() in ("1", "true", "yes")
+            mismatch_policy = on_manifest_mismatch or ("retrain" if auto_retrain else "warn")
+            if (self.models_dir / "manifest.json").is_file() or mismatch_policy in ("error", "retrain"):
+                self.manifest_report = verify_or_recover_models(self.models_dir, on_mismatch=mismatch_policy)
+                if self.manifest_report.get("retrained"):
+                    from .predict import clear_forecaster_cache
+
+                    clear_forecaster_cache()
         loaded_baseline: Baseline | None = None
         if healthy is None and is_pump and (self.models_dir / "baseline_ridge.joblib").exists():
             try:

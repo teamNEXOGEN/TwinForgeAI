@@ -15,6 +15,8 @@ from sklearn.linear_model import Ridge, RidgeCV
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
+from ..utils.model_io import safe_joblib_load
+
 
 def _health_signals(profile: Mapping[str, Any]) -> list[str]:
     try:
@@ -248,7 +250,9 @@ class Baseline:
     def load(cls, model_dir: str | Path) -> Baseline:
         """Reload a persisted Baseline from `model_dir`."""
         in_dir = Path(model_dir)
-        payload = joblib.load(in_dir / "baseline_ridge.joblib")
+        payload = safe_joblib_load(in_dir / "baseline_ridge.joblib")
+        if not isinstance(payload, dict) or "models" not in payload:
+            raise ValueError(f"Could not load compatible baseline_ridge.joblib from {in_dir}")
         sigma = json.loads((in_dir / "residual_sigma.json").read_text(encoding="utf-8"))
 
         obj = cls(

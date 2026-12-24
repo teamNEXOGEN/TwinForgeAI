@@ -23,6 +23,10 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Verify model manifest against environment
+        run: |
+          PYTHONPATH=.:src python3 -m twinforge.utils.model_io --verify models/
+
       - name: Validate deploy script and mock server
         run: |
           bash -n deploy/run_linux.sh

@@ -1,0 +1,85 @@
+{
+  "schema_version": "1.0",
+  "asset_id": "centrifugal_pump_01",
+  "generated_at_utc": "2026-12-24T05:05:09.840790+00:00",
+  "seed": {
+    "global": 100,
+    "classifier": 42,
+    "forecaster": 42,
+    "train_seeds": [
+      1,
+      2,
+      3
+    ],
+    "validation_seed": 101
+  },
+  "library_versions": {
+    "python": "3.12.3",
+    "scikit-learn": "1.5.1",
+    "numpy": "1.26.4",
+    "scipy": "1.17.1",
+    "pandas": "2.2.2",
+    "joblib": "1.4.2",
+    "pyyaml": "6.0.1"
+  },
+  "serialization": {
+    "primary_format": "joblib",
+    "loader": "twinforge.utils.model_io.safe_joblib_load",
+    "skops_onnx_note": "skops and skl2onnx are optional/uninstalled and RULForecaster bundles custom CQR dictionaries + isotonic/logistic calibrators alongside multi-quantile GBR estimators; mitigated via pinned requirements.lock, SHA-256 + version manifest checks, safe_joblib_load, and deterministic auto-retrain."
+  },
+  "training_data": {
+    "hash": "84226e606105339f76f2616f2241e367f0512ffb3eeed9c6456e3d44490be1ec",
+    "hours_per_train_seed": 96.0,
+    "train_rows": 17280,
+    "validation_rows": 2880,
+    "classifier_train_samples": 1260,
+    "classifier_val_samples": 1249,
+    "rul_train_samples": 7482,
+    "rul_val_samples": 3443
+  },
+  "metrics": {
+    "classifier_val_accuracy": 0.9952,
+    "rul_val_mae_h": 2.6029,
+    "rul_val_cqr_coverage": 0.9201,
+    "signal_mean_val_r2": 0.8725,
+    "signal_mean_val_mae": 0.5788
+  },
+  "recovery_command": "python scripts/train_all.py --skip-data",
+  "files": {
+    "baseline_ridge.joblib": {
+      "sha256": "6e76e9e313967c85bf4d421223f03e1f242bdb14ce69a28924561e4459c0536c",
+      "size_bytes": 10580,
+      "format": "joblib"
+    },
+    "fault_classifier.joblib": {
+      "sha256": "83bf098054a9bd72834d03b1b7d4c825586eaa09a3722cdf6863cb91a5e38094",
+      "size_bytes": 1580909,
+      "format": "joblib"
+    },
+    "rul_forecaster.joblib": {
+      "sha256": "11d69ce7cce29ee0bb617e2b576e32c119949e4e6b67a5ceba68a3995557c626",
+      "size_bytes": 3352279,
+      "format": "joblib"
+    },
+    "baseline_meta.json": {
+      "sha256": "2d606ea5e911397f5d84162697ba5a930fce02cd6155e6a44d2b58ea099e742a",
+      "size_bytes": 749,
+      "format": "json"
+    },
+    "residual_sigma.json": {
+      "sha256": "644f3cc41b759c452fc71ae6cf01f55ef15815a385b890da641e4398520b244a",
+      "size_bytes": 345,
+      "format": "json"
+    },
+    "forecast_params.json": {
+      "sha256": "aae3d9d04abeb9fb089865c52ea40e464fa9f337adffb794c24fa36f47301d42",
+      "size_bytes": 617,
+      "format": "json"
+    },
+    "training_report.json": {
+      "sha256": "9ccc58073db59503bbdc2aaa495f7b9089a028818690034c6aa8de8f88aafb69",
+      "size_bytes": 1921,
+      "format": "json"
+    }
+  }
+}

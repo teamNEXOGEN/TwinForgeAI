@@ -28,7 +28,7 @@ from twinforge.preprocess import validate
 from twinforge.profile import load_profile
 from twinforge.simulate import PUMP_FAULT_MODES, generate_pump
 from twinforge.state import Baseline
-from twinforge.utils import configure_logging, set_global_seed
+from twinforge.utils import configure_logging, hash_dataframe, set_global_seed, write_manifest
 
 
 def _build_classifier_dataset(
@@ -118,14 +118,17 @@ def main() -> None:
     parser.add_argument("--profile", type=Path, default=ROOT / "config" / "asset_profile.yaml")
     parser.add_argument("--models-dir", type=Path, default=ROOT / "models")
     parser.add_argument("--hours", type=float, default=96.0)
+    parser.add_argument("--seed", type=int, default=100)
     args = parser.parse_args()
 
-    set_global_seed(100)
+    set_global_seed(args.seed)
+    offset = int(args.seed) - 100
+    model_seed = max(0, 42 + offset)
     logger = configure_logging("INFO", log_file=ROOT / "logs" / "aiml" / "train.log")
     profile = load_profile(args.profile)
 
     # 1. Healthy training & validation sets (strictly separate from held-out 201..215)
-    train_seeds = [1, 2, 3]
+    train_seeds = [s + offset for s in (1, 2, 3)]
     train_frames = []
     for seed in train_seeds:
         df_s, _ = generate_pump(
@@ -137,7 +140,7 @@ def main() -> None:
 
     healthy_train = pd.concat(train_frames, ignore_index=True)
 
-    val_seed = 101
+    val_seed = 101 + offset
     val_raw, _ = generate_pump(
         hours=48.0, seed=val_seed, fault=None,
         load_mean=0.80, load_amp=0.45, ambient_mean=28.0, ambient_amp=12.0,
@@ -150,9 +153,9 @@ def main() -> None:
     baseline.save(args.models_dir)
 
     # 2. Train 9-mode ML Fault Classifier on training seeds (11..28), evaluate on val seeds (102..109)
-    X_clf_tr, y_clf_tr = _build_classifier_dataset(baseline, profile, seeds=list(range(11, 29)))
-    X_clf_val, y_clf_val = _build_classifier_dataset(baseline, profile, seeds=list(range(102, 110)))
-    clf = PumpFaultClassifier(random_state=42).fit(X_clf_tr, y_clf_tr)
+    X_clf_tr, y_clf_tr = _build_classifier_dataset(baseline, profile, seeds=[s + offset for s in range(11, 29)])
+    X_clf_val, y_clf_val = _build_classifier_dataset(baseline, profile, seeds=[s + offset for s in range(102, 110)])
+    clf = PumpFaultClassifier(random_state=model_seed).fit(X_clf_tr, y_clf_tr)
     clf.save(args.models_dir)
     clf_val_acc = float(np.mean(clf.model.predict(X_clf_val) == np.asarray(y_clf_val)))
 
@@ -160,17 +163,17 @@ def main() -> None:
     train_rul_specs: list[tuple[int, str, float, float, str]] = []
     shapes = ("power", "linear", "load_driven", "power", "linear", "load_driven", "power", "power", "load_driven", "step")
     durations = ((48.0, 44.0), (72.0, 66.0), (60.0, 54.0), (36.0, 32.0), (80.0, 72.0), (54.0, 48.0), (72.0, 66.0), (68.0, 62.0), (72.0, 64.0), (48.0, 42.0))
-    seed_cursor = 30
+    seed_cursor = 30 + offset
     for mode in PUMP_FAULT_MODES:
         for k in range(10):
             hrs, fh = durations[k % len(durations)]
             train_rul_specs.append((seed_cursor, mode, hrs, fh, shapes[k % len(shapes)]))
             seed_cursor += 1
-    train_rul_specs.append((191, "bearing_wear", 12.0, 10.0, "linear"))
-    train_rul_specs.append((192, "cavitation", 12.0, 10.0, "linear"))
+    train_rul_specs.append((191 + offset, "bearing_wear", 12.0, 10.0, "linear"))
+    train_rul_specs.append((192 + offset, "cavitation", 12.0, 10.0, "linear"))
 
     val_rul_specs: list[tuple[int, str, float, float, str]] = []
-    val_cursor = 130
+    val_cursor = 130 + offset
     val_durations = ((72.0, 66.0), (54.0, 48.0), (60.0, 54.0), (48.0, 42.0), (68.0, 62.0))
     val_shapes = ("power", "load_driven", "linear", "power", "load_driven")
     for mode in PUMP_FAULT_MODES:
@@ -185,7 +188,7 @@ def main() -> None:
     forecaster = RULForecaster(
         confidence=0.92,
         horizon_h=float(profile["predict"]["horizon_h"]),
-        random_state=42,
+        random_state=model_seed,
     ).fit(X_rul_tr, y_rul_tr, X_val=X_rul_val, y_rul_val=y_rul_val)
     forecaster.save(args.models_dir)
     clear_forecaster_cache()
@@ -274,12 +277,42 @@ def main() -> None:
     (args.models_dir / "training_report.json").write_text(
         json.dumps(report, indent=2), encoding="utf-8"
     )
+    training_data_hash = hash_dataframe(pd.concat([healthy_train, healthy_val], ignore_index=True))
+    manifest_path = write_manifest(
+        args.models_dir,
+        asset_id=profile["asset_id"],
+        seed={
+            "global": int(args.seed),
+            "classifier": model_seed,
+            "forecaster": model_seed,
+            "train_seeds": train_seeds,
+            "validation_seed": val_seed,
+        },
+        training_data={
+            "hash": training_data_hash,
+            "hours_per_train_seed": float(args.hours),
+            "train_rows": int(len(healthy_train)),
+            "validation_rows": int(len(healthy_val)),
+            "classifier_train_samples": int(len(X_clf_tr)),
+            "classifier_val_samples": int(len(X_clf_val)),
+            "rul_train_samples": int(len(X_rul_tr)),
+            "rul_val_samples": int(len(X_rul_val)),
+        },
+        metrics={
+            "classifier_val_accuracy": round(clf_val_acc, 4),
+            "rul_val_mae_h": round(val_rul_mae, 4),
+            "rul_val_cqr_coverage": round(val_cov, 4),
+            "signal_mean_val_r2": round(float(np.mean([v["val_r2"] for v in per_signal.values()])), 4),
+            "signal_mean_val_mae": round(float(np.mean([v["val_mae"] for v in per_signal.values()])), 4),
+        },
+    )
     logger.info(
-        "Trained models: %d signals | clf_val_acc=%.4f | rul_val_mae=%.2fh | rul_val_cov=%.3f",
+        "Trained models: %d signals | clf_val_acc=%.4f | rul_val_mae=%.2fh | rul_val_cov=%.3f | manifest=%s",
         len(baseline.signals),
         clf_val_acc,
         val_rul_mae,
         val_cov,
+        manifest_path.name,
     )
     print(
         f"Trained TwinForgeAI models ({len(baseline.signals)} signals) | "
