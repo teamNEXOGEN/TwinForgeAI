@@ -65,17 +65,35 @@ def causal_cusum(
     return pd.DataFrame(np.asarray(out_rows, dtype=float), index=z_smooth.index, columns=z_smooth.columns)
 
 
+def mask_residuals(
+    residuals: pd.DataFrame,
+    masked_signals: Sequence[str] | set[str] | None = None,
+) -> pd.DataFrame:
+    """Return a copy of residuals with faulty signal columns masked to NaN."""
+    if not masked_signals:
+        return residuals
+    cols = [s for s in masked_signals if s in residuals.columns]
+    if not cols:
+        return residuals
+    out = residuals.copy()
+    out.loc[:, cols] = np.nan
+    return out
+
+
 def score(
     residuals: pd.DataFrame,
     sigma: Mapping[str, float],
     profile: Mapping[str, Any],
+    masked_signals: Sequence[str] | set[str] | None = None,
 ) -> pd.DataFrame:
     """Compute per-component multivariate + causal CUSUM trailing anomaly scores.
 
     Combines univariate peak |z|, bounded causal CUSUM accumulation (k=0.5s), and
     a calibrated multivariate L2 energy score across a component's signals so small
     correlated or persistent slow deviations are detected early while remaining causal.
+    Faulty sensors supplied via `masked_signals` are masked to NaN before scoring.
     """
+    residuals = mask_residuals(residuals, masked_signals)
     cfg = profile["anomaly"]
     smooth = max(1, int(cfg.get("smooth", 15)))
     min_periods = min(5, smooth)
@@ -111,7 +129,11 @@ def score(
         valid_count = np.sum(~np.isnan(zc_a), axis=1)
         zc_filled = np.where(np.isnan(zc_a), 0.0, zc_a)
         zc_abs_max = np.where(valid_count > 0, np.max(np.abs(zc_filled), axis=1), np.nan)
-        z_uni = np.maximum(np.maximum(zc_abs_max, np.max(zv_a, axis=1)), np.max(zcs_a, axis=1))
+        z_uni = np.where(
+            valid_count > 0,
+            np.maximum(np.maximum(zc_abs_max, np.max(zv_a, axis=1)), np.max(zcs_a, axis=1)),
+            np.nan,
+        )
         if len(idxs) >= 2:
             sum_sq = np.sum(zc_filled * zc_filled, axis=1) + np.sum(zv_a * zv_a, axis=1)
             denom = 1.0 + 0.25 * np.maximum(valid_count - 1, 0)
@@ -127,8 +149,10 @@ def signed_z_scores(
     sigma: Mapping[str, float],
     smooth: int = 15,
     profile: Mapping[str, Any] | None = None,
+    masked_signals: Sequence[str] | set[str] | None = None,
 ) -> pd.DataFrame:
     """Compute trailing-median signed z-scores per signal (preserves direction)."""
+    residuals = mask_residuals(residuals, masked_signals)
     window = max(1, int(smooth))
     min_periods = min(5, window)
     sig_names = [col for col in residuals.columns if col in sigma]

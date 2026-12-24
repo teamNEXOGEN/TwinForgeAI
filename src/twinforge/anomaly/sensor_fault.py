@@ -28,8 +28,13 @@ def classify_sensor_vs_asset(
     z_threshold: float = 3.0,
     coupled_groups: tuple[tuple[str, ...], ...] = DEFAULT_COUPLED_GROUPS,
     z_std: Mapping[str, float] | None = None,
+    drift_signals: Sequence[str] | None = None,
 ) -> dict[str, Any]:
-    """Separate likely sensor malfunction from physically consistent asset degradation."""
+    """Separate likely sensor malfunction from physically consistent asset degradation.
+
+    Preserves corroborated asset faults detected by healthy-quality sensors even when
+    an unrelated channel is stuck, missing, spiking, or drifting.
+    """
     quality_flags = dict(quality_flags or {})
     spike_flags = dict(spike_flags or {})
 
@@ -39,37 +44,20 @@ def classify_sensor_vs_asset(
         if flag not in ("ok", None, "")
     }
     spiking = [sig for sig, is_spike in spike_flags.items() if bool(is_spike)]
+    suspect_bad = set(bad_quality) | set(spiking)
+    drift_set = set(drift_signals or ())
 
     deviating = {
         sig: float(val)
         for sig, val in signed_z.items()
-        if val is not None and not np.isnan(val) and abs(float(val)) >= z_threshold
+        if sig not in suspect_bad
+        and val is not None
+        and not np.isnan(val)
+        and (
+            abs(float(val)) >= z_threshold
+            or (sig in drift_set and abs(float(val)) >= 1.5)
+        )
     }
-
-    if bad_quality or spiking:
-        faulty_sensors = sorted(set(bad_quality) | set(spiking))
-        return {
-            "classification": "sensor_fault",
-            "is_sensor_fault": True,
-            "is_asset_fault": False,
-            "faulty_sensors": faulty_sensors,
-            "quality_issues": bad_quality,
-            "spike_signals": spiking,
-            "corroborated_signals": sorted(deviating),
-            "reason": f"quality/spike check flagged sensors: {', '.join(faulty_sensors)}",
-        }
-
-    if not deviating:
-        return {
-            "classification": "normal",
-            "is_sensor_fault": False,
-            "is_asset_fault": False,
-            "faulty_sensors": [],
-            "quality_issues": {},
-            "spike_signals": [],
-            "corroborated_signals": [],
-            "reason": "all signals within expected bounds",
-        }
 
     corroborated: set[str] = set()
     isolated: set[str] = set()
@@ -78,10 +66,15 @@ def classify_sensor_vs_asset(
         peers: set[str] = set()
         for group in coupled_groups:
             if sig in group:
-                peers.update(s for s in group if s != sig and s in signed_z)
+                peers.update(
+                    s for s in group if s != sig and s in signed_z and s not in suspect_bad
+                )
 
         if not peers:
-            corroborated.add(sig)
+            if sig in drift_set and abs(z_val) < z_threshold:
+                isolated.add(sig)
+            else:
+                corroborated.add(sig)
             continue
 
         peer_z_abs = [
@@ -95,50 +88,68 @@ def classify_sensor_vs_asset(
                 z_std.get(p) is not None
                 and not np.isnan(float(z_std[p]))
                 and (
-                    float(z_std[p]) >= 1.45
+                    float(z_std[p]) >= 1.65
                     or (
                         float(z_std.get(sig, 0.0) or 0.0) >= 1.6
-                        and float(z_std[p]) >= 1.25
+                        and float(z_std[p]) >= 1.40
                     )
                 )
                 for p in peers
             )
         )
         peer_moved = (
-            any(v >= 1.5 for v in peer_z_abs)
-            or (len(peer_z_abs) >= 2 and sum(peer_z_abs) >= 1.8)
+            any(v >= 1.8 for v in peer_z_abs)
+            or (len(peer_z_abs) >= 2 and sum(peer_z_abs) >= 2.2)
             or peer_vol_moved
         )
         if peer_moved:
             corroborated.add(sig)
-        elif abs(z_val) >= z_threshold:
+        elif abs(z_val) >= z_threshold or sig in drift_set:
             isolated.add(sig)
 
-    if isolated and not corroborated:
-        faulty = sorted(isolated)
+    faulty_sensors = sorted(suspect_bad | isolated)
+
+    if corroborated:
+        return {
+            "classification": "asset_fault",
+            "is_sensor_fault": False,
+            "is_asset_fault": True,
+            "faulty_sensors": faulty_sensors,
+            "quality_issues": bad_quality,
+            "spike_signals": spiking,
+            "corroborated_signals": sorted(corroborated),
+            "reason": f"consistent cross-signal deviation on {', '.join(sorted(corroborated))}",
+        }
+
+    if faulty_sensors:
+        reason = (
+            f"quality/spike check flagged sensors: {', '.join(sorted(suspect_bad))}"
+            if suspect_bad and not isolated
+            else (
+                f"isolated drift/bias on {', '.join(faulty_sensors)} without corroboration "
+                "from physically coupled signals"
+            )
+        )
         return {
             "classification": "sensor_fault",
             "is_sensor_fault": True,
             "is_asset_fault": False,
-            "faulty_sensors": faulty,
-            "quality_issues": {},
-            "spike_signals": [],
+            "faulty_sensors": faulty_sensors,
+            "quality_issues": bad_quality,
+            "spike_signals": spiking,
             "corroborated_signals": [],
-            "reason": (
-                f"isolated drift/bias on {', '.join(faulty)} without corroboration "
-                "from physically coupled signals"
-            ),
+            "reason": reason,
         }
 
     return {
-        "classification": "asset_fault",
+        "classification": "normal",
         "is_sensor_fault": False,
-        "is_asset_fault": True,
-        "faulty_sensors": sorted(isolated),
+        "is_asset_fault": False,
+        "faulty_sensors": [],
         "quality_issues": {},
         "spike_signals": [],
-        "corroborated_signals": sorted(corroborated),
-        "reason": f"consistent cross-signal deviation on {', '.join(sorted(corroborated))}",
+        "corroborated_signals": [],
+        "reason": "all signals within expected bounds",
     }
 
 

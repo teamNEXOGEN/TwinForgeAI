@@ -47,6 +47,7 @@ def diagnose_fault(
     signatures: tuple[FailureSignature, ...] = PUMP_FAILURE_SIGNATURES,
     classifier: PumpFaultClassifier | None = None,
     z_std: Mapping[str, float] | None = None,
+    drift_signals: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Produce an explainable fault diagnosis (always framed as 'likely', never 'proven')."""
     sensor_check = classify_sensor_vs_asset(
@@ -55,16 +56,24 @@ def diagnose_fault(
         spike_flags=spike_flags,
         z_threshold=2.4 if active_components else 3.0,
         z_std=z_std,
+        drift_signals=drift_signals,
     )
     causal = trace_causal_fault(active_components, profile=profile)
-    top_signals = top_deviating_signals(signed_z)
+    faulty_list = list(sensor_check["faulty_sensors"])
+    faulty_set = set(faulty_list)
+    signed_z_clean = (
+        {k: (float("nan") if k in faulty_set else v) for k, v in signed_z.items()}
+        if faulty_set
+        else signed_z
+    )
+    top_signals = top_deviating_signals(signed_z_clean if not sensor_check["is_sensor_fault"] else signed_z)
 
     if sensor_check["is_sensor_fault"]:
         return {
             "status": "sensor_fault",
             "likely_source": None,
             "likely_failure_mode": "sensor_fault",
-            "faulty_sensors": sensor_check["faulty_sensors"],
+            "faulty_sensors": faulty_list,
             "upstream_roots": causal["upstream_roots"],
             "propagation_chains": causal["propagation_chains"],
             "top_signals": top_signals,
@@ -75,20 +84,21 @@ def diagnose_fault(
             ],
         }
 
-    candidates = match_failure_modes(signed_z, signatures=signatures)
+    candidates = match_failure_modes(signed_z_clean, signatures=signatures)
 
     # Fuse ML fault-mode classifier probabilities when full pump telemetry is present.
     present_cls_sigs = sum(
-        1 for s in CLASSIFIER_SIGNALS if s in signed_z and signed_z[s] is not None and not np.isnan(float(signed_z[s]))
+        1 for s in CLASSIFIER_SIGNALS if s in signed_z_clean and signed_z_clean[s] is not None and not np.isnan(float(signed_z_clean[s]))
     )
     ml_probs: dict[str, float] = {}
     if (
         classifier is not None
         and classifier.is_fitted
-        and present_cls_sigs >= 6
+        and present_cls_sigs >= 5
         and (active_components or top_signals)
     ):
-        ml_probs = classifier.predict_proba_dict(signed_z, z_std=z_std)
+        z_for_cls = {k: (0.0 if k in faulty_set else v) for k, v in signed_z.items()}
+        ml_probs = classifier.predict_proba_dict(z_for_cls, z_std=z_std)
         by_mode = {c["failure_mode"]: dict(c) for c in candidates}
         for mode, prob in ml_probs.items():
             if mode == "normal":
@@ -147,7 +157,7 @@ def diagnose_fault(
         "status": status,
         "likely_source": likely_source,
         "likely_failure_mode": likely_mode,
-        "faulty_sensors": [],
+        "faulty_sensors": faulty_list,
         "upstream_roots": causal["upstream_roots"],
         "propagation_chains": causal["propagation_chains"],
         "top_signals": top_signals,

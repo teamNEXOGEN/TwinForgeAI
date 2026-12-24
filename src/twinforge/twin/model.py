@@ -18,6 +18,8 @@ class TwinState:
     timestamp: str = ""
     load: float | None = None
     ambient: float | None = None
+    status: str = "normal"
+    status_reason: str = "normal"
     signals: dict[str, dict[str, Any]] = field(default_factory=dict)
     components: dict[str, ComponentState] = field(default_factory=dict)
 
@@ -60,23 +62,29 @@ def update(
         }
 
     context_signals = list(profile.get("context", []))
+    dead_flags = {"missing", "stuck", "out_of_range"}
     for comp, spec in profile["components"].items():
         c = state.components.setdefault(comp, ComponentState())
         comp_signals = list(spec.get("signals", []))
         bad = sum(flags.get(s, "missing") != "ok" for s in comp_signals + context_signals)
         usable = any(flags.get(s) == "ok" for s in comp_signals)
+        all_raw_dead = bool(comp_signals) and all(flags.get(s, "missing") in dead_flags for s in comp_signals)
         context_ok = all(flags.get(s) == "ok" for s in context_signals)
 
-        if not (usable and context_ok):
-            # Keep previous health when data is unusable, and mark stale/unknown.
+        if not context_ok or all_raw_dead:
+            # Keep previous health when raw telemetry is physically unusable/missing.
             c.data_quality, c.alert = "unknown", False
             continue
 
-        c.data_quality = "reduced" if bad else "ok"
         idx_val = index.get(comp) if isinstance(index, Mapping) else index[comp]
-        if idx_val is not None and not math.isnan(float(idx_val)):
-            c.index = round(float(idx_val), 4)
-            c.health = round(100.0 * max(0.0, 1.0 - c.index), 1)
+        if not usable or idx_val is None or math.isnan(float(idx_val)):
+            # Component depends only on soft-masked (e.g. drifting) sensors: hold last-good health.
+            c.data_quality, c.alert = "reduced", False
+            continue
+
+        c.data_quality = "reduced" if bad else "ok"
+        c.index = round(float(idx_val), 4)
+        c.health = round(100.0 * max(0.0, 1.0 - c.index), 1)
 
         score_val = scores.get(comp) if isinstance(scores, Mapping) else scores[comp]
         if score_val is not None and not math.isnan(float(score_val)):

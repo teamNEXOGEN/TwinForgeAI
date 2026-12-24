@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 
+from ..anomaly.detector import mask_residuals
 from .forecaster import RULForecaster
 from .risk import failure_risk_in_horizon
 from .rul import estimate_rul, fit_theilsen_trend
@@ -32,14 +33,17 @@ def clear_forecaster_cache() -> None:
 def degradation_index(
     residuals: pd.DataFrame,
     profile: Mapping[str, Any],
+    masked_signals: Sequence[str] | set[str] | None = None,
 ) -> pd.DataFrame:
     """Compute per-component degradation index in [0..1+] using causal trailing windows.
 
     0 = expected behaviour, 1 = deviation has reached the stated functional limit.
     Supports optional `limit_direction` ('high' or 'low') per signal, defaulting to |r|.
+    Faulty signals supplied via `masked_signals` are masked to NaN before aggregation.
     """
     import numpy as np
 
+    residuals = mask_residuals(residuals, masked_signals)
     if residuals.empty:
         return pd.DataFrame(index=residuals.index, columns=list(profile["components"].keys()), dtype=float)
 

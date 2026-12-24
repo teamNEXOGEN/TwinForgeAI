@@ -11,6 +11,7 @@ import pandas as pd
 from .anomaly import detector
 from .anomaly.classifier import PumpFaultClassifier, trailing_z_std
 from .anomaly.diagnose import diagnose_fault
+from .anomaly.sensor_fault import classify_sensor_vs_asset, detect_sensor_drift
 from .decide.recommend import recommend
 from .ingest.schema import strip_truth_columns
 from .predict import trend
@@ -133,17 +134,13 @@ class Engine:
 
         smooth = max(1, int(self.profile["anomaly"].get("smooth", 15)))
         resid_tail = resid.iloc[-smooth:]
-        signed_z_df = detector.signed_z_scores(
+        signed_z_raw_df = detector.signed_z_scores(
             resid_tail, self.baseline.sigma, smooth=smooth, profile=self.profile
         )
-        scores = detector.score(resid, self.baseline.sigma, self.profile)
-        alarm = detector.alerts(scores, self.profile)
-        self.index = trend.degradation_index(resid, self.profile)
-
-        self.latest_signed_z = {
-            k: float(v) for k, v in signed_z_df.iloc[-1].to_dict().items()
+        raw_signed_z = {
+            k: float(v) for k, v in signed_z_raw_df.iloc[-1].to_dict().items()
         }
-        self.latest_flags = {
+        raw_flags = {
             k: str(v) for k, v in flags.iloc[-1].to_dict().items()
         }
 
@@ -163,11 +160,64 @@ class Engine:
             else {}
         )
 
+        z_std_raw = trailing_z_std(resid, self.baseline.sigma)
+        drift_window = max(120, 6 * smooth)
+        drift_signals: list[str] = []
+        for sig in self.baseline.signals:
+            z_cur = raw_signed_z.get(sig)
+            if (
+                raw_flags.get(sig, "ok") == "ok"
+                and z_cur is not None
+                and not pd.isna(z_cur)
+                and abs(float(z_cur)) >= 1.8
+            ):
+                s_blocks = (
+                    resid[sig]
+                    .iloc[-drift_window:]
+                    .rolling(15, min_periods=5)
+                    .mean()
+                    .dropna()
+                    .iloc[::5]
+                )
+                if len(s_blocks) >= 12 and detect_sensor_drift(
+                    s_blocks, min_samples=12, slope_z_threshold=1.5
+                )["drifting"]:
+                    drift_signals.append(sig)
+
+        scores_raw = detector.score(resid, self.baseline.sigma, self.profile)
+        alarm_raw = detector.alerts(scores_raw, self.profile)
+        pre_active = [c for c, v in alarm_raw.iloc[-1].items() if bool(v)]
+        pre_sensor = classify_sensor_vs_asset(
+            signed_z=raw_signed_z,
+            quality_flags=raw_flags,
+            spike_flags=latest_spikes,
+            z_threshold=2.4 if pre_active else 3.0,
+            z_std=z_std_raw,
+            drift_signals=drift_signals,
+        )
+        masked_sensors = sorted(set(pre_sensor["faulty_sensors"]))
+
+        resid_eff = detector.mask_residuals(resid, masked_sensors) if masked_sensors else resid
+        scores = (
+            detector.score(resid_eff, self.baseline.sigma, self.profile)
+            if masked_sensors
+            else scores_raw
+        )
+        alarm = detector.alerts(scores, self.profile)
+        self.index = trend.degradation_index(resid_eff, self.profile)
+
+        self.latest_signed_z = raw_signed_z
+        self.latest_flags = raw_flags
+        effective_flags = dict(raw_flags)
+        for s in masked_sensors:
+            if effective_flags.get(s, "ok") == "ok":
+                effective_flags[s] = "drift"
+
         was = {c for c, s in self.state.components.items() if s.alert}
         update(
             self.state,
             clean.iloc[-1],
-            flags.iloc[-1],
+            effective_flags,
             expected_df.iloc[-1],
             scores.iloc[-1],
             alarm.iloc[-1],
@@ -177,18 +227,18 @@ class Engine:
 
         snap = self.state.snapshot()
         active = [c for c, s in snap["components"].items() if s["alert"]]
-        z_std = trailing_z_std(resid, self.baseline.sigma)
         self.latest_diagnosis = diagnose_fault(
             active_components=active,
-            signed_z=self.latest_signed_z,
+            signed_z=raw_signed_z,
             profile=self.profile,
-            quality_flags=self.latest_flags,
+            quality_flags=raw_flags,
             spike_flags=latest_spikes,
             classifier=self.fault_classifier,
-            z_std=z_std,
+            z_std=z_std_raw,
+            drift_signals=drift_signals,
         )
 
-        # Suppress false asset alarms when diagnosis isolates a pure single-sensor fault.
+        # Suppress false asset alerts and hold health when diagnosis isolates a pure sensor fault.
         if self.latest_diagnosis.get("status") == "sensor_fault":
             faulty_set = set(self.latest_diagnosis.get("faulty_sensors", []))
             for comp_name, comp_spec in self.profile["components"].items():
@@ -196,11 +246,31 @@ class Engine:
                 if comp_sigs & faulty_set:
                     self.state.components[comp_name].alert = False
                     if comp_sigs <= faulty_set:
-                        self.state.components[comp_name].data_quality = "unknown"
+                        all_raw_dead = all(
+                            raw_flags.get(s, "missing") in ("missing", "stuck", "out_of_range")
+                            for s in comp_sigs
+                        )
+                        self.state.components[comp_name].data_quality = (
+                            "unknown" if all_raw_dead else "reduced"
+                        )
                     else:
                         self.state.components[comp_name].data_quality = "reduced"
             snap = self.state.snapshot()
             active = [c for c, s in snap["components"].items() if s["alert"]]
+
+        if active:
+            crit = any(self.state.components[c].index >= 1.0 for c in active)
+            self.state.status = "critical" if crit else "warning"
+            self.state.status_reason = str(
+                self.latest_diagnosis.get("likely_failure_mode") or "asset_degradation"
+            )
+        elif self.latest_diagnosis.get("status") == "sensor_fault" or masked_sensors:
+            self.state.status = "warning"
+            self.state.status_reason = "sensor fault"
+        else:
+            self.state.status = "normal"
+            self.state.status_reason = "normal"
+        snap = self.state.snapshot()
 
         self.store.save_state(snap)
         self.state_history.append(snap)
@@ -226,6 +296,19 @@ class Engine:
         """Compute RUL range and horizon risk for `component` from past residuals only."""
         if component not in self.index.columns:
             raise KeyError(f"Unknown component or no telemetry received for '{component}'")
+        comp_sigs = set(self.profile.get("components", {}).get(component, {}).get("signals", []))
+        faulty_set = set((self.latest_diagnosis or {}).get("faulty_sensors", []))
+        if comp_sigs and comp_sigs <= faulty_set:
+            return {
+                "status": "no_trend",
+                "reason": "no_trend",
+                "rul_h": None,
+                "rul_p25_h": None,
+                "rul_low_h": None,
+                "rul_high_h": None,
+                "risk_in_horizon": None,
+                "rate_per_h": 0.0,
+            }
         return trend.forecast(
             self.index[component],
             self.profile,
