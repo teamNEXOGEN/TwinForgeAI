@@ -53,6 +53,7 @@ class TwinState(BaseModel):
     tick: int
     scenario: str
     status: Status
+    status_reason: Optional[str] = None
     health_score: float = Field(..., ge=0, le=1)
     health_index: Optional[float] = Field(None, ge=0, le=1)
     anomaly_score: float = Field(..., ge=0, le=1)

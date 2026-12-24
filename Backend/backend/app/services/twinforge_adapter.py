@@ -729,7 +729,7 @@ class TwinForgeAdapter:
             self.aiml.latest_diagnosis = dx_raw
 
         dx_status = dx_raw.get("status", "normal")
-        faulty_set = set(dx_raw.get("faulty_sensors", [])) if dx_status == "sensor_fault" else set()
+        faulty_set = set(dx_raw.get("faulty_sensors", []))
         if faulty_set:
             for a_sig in faulty_set:
                 if a_sig in _AIML_TO_SENSOR:
@@ -825,13 +825,17 @@ class TwinForgeAdapter:
             }
 
         status = "normal"
+        status_reason = str(snap.get("status_reason") or "normal")
         if risk >= self.thr["critical_risk"] or any(c["status"] == "critical" for c in components):
             status = "critical"
+            status_reason = str((diagnosis or {}).get("failure_mode") or "critical_degradation")
         elif risk >= self.thr["warning_risk"] or any(c["status"] == "warning" for c in components) or (diagnosis and not diagnosis["sensor_fault"]):
             status = "warning"
+            status_reason = str((diagnosis or {}).get("failure_mode") or "degradation_warning")
         if dx_status == "sensor_fault" and not any(c["status"] != "normal" for c in components):
-            # Pure sensor malfunction produces zero pump asset alarms.
-            status = "normal"
+            # Pure sensor malfunction: at most Warning with reason 'sensor fault' (zero asset alarms).
+            status = "warning"
+            status_reason = "sensor fault"
 
         # Query real AI/ML forecast on primary affected AI/ML component
         target_aiml = str(dx_raw.get("likely_source") or "bearing")
@@ -916,6 +920,7 @@ class TwinForgeAdapter:
             "twin_time": self._twin_time_dict(),
             "scenario": scenario,
             "status": status,
+            "status_reason": status_reason,
             "health_score": round(health_score, 3),
             "health_index": health_index,
             "anomaly_score": round(anomaly_norm, 3),
