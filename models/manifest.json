@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "asset_id": "centrifugal_pump_01",
-  "generated_at_utc": "2026-12-24T05:05:09.840790+00:00",
+  "generated_at_utc": "2026-12-24T05:14:19.454169+00:00",
   "seed": {
     "global": 100,
     "classifier": 42,
@@ -32,13 +32,16 @@
     "hours_per_train_seed": 96.0,
     "train_rows": 17280,
     "validation_rows": 2880,
-    "classifier_train_samples": 1260,
-    "classifier_val_samples": 1249,
+    "classifier_train_samples": 1960,
+    "classifier_val_samples": 1945,
     "rul_train_samples": 7482,
     "rul_val_samples": 3443
   },
   "metrics": {
-    "classifier_val_accuracy": 0.9952,
+    "classifier_val_accuracy": 0.9897,
+    "classifier_top_class_brier": 0.00908,
+    "classifier_multiclass_brier": 0.01823,
+    "classifier_temperature": 1.9336,
     "rul_val_mae_h": 2.6029,
     "rul_val_cqr_coverage": 0.9201,
     "signal_mean_val_r2": 0.8725,
@@ -52,8 +55,8 @@
       "format": "joblib"
     },
     "fault_classifier.joblib": {
-      "sha256": "83bf098054a9bd72834d03b1b7d4c825586eaa09a3722cdf6863cb91a5e38094",
-      "size_bytes": 1580909,
+      "sha256": "ca29e6a33471b43a2d2396efb8c6d0a6c00f97bc412baf36f8842bdeedf99c1e",
+      "size_bytes": 1860422,
       "format": "joblib"
     },
     "rul_forecaster.joblib": {
@@ -62,7 +65,7 @@
       "format": "joblib"
     },
     "baseline_meta.json": {
-      "sha256": "2d606ea5e911397f5d84162697ba5a930fce02cd6155e6a44d2b58ea099e742a",
+      "sha256": "4d168eb82190e0c956aa12086edb0f50a85c94a48697890a2160e38232c32dab",
       "size_bytes": 749,
       "format": "json"
     },
@@ -77,8 +80,8 @@
       "format": "json"
     },
     "training_report.json": {
-      "sha256": "9ccc58073db59503bbdc2aaa495f7b9089a028818690034c6aa8de8f88aafb69",
-      "size_bytes": 1921,
+      "sha256": "c44bb8cb723b3e59826f23ee456b7613a7097149540a3614a5edfbb2f1a5198c",
+      "size_bytes": 2284,
       "format": "json"
     }
   }

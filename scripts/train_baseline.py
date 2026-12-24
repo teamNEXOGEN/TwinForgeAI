@@ -56,14 +56,14 @@ def _build_classifier_dataset(
             resid = baseline.residuals(clean)
             sz = detector.signed_z_scores(resid, baseline.sigma, smooth=smooth, profile=profile)
             dmg = truth["damage"].to_numpy()
-            for pos in range(180, len(df), 30):
+            for pos in range(180, len(df), 20):
                 z_row = {k: float(v) for k, v in sz.iloc[pos].to_dict().items()}
                 z_std = trailing_z_std(resid.iloc[: pos + 1], baseline.sigma)
                 if dmg[pos] < 0.01:
                     if pos % 180 == 0:
                         X_rows.append(extract_fault_features(z_row, z_std=z_std))
                         y_labels.append("normal")
-                elif dmg[pos] >= 0.08:
+                elif dmg[pos] >= 0.04:
                     X_rows.append(extract_fault_features(z_row, z_std=z_std))
                     y_labels.append(mode)
 
@@ -152,12 +152,13 @@ def main() -> None:
     )
     baseline.save(args.models_dir)
 
-    # 2. Train 9-mode ML Fault Classifier on training seeds (11..28), evaluate on val seeds (102..109)
+    # 2. Train 9-mode ML Fault Classifier on training seeds (11..28), calibrate on val seeds (102..109)
     X_clf_tr, y_clf_tr = _build_classifier_dataset(baseline, profile, seeds=[s + offset for s in range(11, 29)])
     X_clf_val, y_clf_val = _build_classifier_dataset(baseline, profile, seeds=[s + offset for s in range(102, 110)])
-    clf = PumpFaultClassifier(random_state=model_seed).fit(X_clf_tr, y_clf_tr)
+    clf = PumpFaultClassifier(random_state=model_seed).fit(X_clf_tr, y_clf_tr).calibrate(X_clf_val, y_clf_val)
     clf.save(args.models_dir)
-    clf_val_acc = float(np.mean(clf.model.predict(X_clf_val) == np.asarray(y_clf_val)))
+    clf_cal_metrics = dict(clf.calibration_metrics_)
+    clf_val_acc = float(clf_cal_metrics.get("accuracy", np.mean(clf.model.predict(X_clf_val) == np.asarray(y_clf_val))))
 
     # 3. Train CQR RULForecaster + isotonic RiskCalibrator (train seeds 30..65, calibrated on val seeds 111..128)
     train_rul_specs: list[tuple[int, str, float, float, str]] = []
@@ -264,6 +265,7 @@ def main() -> None:
             "validation_rows": int(len(healthy_val)),
             "classifier_train_samples": int(len(X_clf_tr)),
             "classifier_val_accuracy": round(clf_val_acc, 4),
+            "classifier_calibration": clf_cal_metrics,
             "rul_train_samples": int(len(X_rul_tr)),
             "rul_val_samples": int(len(X_rul_val)),
             "rul_val_mae_h": round(val_rul_mae, 4),
@@ -300,6 +302,9 @@ def main() -> None:
         },
         metrics={
             "classifier_val_accuracy": round(clf_val_acc, 4),
+            "classifier_top_class_brier": clf_cal_metrics.get("top_class_brier_calibrated"),
+            "classifier_multiclass_brier": clf_cal_metrics.get("multiclass_brier_calibrated"),
+            "classifier_temperature": clf_cal_metrics.get("temperature"),
             "rul_val_mae_h": round(val_rul_mae, 4),
             "rul_val_cqr_coverage": round(val_cov, 4),
             "signal_mean_val_r2": round(float(np.mean([v["val_r2"] for v in per_signal.values()])), 4),

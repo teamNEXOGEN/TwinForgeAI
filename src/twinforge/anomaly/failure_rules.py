@@ -57,7 +57,7 @@ PUMP_FAILURE_SIGNATURES: tuple[FailureSignature, ...] = (
     FailureSignature(
         name="shaft_misalignment",
         component="shaft",
-        expected_directions={"vibration": 1, "rpm": -1, "bearing_temp": 0},
+        expected_directions={"vibration": 1, "rpm": -1, "bearing_temp": 0, "suction_pressure": 0},
         description="Shaft vibration rises with RPM drop while bearing temperature stays near normal.",
     ),
     FailureSignature(
@@ -69,7 +69,12 @@ PUMP_FAILURE_SIGNATURES: tuple[FailureSignature, ...] = (
     FailureSignature(
         name="coupling_looseness",
         component="coupling",
-        expected_directions={"vibration": 1, "bearing_temp": 0, "suction_pressure": 0},
+        expected_directions={
+            "vibration": 1,
+            "bearing_temp": 0,
+            "suction_pressure": 0,
+            "flow_rate": 0,
+        },
         description="Coupling vibration rises with RPM jitter while bearing temperature and suction stay normal.",
     ),
     FailureSignature(
@@ -110,12 +115,14 @@ def match_failure_modes(
 ) -> list[dict[str, Any]]:
     """Score signed signal z-values against pump failure mode signatures."""
     candidates: list[dict[str, Any]] = []
+    soft_threshold = max(1.0, 0.55 * float(z_threshold))
 
     for sig in signatures:
         active_specs = {k: v for k, v in sig.expected_directions.items() if v != 0}
         steady_specs = {k: v for k, v in sig.expected_directions.items() if v == 0}
 
         matched_signals: list[str] = []
+        soft_matched = 0.0
         contradicting_signals: list[str] = []
         observed_active = 0
         score_sum = 0.0
@@ -128,7 +135,11 @@ def match_failure_modes(
             signed_match = val * direction
             if signed_match >= z_threshold:
                 matched_signals.append(sig_name)
+                soft_matched += 1.0
                 score_sum += min(signed_match / z_threshold, 3.0)
+            elif signed_match >= soft_threshold:
+                soft_matched += 0.45
+                score_sum += 0.45 * (signed_match / z_threshold)
             elif signed_match <= -z_threshold:
                 contradicting_signals.append(sig_name)
                 score_sum -= 1.0
@@ -143,9 +154,9 @@ def match_failure_modes(
                 if abs(val) <= steady_threshold:
                     steady_bonus += 0.25
                 else:
-                    steady_bonus -= 0.35
+                    steady_bonus -= 0.45 * min(abs(val) / max(steady_threshold, 0.1), 2.5)
 
-        coverage_ratio = len(matched_signals) / max(len(active_specs), 1)
+        coverage_ratio = min(1.0, soft_matched / max(len(active_specs), 1))
         max_possible = float(len(active_specs)) * 3.0 + 0.25 * len(steady_specs)
         raw_confidence = ((score_sum + steady_bonus) / max(max_possible, 1.0)) * coverage_ratio
         confidence = float(max(0.0, min(1.0, raw_confidence)))

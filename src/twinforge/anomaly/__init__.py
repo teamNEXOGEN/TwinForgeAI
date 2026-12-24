@@ -13,6 +13,7 @@ from .classifier import (
     trailing_z_std,
 )
 from .diagnose import (
+    DiagnosisHysteresis,
     diagnose_fault,
     top_deviating_signals,
 )
@@ -38,6 +39,7 @@ from .detector import (
 __all__ = [
     "DEFAULT_COUPLED_GROUPS",
     "DEFAULT_PUMP_GRAPH",
+    "DiagnosisHysteresis",
     "FailureSignature",
     "PUMP_FAILURE_SIGNATURES",
     "PumpFaultClassifier",

@@ -93,6 +93,7 @@ def classify_sensor_vs_asset(
                         float(z_std.get(sig, 0.0) or 0.0) >= 1.6
                         and float(z_std[p]) >= 1.40
                     )
+                    or (sig == "vibration" and p == "rpm" and float(z_std[p]) >= 1.25)
                 )
                 for p in peers
             )

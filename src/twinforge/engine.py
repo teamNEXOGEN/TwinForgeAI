@@ -10,7 +10,7 @@ import pandas as pd
 
 from .anomaly import detector
 from .anomaly.classifier import PumpFaultClassifier, trailing_z_std
-from .anomaly.diagnose import diagnose_fault
+from .anomaly.diagnose import DiagnosisHysteresis, diagnose_fault
 from .anomaly.sensor_fault import classify_sensor_vs_asset, detect_sensor_drift
 from .decide.recommend import recommend
 from .ingest.schema import strip_truth_columns
@@ -92,6 +92,7 @@ class Engine:
         self.store = Store(db)
         self.history: list[dict[str, Any]] = []
         self.state_history = StateHistory(max_len=500)
+        self.diagnosis_hysteresis = DiagnosisHysteresis()
         self.reset()
 
     def adapt_to_asset(
@@ -118,6 +119,7 @@ class Engine:
         self.latest_diagnosis: dict[str, Any] = {}
         self.state = TwinState(self.profile["asset_id"])
         self.state_history.clear()
+        self.diagnosis_hysteresis.reset()
 
     def ingest(self, rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         """Ingest chronologically newer telemetry rows and update twin state."""
@@ -250,6 +252,7 @@ class Engine:
             classifier=self.fault_classifier,
             z_std=z_std_raw,
             drift_signals=drift_signals,
+            hysteresis=self.diagnosis_hysteresis,
         )
 
         # Suppress false asset alerts and hold health when diagnosis isolates a pure sensor fault.
