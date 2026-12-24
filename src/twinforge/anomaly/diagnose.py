@@ -29,11 +29,11 @@ class DiagnosisHysteresis:
     def __init__(
         self,
         *,
-        confirm_ticks: int = 3,
+        confirm_ticks: int = 2,
         switch_ticks: int = 6,
         switch_margin: float = 0.50,
         strong_posterior: float = 0.85,
-        sensor_confirm_ticks: int = 9,
+        sensor_confirm_ticks: int = 5,
         unknown_confirm_ticks: int = 2,
     ) -> None:
         self.confirm_ticks = max(1, min(int(confirm_ticks), 5))
