@@ -29,7 +29,6 @@ from .pump_trip import cascade_strength, should_trip, stopped_state, trip_info, 
 # ---- constants ---------------------------------------------------------------
 HOURS_PER_TICK = 8.0        # time compression: one tick stands for 8 operating hours
 FAULT_TICKS = 90            # ticks for a progressive fault to go from 0 to failure
-NOMINAL_LIFE_H = 1200.0     # RUL of a healthy pump
 SAMPLE_SECONDS = 1.0        # one tick = one telemetry sample interval
 Z_DEVIATION = 3.5           # |z| above which a sensor counts as deviating
 DEADBAND_Z = 1.5            # noise dead-band removed before computing severity
@@ -328,7 +327,7 @@ class SimulatedEngine:
         elif s.scenario == "sensor_drift":
             m["bearing_temp_c"] += 0.2 * (t - s.start)
         truth = {"progress": progress, "fault_active": bool(fault) and progress > 0}
-        truth["rul"] = max(0.5, (1 - progress) * FAULT_TICKS * HOURS_PER_TICK) if fault else NOMINAL_LIFE_H
+        truth["rul"] = max(0.5, (1 - progress) * FAULT_TICKS * HOURS_PER_TICK) if fault else None
         return m, load, amb, truth
 
     def step(self) -> dict:
@@ -342,8 +341,9 @@ class SimulatedEngine:
         pred = state["rul_hours"]
         detected = (state["diagnosis"] is not None and not state["diagnosis"]["sensor_fault"]) or state["status"] != "normal"
         progress_seen = truth["progress"] >= 0.15
+        has_rul = bool(fault := FAULTS.get(self.sim.scenario)) and pred.get("p50") is not None and truth["rul"] is not None
         self.truth.add(tick=state["tick"], episode=self.sim.episode, scenario=self.sim.scenario, truth_rul=truth["rul"], progress=truth["progress"],
-                       fault_active=progress_seen, pred=pred, detected=detected, warned=state["status"] != "normal")
+                       fault_active=progress_seen, pred=pred, detected=detected, warned=state["status"] != "normal", has_rul=has_rul)
         if should_trip(self.sim.scenario, truth["progress"], components=state["components"]):
             self._trip = trip_info(self.sim.scenario, self.sim.tick)
             state = stopped_state(state, tick=self.sim.tick, scenario=self.sim.scenario, trip=self._trip)
@@ -496,7 +496,7 @@ class SimulatedEngine:
             alerts.append({"id": f"sensor-{k}-{q}", "level": "warning", "message": msg, "ts": now_ms})
 
         # 9. remaining useful life with uncertainty (trend of severity)
-        rul = self._rul(worst)
+        rul, rul_reason = self._rul(worst)
 
         twin_dt = datetime(2027, 1, 1, tzinfo=timezone.utc) + timedelta(hours=tick * HOURS_PER_TICK)
         twin_iso = twin_dt.isoformat()
@@ -506,6 +506,7 @@ class SimulatedEngine:
             "scenario": scenario, "status": status, "health_score": round(health_score, 3),
             "health_index": round(health_score, 3),
             "anomaly_score": round(anomaly, 3), "risk": round(risk, 3), "risk_24h": None, "rul_hours": rul,
+            "rul_reason": rul_reason, "prior_rul": None,
             "telemetry": {**{k: (None if measured.get(k) is None else round(measured[k], 3)) for k in SENSOR_KEYS},
                           "speed_rpm": round(speed_rpm, 1), "ambient_temp_c": round(ambient, 1), "load_pct": round(load, 1)},
             "expected": {k: round(v, 3) for k, v in expected.items()}, "quality": quality, "components": components,
@@ -517,22 +518,19 @@ class SimulatedEngine:
         self._current = state
         return state
 
-    def _rul(self, sev_now: float) -> dict[str, float]:
+    def _rul(self, sev_now: float) -> tuple[dict[str, Optional[float]], str]:
         slope, se, n = _trend(list(self._worst))
-        cap = NOMINAL_LIFE_H * (1 - sev_now)
         if n >= 10 and slope > 1e-4 and slope > 2.0 * se:
-            to_fail = lambda sl: max(0.5, (1 - sev_now) / sl * HOURS_PER_TICK)
-            p50 = min(cap, to_fail(slope))
+            to_fail = lambda sl: max(0.5, (1.0 - sev_now) / sl * HOURS_PER_TICK)
+            p50 = to_fail(slope)
             p10 = min(p50, to_fail(slope + 1.28 * se))
             p90 = max(p50, to_fail(max(slope - 1.28 * se, slope * 0.25)))
-        else:
-            p50 = max(0.5, cap)
-            p10, p90 = p50, p50
-        # model-uncertainty floor: never claim a tighter band than +/-15% (or +/-2 ticks of operation)
-        half = max(0.15 * p50, 2 * HOURS_PER_TICK) if p50 < NOMINAL_LIFE_H * 0.995 or p10 != p90 else 0.15 * p50
-        p10 = max(0.5, min(p10, p50 - half))
-        p90 = min(NOMINAL_LIFE_H * 1.15, max(p90, p50 + half))
-        return {"p10": round(p10, 1), "p50": round(p50, 1), "p90": round(max(p90, p50), 1)}
+            half = max(0.15 * p50, 2 * HOURS_PER_TICK)
+            p10 = max(0.5, min(p10, p50 - half))
+            p90 = max(p90, p50 + half)
+            return {"p10": round(p10, 1), "p50": round(p50, 1), "p90": round(max(p90, p50), 1)}, "degrading"
+        reason = "healthy" if sev_now < 0.10 else "no_trend"
+        return {"p10": None, "p50": None, "p90": None}, reason
 
     # ---- decisions & analysis ------------------------------------------------------
     def recommendation(self) -> dict:
@@ -553,7 +551,13 @@ class SimulatedEngine:
             action = f"Schedule {target} maintenance within 72h"
         else:
             action = "Continue normal operation"
-        expl = [f"Diagnosis: {dx['label']}", *dx["evidence"], f"Estimated RUL {s['rul_hours']['p50']} h (P10 {s['rul_hours']['p10']}, P90 {s['rul_hours']['p90']})",
+        rul_p50 = s["rul_hours"].get("p50")
+        rul_line = (
+            f"Estimated RUL {rul_p50} h (P10 {s['rul_hours']['p10']}, P90 {s['rul_hours']['p90']})"
+            if rul_p50 is not None
+            else f"RUL unavailable ({s.get('rul_reason') or 'no_trend'}: no valid degradation trend)"
+        )
+        expl = [f"Diagnosis: {dx['label']}", *dx["evidence"], rul_line,
                 f"Failure risk {s['risk']:.0%}"] if dx and s["status"] != "normal" else ["All signals within load-conditioned expectation."]
         return {"action": action, "urgency": s["status"], "component": comp, "confidence": dx["confidence"] if dx else 0.9, "explanation": expl,
                 "cost_if_ignored_usd": int(round(s["risk"] * c["failure_usd"])) if s["status"] != "normal" else 0}
@@ -575,25 +579,34 @@ class SimulatedEngine:
     ) -> dict:
         t0 = time.perf_counter()
         s = self._current
-        rul0, risk0 = s["rul_hours"]["p50"], s["risk"]
+        rul0_raw = s["rul_hours"].get("p50")
+        rul0: Optional[float] = float(rul0_raw) if rul0_raw is not None else None
+        risk0 = float(s["risk"])
 
-        def outcome(load_d, amb_d, delay_d, dmg_pct=0.0, s_fault="none", rep_h=None):
+        def outcome(load_d, amb_d, delay_d, dmg_pct=0.0, s_fault="none", rep_h=None) -> tuple[Optional[float], float]:
             mult = max(0.25, 1 + 0.012 * load_d + 0.008 * amb_d)        # wear acceleration
             dmg_factor = max(0.2, 1.0 - float(dmg_pct) / 100.0)
             sensor_pen = 0.08 if s_fault != "none" else 0.0
-            rul_eff = max(1.0, (rul0 * dmg_factor) / mult - delay_d * 24)  # life left when maintenance happens
-            risk = _clamp(1 - (1 - risk0) ** (rul0 / rul_eff) + sensor_pen, 0, 1)
-            if rep_h is not None and rep_h < rul_eff:
-                # Scheduled repair resets accumulated degradation before limit crossing.
-                risk = _clamp(min(risk, 0.08 + 0.02 * (rep_h / max(rul_eff, 1.0))), 0, 1)
-                rul_eff = max(rul_eff, NOMINAL_LIFE_H * 0.85)
-            return rul_eff, risk
+            if rul0 is not None:
+                rul_eff = max(1.0, (rul0 * dmg_factor) / mult - delay_d * 24)
+                risk = _clamp(1 - (1 - risk0) ** (rul0 / rul_eff) + sensor_pen, 0, 1)
+                if rep_h is not None and rep_h < rul_eff:
+                    risk = _clamp(min(risk, 0.08 + 0.02 * (rep_h / max(rul_eff, 1.0))), 0, 1)
+                    return None, risk
+                return rul_eff, risk
+            stress_mult = (mult * (1 + 0.02 * delay_d)) / dmg_factor
+            base_r = _clamp(1 - (1 - max(risk0, 0.01 if (stress_mult > 1.0 or dmg_pct > 0) else risk0)) ** stress_mult + 0.15 * (float(dmg_pct) / 100.0) + sensor_pen, 0, 1)
+            if load_d == 0 and amb_d == 0 and delay_d == 0 and dmg_pct == 0 and s_fault == "none":
+                base_r = risk0
+            if rep_h is not None:
+                base_r = _clamp(min(base_r, 0.08), 0, 1)
+            return None, base_r
 
         rul1, risk1 = outcome(load_delta_pct, ambient_delta_c, delay_maintenance_days, extra_damage_pct, sensor_fault, repair_at_h)
 
-        def pack(rul, risk):
+        def pack(rul: Optional[float], risk: float):
             dt, cost = self._expected_cost(risk)
-            return {"rul_hours": round(rul, 1), "risk": round(risk, 3), "downtime_hours": round(dt, 1), "cost_usd": int(round(cost))}
+            return {"rul_hours": round(rul, 1) if rul is not None else None, "risk": round(risk, 3), "downtime_hours": round(dt, 1), "cost_usd": int(round(cost))}
 
         factors = [
             {"name": "Operating load", "weight": round(outcome(load_delta_pct, 0, 0)[1] - risk0, 3)},
@@ -608,12 +621,14 @@ class SimulatedEngine:
             factors.append({"name": f"Planned repair (@ {repair_at_h:.0f}h)", "weight": round(outcome(load_delta_pct, ambient_delta_c, delay_maintenance_days, extra_damage_pct, sensor_fault, repair_at_h)[1] - outcome(load_delta_pct, ambient_delta_c, delay_maintenance_days, extra_damage_pct, sensor_fault, None)[1], 3)})
 
         traj = []
+        base_scale = max(rul0, 1.0) if rul0 is not None else 360.0
+        res_scale = max(rul1, 1.0) if rul1 is not None else 360.0
         for d in range(15):
-            b_r = round(_clamp(1 - (1 - risk0) ** (1 + d * 24 / max(rul0, 1.0)), 0, 1), 3)
+            b_r = round(_clamp(1 - (1 - risk0) ** (1 + d * 24 / base_scale), 0, 1), 3)
             if repair_at_h is not None and d * 24 >= repair_at_h:
                 s_r = round(_clamp(0.05 + 0.01 * max(0.0, d - repair_at_h / 24.0), 0, 1), 3)
             else:
-                s_r = round(_clamp(1 - (1 - risk1) ** (1 + d * 24 / max(rul1, 1.0)), 0, 1), 3)
+                s_r = round(_clamp(1 - (1 - risk1) ** (1 + d * 24 / res_scale), 0, 1), 3)
             traj.append({"day": d, "baseline_risk": b_r, "scenario_risk": s_r})
         comp = (s["diagnosis"] or {}).get("component") or component or "pump"
         crit, warn = self.thr["critical_risk"], self.thr["warning_risk"]
@@ -625,6 +640,7 @@ class SimulatedEngine:
         dt_avoided = round(max(0.0, self.costs["failure_downtime_hours"] - res_packed["downtime_hours"]), 1)
         net_savings = int(round(max(0.0, self.costs["failure_usd"] - res_packed["cost_usd"])))
         extrap = abs(float(load_delta_pct)) > 35.0 or abs(float(ambient_delta_c)) > 20.0
+        rul_reason = "degrading" if rul1 is not None else ("healthy" if repair_at_h is not None else str(s.get("rul_reason") or "no_trend"))
         return {
             "inputs": {
                 "load_delta_pct": load_delta_pct,
@@ -637,6 +653,7 @@ class SimulatedEngine:
             },
             "baseline": pack(rul0, risk0),
             "result": res_packed,
+            "rul_reason": rul_reason,
             "downtime_avoided_h": dt_avoided,
             "net_savings_usd": net_savings,
             "recommendation": rec,
@@ -652,8 +669,8 @@ class SimulatedEngine:
 
     def forecast(self, n: int = 120) -> dict:
         h = self.history(n)
-        return {"rul_hours": self._current["rul_hours"], "risk": self._current["risk"],
-                "series": [{"tick": x["tick"], "risk": x["risk"], "rul_p50": x["rul_hours"]["p50"], "rul_p10": x["rul_hours"]["p10"], "rul_p90": x["rul_hours"]["p90"]} for x in h]}
+        return {"rul_hours": self._current["rul_hours"], "rul_reason": self._current.get("rul_reason"), "prior_rul": self._current.get("prior_rul"), "risk": self._current["risk"],
+                "series": [{"tick": x["tick"], "risk": x["risk"], "rul_p50": x["rul_hours"]["p50"], "rul_p10": x["rul_hours"]["p10"], "rul_p90": x["rul_hours"]["p90"], "rul_reason": x.get("rul_reason")} for x in h]}
 
     def graph(self) -> dict:
         return GRAPH
@@ -664,12 +681,14 @@ class SimulatedEngine:
     # ---- evaluation (reads TruthLog) -------------------------------------------------
     def rul_vs_truth(self, n: int = 300) -> dict:
         rows = list(self.truth.rows)[-n:]
-        series = [{"tick": r["tick"], "scenario": r["scenario"], "truth_rul": round(r["truth_rul"], 1), "predicted_p50": r["p50"], "predicted_p10": r["p10"], "predicted_p90": r["p90"]} for r in rows]
-        if not rows:
-            return {"series": [], "summary": {"mae_h": None, "coverage": None, "n": 0}, "note": NOTE_TRUTH}
-        mae = sum(abs(r["p50"] - r["truth_rul"]) for r in rows) / len(rows)
-        cov = sum(1 for r in rows if r["p10"] <= r["truth_rul"] <= r["p90"]) / len(rows)
-        return {"series": series, "summary": {"mae_h": round(mae, 1), "coverage": round(cov, 3), "n": len(rows)}, "note": NOTE_TRUTH}
+        scored = [r for r in rows if r.get("has_rul", True) and r.get("p50") is not None and r.get("truth_rul") is not None]
+        view_rows = scored if scored else rows
+        series = [{"tick": r["tick"], "scenario": r["scenario"], "truth_rul": round(r["truth_rul"], 1) if r["truth_rul"] is not None else None, "predicted_p50": r["p50"], "predicted_p10": r["p10"], "predicted_p90": r["p90"]} for r in view_rows]
+        if not scored:
+            return {"series": series, "summary": {"mae_h": None, "coverage": None, "n": 0}, "note": NOTE_TRUTH}
+        mae = sum(abs(r["p50"] - r["truth_rul"]) for r in scored) / len(scored)
+        cov = sum(1 for r in scored if r["p10"] <= r["truth_rul"] <= r["p90"]) / len(scored)
+        return {"series": series, "summary": {"mae_h": round(mae, 1), "coverage": round(cov, 3), "n": len(scored)}, "note": NOTE_TRUTH}
 
     def metrics(self) -> dict:
         rows = list(self.truth.rows)

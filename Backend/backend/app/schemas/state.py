@@ -10,9 +10,9 @@ Quality = Literal["ok", "stuck", "dropout", "drift", "missing"]
 
 
 class RulBand(BaseModel):
-    p10: float
-    p50: float
-    p90: float
+    p10: Optional[float] = None
+    p50: Optional[float] = None
+    p90: Optional[float] = None
 
 
 class ComponentState(BaseModel):
@@ -60,6 +60,8 @@ class TwinState(BaseModel):
     risk_24h: Optional[float] = Field(None, ge=0, le=1)
     rul_hours: RulBand
     rul_p25_h: Optional[float] = None
+    rul_reason: Optional[str] = None
+    prior_rul: Optional[float] = None
     telemetry: dict[str, Optional[float]]
     expected: dict[str, float]
     quality: dict[str, Quality]

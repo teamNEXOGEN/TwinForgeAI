@@ -1097,7 +1097,7 @@ export function PumpSchematic({
   const rulP50 = typeof rulHours === 'number' ? rulHours : rulHours?.p50;
   const activeRulText = typeof rulP50 === 'number' && Number.isFinite(rulP50)
     ? `RUL: ${rulP50 >= 24 ? `${(rulP50 / 24).toFixed(1)} d` : `${rulP50.toFixed(1)} h`}`
-    : 'RUL: 50.4 d';
+    : 'RUL: — (no trend)';
 
   return (
     <section className="card tf-hud-card twin-hero-card" aria-label="Pump Digital Twin 3D Inspector">

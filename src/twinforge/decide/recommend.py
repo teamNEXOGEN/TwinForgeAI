@@ -13,7 +13,7 @@ from .rules import evaluate_action_rules
 def recommend(
     component: str,
     state: Mapping[str, Any],
-    fc: Mapping[str, Any],
+    fc: Mapping[str, Any] | None,
     profile: Mapping[str, Any],
     history: Iterable[Mapping[str, Any]] = (),
     failure_mode: str | None = None,
@@ -21,9 +21,10 @@ def recommend(
     """Generate an explainable maintenance recommendation awaiting engineer review."""
     m = profile["maintenance"]
     c = state["components"][component]
+    forecast_data = fc or {"status": "no_trend", "reason": "no_trend", "rul_h": None, "rul_low_h": None, "rul_high_h": None, "risk_in_horizon": None}
 
-    reasons = build_reasons(component, state, fc, profile, history=history)
-    action = evaluate_action_rules(c, fc, m)
+    reasons = build_reasons(component, state, forecast_data, profile, history=history)
+    action = evaluate_action_rules(c, forecast_data, m)
 
     result: dict[str, Any] = {
         "component": component,

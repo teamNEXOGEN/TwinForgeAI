@@ -43,7 +43,15 @@ class TestPredict(unittest.TestCase):
 
         fc_flat = forecast(idx_df["motor"], profile)
         self.assertEqual(fc_flat["status"], "no_trend")
+        self.assertEqual(fc_flat["reason"], "healthy")
         self.assertIsNone(fc_flat["rul_h"])
+
+        # Elevated index with non-positive slope returns 'no_trend' and null RUL
+        flat_high = pd.Series(np.full(120, 0.30), name="bearing")
+        fc_stalled = forecast(flat_high, profile, use_pretrained=False)
+        self.assertEqual(fc_stalled["status"], "no_trend")
+        self.assertEqual(fc_stalled["reason"], "no_trend")
+        self.assertIsNone(fc_stalled["rul_h"])
 
     def test_trajectory_band_and_health_conversion(self) -> None:
         self.assertEqual(health_from_index(0.25), 75.0)
@@ -84,6 +92,18 @@ class TestPredict(unittest.TestCase):
             self.assertAlmostEqual(p1["rul_h"], p2["rul_h"], places=6)
             self.assertLessEqual(p2["rul_low_h"], p2["rul_h"])
             self.assertLessEqual(p2["rul_h"], p2["rul_high_h"])
+            self.assertEqual(p2["reason"], "degrading")
+            self.assertIsNotNone(p2["prior_rul"])
+
+            healthy_pred = loaded.predict(np.full(120, 0.04), sample_seconds=60.0, component="bearing")
+            self.assertEqual(healthy_pred["reason"], "healthy")
+            self.assertIsNone(healthy_pred["rul_h"])
+            self.assertIsNone(healthy_pred["rul_low_h"])
+            self.assertIsNone(healthy_pred["rul_high_h"])
+
+            flat_pred = loaded.predict(np.full(120, 0.28), sample_seconds=60.0, component="bearing")
+            self.assertEqual(flat_pred["reason"], "no_trend")
+            self.assertIsNone(flat_pred["rul_h"])
 
 
 if __name__ == "__main__":

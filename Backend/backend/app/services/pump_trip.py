@@ -206,6 +206,8 @@ def stopped_state(prev: dict[str, Any], *, tick: int, scenario: str, trip: dict[
         tick=tick, ts=now_ms, scenario=scenario, status="critical",
         health_score=0.0, risk=1.0,
         rul_hours={"p10": 0.0, "p50": 0.0, "p90": 0.0},
+        rul_p25_h=0.0,
+        rul_reason="tripped",
         pump_state="tripped",
         trip={**trip, "ticks_since_trip": max(0, tick - int(trip["tick"]))},
         diagnosis={

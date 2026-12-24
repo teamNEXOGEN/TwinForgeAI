@@ -11,7 +11,7 @@ export default function WhatIf() {
   const pin = () => setPinned((p) => [...p, { ...result, id: `run-${Date.now()}-${p.length}` }].slice(-4));
   const r = result?.result;
   const b = result?.baseline;
-  const rulDelta = r && b ? Math.round(r.rul_hours - b.rul_hours) : 0;
+  const rulDelta = r && b && r.rul_hours != null && b.rul_hours != null ? Math.round(r.rul_hours - b.rul_hours) : null;
   const riskDeltaPct = r && b ? Math.round((r.risk - b.risk) * 100) : 0;
   const costDelta = r && b ? r.cost_usd - b.cost_usd : 0;
   const inp = result?.inputs || {};
@@ -20,8 +20,9 @@ export default function WhatIf() {
   if (inp.ambient_delta_c) rationaleParts.push(`${inp.ambient_delta_c > 0 ? '+' : ''}${inp.ambient_delta_c} °C ambient`);
   if (inp.delay_maintenance_days) rationaleParts.push(`+${inp.delay_maintenance_days}d PM delay`);
   if (inp.repair_at_h !== null && inp.repair_at_h !== undefined) rationaleParts.push(`repair @ ${inp.repair_at_h}h`);
+  const rulDeltaPhrase = rulDelta !== null ? `shifts projected RUL by ${rulDelta >= 0 ? '+' : ''}${rulDelta}h, ` : 'keeps RUL unassigned (no active trend), shifts ';
   const rationaleText = result
-    ? `Applying ${rationaleParts.length ? rationaleParts.join(', ') : 'baseline settings'} shifts projected RUL by ${rulDelta >= 0 ? '+' : ''}${rulDelta}h, failure risk by ${riskDeltaPct >= 0 ? '+' : ''}${riskDeltaPct} pp, and expected lifecycle cost by ${costDelta >= 0 ? '+' : '-'}$${Math.abs(costDelta).toLocaleString()}.`
+    ? `Applying ${rationaleParts.length ? rationaleParts.join(', ') : 'baseline settings'} ${rulDeltaPhrase}failure risk by ${riskDeltaPct >= 0 ? '+' : ''}${riskDeltaPct} pp, and expected lifecycle cost by ${costDelta >= 0 ? '+' : '-'}$${Math.abs(costDelta).toLocaleString()}.`
     : '';
 
   return (
@@ -62,7 +63,7 @@ export default function WhatIf() {
                 <div className="kpi">
                   <div className="label">RUL</div>
                   <div className="value">{formatHours(r.rul_hours)}</div>
-                  <div className="sub">baseline {formatHours(b.rul_hours)} ({rulDelta >= 0 ? `+${rulDelta}` : rulDelta} h)</div>
+                  <div className="sub">baseline {formatHours(b.rul_hours)}{rulDelta !== null ? ` (${rulDelta >= 0 ? `+${rulDelta}` : rulDelta} h)` : ''}</div>
                 </div>
                 <div className="kpi">
                   <div className="label">Risk</div>

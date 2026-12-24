@@ -20,7 +20,7 @@
    - `sensor_fault.py` separates missing/stuck/spiking/isolated-drifting channels from coupled asset faults.
 3. **Degradation & RUL (`predict/`)**:
    - Component degradation index $D(t) = \text{median}_{30}(\max_s \text{dev}_s(t) / L_s)$ where $D=0$ is expected behaviour and $D=1$ is the stated functional limit.
-   - Fits a `Theil-Sen` line (`90%` slope CI) over the trailing `240` samples once $D(t) \ge 0.15$ and lower slope bound $> 0$; outputs `"no_trend"` otherwise.
+   - Fits a `Theil-Sen` line (`90%` slope CI) and CQR quantile forecaster over the trailing `240` samples once $D(t) \ge 0.15$ and positive slope is established; returns `null` RUL bounds (`rul_h`, `rul_p25_h`, `rul_low_h`, `rul_high_h` / `rul_hours.{p10,p50,p90}`) with an explicit `reason` / `rul_reason` (`"healthy"` when $D(t) < 0.15$, `"no_trend"` when slope $\le 0$ or sample window $< 60$, `"degrading"` when active, `"tripped"` at shutdown) and never substitutes `nominal_life * health`. An optional `prior_rul` field is populated only if derived from training/fleet trajectories (`null` otherwise).
 4. **What-If & Maintenance Decision (`whatif/`, `decide/`)**:
    - Runs on a deep copy of `TwinState.snapshot()` without ever altering the live twin.
    - Applies the stated acceleration law $\text{load\_factor}^{3.0} \times \max(0, 1 + 0.02 \cdot \Delta T_{\text{ambient}})$ and evaluates ordered rules (`CHECK_SENSORS` → `REDUCE_LOAD_AND_REPAIR_NOW` → `SCHEDULE_REPAIR` → `INSPECT` → `CONTINUE_OPERATION`) under `pending_engineer_review`.

@@ -8,18 +8,21 @@ from typing import Any
 
 def optimize_maintenance_timing(
     current_index: float,
-    rate_per_h: float,
+    rate_per_h: float | None,
     maintenance_cfg: Mapping[str, Any],
     horizon_h: int = 48,
     step_h: int = 1,
     downtime_planned_h: float = 4.0,
     downtime_failure_h: float = 24.0,
     unavailable_hours: Iterable[int] = (),
+    rul_h: float | None = None,
+    rul_reason: str | None = None,
 ) -> dict[str, Any]:
     """Search candidate repair hours over `0..horizon_h` to minimize expected total cost.
 
     Balances planned repair cost and downtime against the risk of crossing the
-    functional failure limit (index >= 1.0) before repair occurs.
+    functional failure limit (index >= 1.0) before repair occurs. Handles ``None``
+    RUL and ``None`` degradation rate without returning synthetic schedules.
     """
     if horizon_h < 0:
         raise ValueError("horizon_h must be non-negative")
@@ -31,15 +34,34 @@ def optimize_maintenance_timing(
     failure_cost = float(maintenance_cfg.get("failure_cost", 50.0))
     blocked = set(int(h) for h in unavailable_hours)
 
-    idx0 = max(0.0, float(current_index))
-    rate = max(0.0, float(rate_per_h))
+    idx0 = max(0.0, float(current_index or 0.0))
+    rate = max(0.0, float(rate_per_h)) if rate_per_h is not None else 0.0
 
-    if rate > 0.0 and idx0 < 1.0:
-        hours_to_limit = (1.0 - idx0) / rate
-    elif idx0 >= 1.0:
+    if idx0 >= 1.0:
         hours_to_limit = 0.0
+    elif rul_h is not None and float(rul_h) >= 0.0 and rate <= 0.0:
+        hours_to_limit = float(rul_h)
+    elif rate > 0.0:
+        hours_to_limit = (1.0 - idx0) / rate
     else:
         hours_to_limit = None
+
+    if hours_to_limit is None and idx0 < 0.15:
+        reason = rul_reason or "healthy"
+        return {
+            "optimal_repair_at_h": None,
+            "hours_to_limit": None,
+            "rul_h": None,
+            "rul_reason": reason,
+            "expected_cost": None,
+            "expected_downtime_h": None,
+            "downtime_avoided_h": 0.0,
+            "candidates": [],
+            "assumptions": [
+                f"repair_cost={repair_cost}, failure_cost={failure_cost}, lead_time_h={lead_time_h}",
+                f"no actionable RUL trend ({reason}); preventive repair not scheduled",
+            ],
+        }
 
     candidates: list[dict[str, Any]] = []
     for repair_h in range(0, horizon_h + 1, step_h):

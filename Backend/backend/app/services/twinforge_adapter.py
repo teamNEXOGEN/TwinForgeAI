@@ -30,7 +30,6 @@ from .pump_trip import (
 from .simulated_engine import (
     FAULTS,
     GRAPH,
-    NOMINAL_LIFE_H,
     NOTE_TRUTH,
     SAMPLE_SECONDS,
     SCENARIOS,
@@ -622,7 +621,7 @@ class TwinForgeAdapter:
             and self._last_fc_aiml.get("rul_h") is not None
         )
         if record_truth:
-            truth_rul = max(0.0, self.episode_fail_h - elapsed_h) if fault_meta else NOMINAL_LIFE_H
+            truth_rul = max(0.0, self.episode_fail_h - elapsed_h) if fault_meta else None
             detected = bool(
                 (state["diagnosis"] is not None and not state["diagnosis"]["sensor_fault"])
                 or any(c["status"] != "normal" for c in state["components"])
@@ -637,7 +636,7 @@ class TwinForgeAdapter:
                 pred=state["rul_hours"],
                 detected=detected,
                 warned=any(c["status"] != "normal" for c in state["components"]) or (state["diagnosis"] is not None and not state["diagnosis"]["sensor_fault"]),
-                has_rul=bool(fault_meta) and fc_degrading and (not tripped_now) and elapsed_h < self.episode_fail_h,
+                has_rul=bool(fault_meta) and fc_degrading and (not tripped_now) and elapsed_h < self.episode_fail_h and truth_rul is not None,
                 twin_hours=elapsed_h,
             )
         if tripped_now:
@@ -856,25 +855,32 @@ class TwinForgeAdapter:
         self._last_target_aiml = target_aiml
         self._last_fc_aiml = fc_aiml
         risk_24h: Optional[float] = None
+        prior_rul = fc_aiml.get("prior_rul")
         if fc_aiml.get("status") == "degrading" and fc_aiml.get("rul_h") is not None:
-            p50 = float(fc_aiml["rul_h"])
-            p10 = float(fc_aiml.get("rul_low_h") or p50 * 0.75)
-            p25 = float(fc_aiml.get("rul_p25_h") or (0.65 * p50 + 0.35 * p10))
-            p90 = float(fc_aiml.get("rul_high_h") or p50 * 1.35)
+            p50 = round(float(fc_aiml["rul_h"]), 1)
+            p10_raw = fc_aiml.get("rul_low_h")
+            p10 = round(float(p10_raw) if p10_raw is not None else p50 * 0.75, 1)
+            p25_raw = fc_aiml.get("rul_p25_h")
+            p25 = round(float(p25_raw) if p25_raw is not None else (0.65 * p50 + 0.35 * p10), 1)
+            p90_raw = fc_aiml.get("rul_high_h")
+            p90 = round(float(p90_raw) if p90_raw is not None else p50 * 1.35, 1)
+            rul_hours: dict[str, Optional[float]] = {
+                "p10": round(min(p10, p50), 1),
+                "p50": p50,
+                "p90": round(max(p90, p50), 1),
+            }
+            rul_p25_h: Optional[float] = round(min(p50, max(float(rul_hours["p10"]), p25)), 1)
+            rul_reason = str(fc_aiml.get("reason") or "degrading")
             if calibrator_loaded and fc_aiml.get("risk_in_horizon") is not None:
                 risk_24h = round(_clamp(float(fc_aiml["risk_in_horizon"]), 0.0, 1.0), 4)
             if fc_aiml.get("risk_in_horizon") is not None:
                 risk = _clamp(max(risk, float(fc_aiml["risk_in_horizon"])), 0.0, 1.0)
         else:
+            rul_reason = str(fc_aiml.get("reason") or ("healthy" if health_index >= 0.85 else "no_trend"))
             if calibrator_loaded:
-                risk_24h = 0.0
-            p50 = round(max(1.0, NOMINAL_LIFE_H * health_score), 1)
-            p10 = round(max(0.5, p50 * 0.85), 1)
-            p25 = round(max(p10, 0.65 * p50 + 0.35 * p10), 1)
-            p90 = round(min(NOMINAL_LIFE_H * 1.15, p50 * 1.15), 1)
-
-        rul_hours = {"p10": round(min(p10, p50), 1), "p50": round(p50, 1), "p90": round(max(p90, p50), 1)}
-        rul_p25_h = round(min(p50, max(rul_hours["p10"], p25)), 1)
+                risk_24h = round(_clamp(float(fc_aiml["risk_in_horizon"]), 0.0, 1.0), 4) if fc_aiml.get("risk_in_horizon") is not None else (0.0 if rul_reason == "healthy" else None)
+            rul_hours = {"p10": None, "p50": None, "p90": None}
+            rul_p25_h = None
 
         alerts: list[dict[str, Any]] = []
         now_ms = int(time.time() * 1000)
@@ -917,6 +923,8 @@ class TwinForgeAdapter:
             "risk_24h": risk_24h,
             "rul_hours": rul_hours,
             "rul_p25_h": rul_p25_h,
+            "rul_reason": rul_reason,
+            "prior_rul": prior_rul,
             "telemetry": {
                 **measured,
                 **measured_extra,
@@ -988,18 +996,28 @@ class TwinForgeAdapter:
             horizon_h=72,
             downtime_planned_h=float(self.costs["planned_downtime_hours"]),
             downtime_failure_h=float(self.costs["failure_downtime_hours"]),
+            rul_h=s["rul_hours"].get("p50"),
+            rul_reason=s.get("rul_reason"),
         )
         opt_h = int(opt["optimal_repair_at_h"]) if opt.get("optimal_repair_at_h") is not None else None
         exp_cost = int(round(float(opt["expected_cost"]))) if opt.get("expected_cost") is not None else None
         dt_avoided = float(opt["downtime_avoided_h"]) if opt.get("downtime_avoided_h") is not None else None
 
+        rul_p50 = s["rul_hours"].get("p50")
+        rul_line = (
+            f"Estimated RUL {rul_p50} h (P10 {s['rul_hours']['p10']}, P90 {s['rul_hours']['p90']})"
+            if rul_p50 is not None
+            else f"RUL unavailable ({s.get('rul_reason') or 'no_trend'}: no valid degradation trend)"
+        )
         expl = (
             [
                 f"Diagnosis: {dx['label']}",
                 *dx["evidence"],
-                f"Estimated RUL {s['rul_hours']['p50']} h (P10 {s['rul_hours']['p10']}, P90 {s['rul_hours']['p90']})",
+                rul_line,
                 f"Failure risk {s['risk']:.0%}",
-                f"Cost-optimal repair window: within {opt_h}h (expected cost ${exp_cost:,}, {dt_avoided:.1f}h downtime avoided)" if opt_h is not None else "Cost-optimal timing evaluated",
+                f"Cost-optimal repair window: within {opt_h}h (expected cost ${exp_cost:,}, {dt_avoided:.1f}h downtime avoided)"
+                if (opt_h is not None and exp_cost is not None and dt_avoided is not None)
+                else "Cost-optimal timing evaluated",
             ]
             if dx and s["status"] != "normal"
             else ["All signals track physics-informed RidgeCV baseline expectation."]
@@ -1029,7 +1047,9 @@ class TwinForgeAdapter:
     ) -> dict[str, Any]:
         t0 = time.perf_counter()
         s = self._current
-        rul0, risk0 = float(s["rul_hours"]["p50"]), float(s["risk"])
+        rul0_raw = s["rul_hours"].get("p50")
+        rul0: Optional[float] = float(rul0_raw) if rul0_raw is not None else None
+        risk0 = float(s["risk"])
         load_factor = _clamp(1.0 + float(load_delta_pct) / 100.0, 0.3, 1.5)
         extra_damage = _clamp(float(extra_damage_pct) / 100.0, 0.0, 0.8)
 
@@ -1046,57 +1066,92 @@ class TwinForgeAdapter:
             hours=48,
         )["modified"]
 
-        # Combine physical load^3 acceleration, component degradation shock, maintenance delay, and repair window
         accel = (load_factor ** 3.0) * max(0.1, 1.0 + 0.02 * float(ambient_delta_c))
         dmg_factor = max(0.2, 1.0 - extra_damage)
-        sensor_pen = 0.08 if sensor_fault != "none" else 0.0
-        rul1 = max(1.0, (rul0 * dmg_factor) / accel - float(delay_maintenance_days) * 24.0)
-        risk1 = _clamp(1.0 - (1.0 - risk0) ** (rul0 / rul1) + sensor_pen, 0.0, 1.0)
-        if sim_out.get("hours_to_limit") is not None and rep_int is None:
-            rul1 = min(rul1, max(1.0, float(sim_out["hours_to_limit"]) * 1.5))
-        if rep_int is not None and rep_int < rul1:
-            risk1 = _clamp(min(risk1, 0.08 + 0.02 * (rep_int / max(rul1, 1.0))), 0.0, 1.0)
-            rul1 = max(rul1, NOMINAL_LIFE_H * 0.85)
 
-        def pack(rul: float, rsk: float) -> dict[str, Any]:
+        def _compute_outcome(
+            lf: float,
+            ad: float,
+            dd: float,
+            ed: float = 0.0,
+            sf: str = "none",
+            rh: Optional[int] = None,
+        ) -> tuple[Optional[float], float]:
+            acc = (lf ** 3.0) * max(0.1, 1.0 + 0.02 * ad)
+            df_loc = max(0.2, 1.0 - ed)
+            sensor_pen = 0.08 if sf != "none" else 0.0
+            if rul0 is not None:
+                r_eff = max(1.0, (rul0 * df_loc) / acc - dd * 24.0)
+                base_r = _clamp(1.0 - (1.0 - risk0) ** (rul0 / r_eff) + sensor_pen, 0.0, 1.0)
+                if rh is not None and rh < r_eff:
+                    return None, _clamp(min(base_r, 0.08 + 0.02 * (rh / max(r_eff, 1.0))), 0.0, 1.0)
+                return r_eff, base_r
+            # No degrading RUL trend: adjust risk monotonically by stress levers without inventing RUL.
+            stress_mult = (acc * (1.0 + 0.02 * dd)) / df_loc
+            base_r = _clamp(1.0 - (1.0 - max(risk0, 0.01 if (stress_mult > 1.0 or ed > 0.0) else risk0)) ** stress_mult + 0.15 * ed + sensor_pen, 0.0, 1.0)
+            if abs(lf - 1.0) < 1e-9 and abs(ad) < 1e-9 and abs(dd) < 1e-9 and ed == 0.0 and sf == "none":
+                base_r = risk0
+            if rh is not None:
+                base_r = _clamp(min(base_r, 0.08), 0.0, 1.0)
+            return None, base_r
+
+        rul1, risk1 = _compute_outcome(
+            load_factor,
+            float(ambient_delta_c),
+            float(delay_maintenance_days),
+            extra_damage,
+            sensor_fault,
+            rep_int,
+        )
+        if sim_out.get("hours_to_limit") is not None and rep_int is None:
+            sim_h = max(0.5, float(sim_out["hours_to_limit"]) * 1.5)
+            rul1 = min(rul1, sim_h) if rul1 is not None else round(float(sim_out["hours_to_limit"]), 1)
+
+        if rul1 is not None:
+            rul_reason = "degrading"
+        elif rep_int is not None:
+            rul_reason = "healthy"
+        else:
+            rul_reason = str(s.get("rul_reason") or "no_trend")
+
+        def pack(rul: Optional[float], rsk: float) -> dict[str, Any]:
             dt = (1.0 - rsk) * self.costs["planned_downtime_hours"] + rsk * self.costs["failure_downtime_hours"]
             cost = (1.0 - rsk) * self.costs["planned_maintenance_usd"] + rsk * self.costs["failure_usd"]
-            return {"rul_hours": round(rul, 1), "risk": round(rsk, 3), "downtime_hours": round(dt, 1), "cost_usd": int(round(cost))}
-
-        def _risk_only(lf: float, ad: float, dd: float, ed: float = 0.0, sf: str = "none", rh: Optional[int] = None) -> float:
-            acc = (lf ** 3.0) * max(0.1, 1.0 + 0.02 * ad)
-            r_eff = max(1.0, (rul0 * max(0.2, 1.0 - ed)) / acc - dd * 24.0)
-            base_r = _clamp(1.0 - (1.0 - risk0) ** (rul0 / r_eff) + (0.08 if sf != "none" else 0.0), 0.0, 1.0)
-            if rh is not None and rh < r_eff:
-                return _clamp(min(base_r, 0.08 + 0.02 * (rh / max(r_eff, 1.0))), 0.0, 1.0)
-            return base_r
+            return {
+                "rul_hours": round(rul, 1) if rul is not None else None,
+                "risk": round(rsk, 3),
+                "downtime_hours": round(dt, 1),
+                "cost_usd": int(round(cost)),
+            }
 
         factors = [
-            {"name": "Operating load", "weight": round(_risk_only(load_factor, 0.0, 0.0) - risk0, 3)},
-            {"name": "Ambient temperature", "weight": round(_risk_only(1.0, float(ambient_delta_c), 0.0) - risk0, 3)},
-            {"name": "Maintenance delay", "weight": round(_risk_only(1.0, 0.0, float(delay_maintenance_days)) - risk0, 3)},
+            {"name": "Operating load", "weight": round(_compute_outcome(load_factor, 0.0, 0.0)[1] - risk0, 3)},
+            {"name": "Ambient temperature", "weight": round(_compute_outcome(1.0, float(ambient_delta_c), 0.0)[1] - risk0, 3)},
+            {"name": "Maintenance delay", "weight": round(_compute_outcome(1.0, 0.0, float(delay_maintenance_days))[1] - risk0, 3)},
         ]
         if extra_damage_pct > 0:
-            factors.append({"name": f"{component} degradation (+{extra_damage_pct:.0f}%)", "weight": round(_risk_only(1.0, 0.0, 0.0, extra_damage) - risk0, 3)})
+            factors.append({"name": f"{component} degradation (+{extra_damage_pct:.0f}%)", "weight": round(_compute_outcome(1.0, 0.0, 0.0, extra_damage)[1] - risk0, 3)})
         if sensor_fault != "none":
-            factors.append({"name": f"Sensor disruption ({sensor_fault})", "weight": round(_risk_only(1.0, 0.0, 0.0, 0.0, sensor_fault) - risk0, 3)})
+            factors.append({"name": f"Sensor disruption ({sensor_fault})", "weight": round(_compute_outcome(1.0, 0.0, 0.0, 0.0, sensor_fault)[1] - risk0, 3)})
         if rep_int is not None:
             factors.append({
                 "name": f"Planned repair (@ {rep_int}h)",
                 "weight": round(
-                    _risk_only(load_factor, float(ambient_delta_c), float(delay_maintenance_days), extra_damage, sensor_fault, rep_int)
-                    - _risk_only(load_factor, float(ambient_delta_c), float(delay_maintenance_days), extra_damage, sensor_fault, None),
+                    _compute_outcome(load_factor, float(ambient_delta_c), float(delay_maintenance_days), extra_damage, sensor_fault, rep_int)[1]
+                    - _compute_outcome(load_factor, float(ambient_delta_c), float(delay_maintenance_days), extra_damage, sensor_fault, None)[1],
                     3,
                 ),
             })
 
         traj = []
+        base_scale = max(rul0, 1.0) if rul0 is not None else 360.0
+        res_scale = max(rul1, 1.0) if rul1 is not None else 360.0
         for d in range(15):
-            b_r = round(_clamp(1.0 - (1.0 - risk0) ** (1.0 + d * 24.0 / max(rul0, 1.0)), 0.0, 1.0), 3)
+            b_r = round(_clamp(1.0 - (1.0 - risk0) ** (1.0 + d * 24.0 / base_scale), 0.0, 1.0), 3)
             if rep_int is not None and d * 24 >= rep_int:
                 s_r = round(_clamp(0.05 + 0.01 * max(0.0, d - rep_int / 24.0), 0.0, 1.0), 3)
             else:
-                s_r = round(_clamp(1.0 - (1.0 - risk1) ** (1.0 + d * 24.0 / max(rul1, 1.0)), 0.0, 1.0), 3)
+                s_r = round(_clamp(1.0 - (1.0 - risk1) ** (1.0 + d * 24.0 / res_scale), 0.0, 1.0), 3)
             traj.append({"day": d, "baseline_risk": b_r, "scenario_risk": s_r})
 
         comp = (s["diagnosis"] or {}).get("component") or component or "pump"
@@ -1129,6 +1184,7 @@ class TwinForgeAdapter:
             },
             "baseline": pack(rul0, risk0),
             "result": res_packed,
+            "rul_reason": rul_reason,
             "downtime_avoided_h": dt_avoided,
             "net_savings_usd": net_savings,
             "recommendation": rec,
@@ -1143,6 +1199,8 @@ class TwinForgeAdapter:
         h = self.history(n)
         return {
             "rul_hours": self._current["rul_hours"],
+            "rul_reason": self._current.get("rul_reason"),
+            "prior_rul": self._current.get("prior_rul"),
             "risk": self._current["risk"],
             "series": [
                 {
@@ -1151,6 +1209,7 @@ class TwinForgeAdapter:
                     "rul_p50": x["rul_hours"]["p50"],
                     "rul_p10": x["rul_hours"]["p10"],
                     "rul_p90": x["rul_hours"]["p90"],
+                    "rul_reason": x.get("rul_reason"),
                 }
                 for x in h
             ],
@@ -1158,13 +1217,16 @@ class TwinForgeAdapter:
 
     def rul_vs_truth(self, n: int = 300) -> dict[str, Any]:
         rows = list(self.truth.rows)[-n:]
-        scored = [r for r in rows if r.get("has_rul", True)]
+        scored = [
+            r for r in rows
+            if r.get("has_rul", True) and r.get("p50") is not None and r.get("truth_rul") is not None
+        ]
         view_rows = scored if scored else rows
         series = [
             {
                 "tick": r["tick"],
                 "scenario": r["scenario"],
-                "truth_rul": round(r["truth_rul"], 1),
+                "truth_rul": round(r["truth_rul"], 1) if r["truth_rul"] is not None else None,
                 "predicted_p50": r["p50"],
                 "predicted_p10": r["p10"],
                 "predicted_p90": r["p90"],

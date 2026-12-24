@@ -15,7 +15,8 @@ def test_state_values_are_in_range(client, helpers):
     s = client.get("/api/state").json()
     for k in ("health_score", "anomaly_score", "risk"):
         assert 0 <= s[k] <= 1
-    assert s["rul_hours"]["p10"] <= s["rul_hours"]["p50"] <= s["rul_hours"]["p90"]
+    assert s["rul_hours"] == {"p10": None, "p50": None, "p90": None}
+    assert s["rul_reason"] in ("healthy", "no_trend")
     assert s["status"] in ("normal", "warning", "critical")
 
 

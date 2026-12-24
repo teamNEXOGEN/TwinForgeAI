@@ -45,12 +45,19 @@ def estimate_rul(
     slope_low: float,
     slope_high: float,
     limit: float = 1.0,
-) -> dict[str, float | None]:
-    """Estimate point RUL (hours) and range from current degradation index and slope bounds."""
+    min_index: float = 0.15,
+) -> dict[str, float | str | None]:
+    """Estimate point RUL (hours) and range from current degradation index and slope bounds.
+
+    Returns ``None`` quantiles with ``reason`` equal to ``'healthy'`` (below
+    ``min_index``) or ``'no_trend'`` (non-positive slope) rather than a default
+    numeric placeholder.
+    """
     now = float(current_index)
     left = max(0.0, float(limit) - now)
     if slope <= 0.0:
-        return {"rul_h": None, "rul_low_h": None, "rul_high_h": None}
+        reason = "healthy" if now < float(min_index) else "no_trend"
+        return {"rul_h": None, "rul_low_h": None, "rul_high_h": None, "reason": reason}
 
     rul_h = left / float(slope)
     eff_hi = float(slope_high) if float(slope_high) > 0.0 else float(slope) * 1.5
@@ -61,6 +68,7 @@ def estimate_rul(
         "rul_h": float(max(0.0, rul_h)),
         "rul_low_h": float(max(0.0, min(rul_low_h, rul_h))),
         "rul_high_h": float(max(rul_h, rul_high_h)),
+        "reason": "degrading",
     }
 
 

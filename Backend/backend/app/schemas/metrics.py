@@ -23,10 +23,10 @@ class Metrics(BaseModel):
 class TruthPoint(BaseModel):
     tick: int
     scenario: str
-    truth_rul: float
-    predicted_p50: float
-    predicted_p10: float
-    predicted_p90: float
+    truth_rul: Optional[float] = None
+    predicted_p50: Optional[float] = None
+    predicted_p10: Optional[float] = None
+    predicted_p90: Optional[float] = None
 
 
 class TruthSummary(BaseModel):

@@ -60,6 +60,9 @@ def build_reasons(
         if risk is not None:
             horizon_h = profile["predict"]["horizon_h"]
             reasons.append(f"risk within {horizon_h} h: {float(risk):.0%}")
+    else:
+        rul_reason = fc.get("reason") or ("healthy" if float(c.get("index", 0.0) or 0.0) < 0.15 else "no_trend")
+        reasons.append(f"RUL unavailable ({rul_reason}: no valid degradation trend)")
 
     return reasons
 
@@ -73,7 +76,7 @@ def explain_recommendation(recommendation: Mapping[str, Any]) -> dict[str, Any]:
         "reasons": list(recommendation.get("reasons", [])),
         "assumptions": [
             "cost units are abstract relative weights from config/profile, not currency",
-            "RUL range is heuristic until calibrated on held-out failure runs",
+            "RUL is returned as null with a reason code ('healthy' or 'no_trend') when no trend exists",
             "only maintenance records at or before current data timestamp are considered",
         ],
     }

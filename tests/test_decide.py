@@ -64,6 +64,56 @@ class TestDecide(unittest.TestCase):
         self.assertEqual(opt["optimal_repair_at_h"], 12)
         self.assertGreater(opt["downtime_avoided_h"], 0.0)
 
+    def test_optimizer_and_recommend_handle_null_rul_without_crashing(self) -> None:
+        profile = load_profile()
+        opt_healthy = optimize_maintenance_timing(
+            0.03,
+            None,
+            profile["maintenance"],
+            horizon_h=48,
+            rul_h=None,
+            rul_reason="healthy",
+        )
+        self.assertIsNone(opt_healthy["optimal_repair_at_h"])
+        self.assertIsNone(opt_healthy["hours_to_limit"])
+        self.assertIsNone(opt_healthy["rul_h"])
+        self.assertEqual(opt_healthy["rul_reason"], "healthy")
+
+        opt_notrend = optimize_maintenance_timing(
+            0.30,
+            0.0,
+            profile["maintenance"],
+            horizon_h=48,
+            rul_h=None,
+            rul_reason="no_trend",
+        )
+        self.assertIsNone(opt_notrend["hours_to_limit"])
+        self.assertIsNotNone(opt_notrend["optimal_repair_at_h"])
+
+        state = {
+            "timestamp": "2027-01-02T00:00:00",
+            "components": {
+                "bearing": {
+                    "health": 97.0,
+                    "index": 0.03,
+                    "anomaly_score": 0.4,
+                    "alert": False,
+                    "data_quality": "ok",
+                }
+            },
+        }
+        no_rul_fc = {
+            "status": "no_trend",
+            "reason": "healthy",
+            "rul_h": None,
+            "rul_low_h": None,
+            "rul_high_h": None,
+            "risk_in_horizon": None,
+        }
+        rec = recommend("bearing", state, no_rul_fc, profile)
+        self.assertEqual(rec["action"], ACTION_CONTINUE_OPERATION)
+        self.assertTrue(any("RUL unavailable (healthy" in r for r in rec["reasons"]))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -161,6 +161,8 @@ class RULForecaster:
         self.risk_calibrator = RiskCalibrator(method="isotonic")
         self.cqr_scale: float = 1.0
         self.cqr_scale_by_comp: dict[int, float] = {}
+        # Optional empirical prior from training degradation runs (not healthy asset lifetime).
+        self.prior_rul_h: float | None = None
         self.is_fitted = False
 
     def _raw_horizon_prob(
@@ -203,6 +205,7 @@ class RULForecaster:
         n = len(nonconf)
         level = min(0.99, self.confidence * (1.0 + 1.0 / max(n, 1)))
         self.cqr_scale = float(max(0.0, np.quantile(nonconf, level)))
+        self.prior_rul_h = round(float(np.median(y_tr)), 4) if len(y_tr) > 0 else None
 
         self.cqr_scale_by_comp = {}
         if X_cal.shape[1] >= 22:
@@ -269,13 +272,51 @@ class RULForecaster:
         y_series: Sequence[float] | np.ndarray,
         sample_seconds: float = 60.0,
         component: str | None = None,
-    ) -> dict[str, float]:
-        """Predict RUL point estimate, conformalized interval, and calibrated horizon risk."""
+        min_index: float = 0.15,
+        min_samples: int = 60,
+    ) -> dict[str, Any]:
+        """Predict RUL point estimate, conformalized interval, and calibrated horizon risk.
+
+        When the series is healthy (below ``min_index``) or has insufficient/non-positive
+        degradation slope, RUL quantiles are returned as ``None`` with ``reason`` set to
+        ``'healthy'`` or ``'no_trend'`` rather than returning a default numeric RUL.
+        """
         if not self.is_fitted:
             raise RuntimeError("RULForecaster must be fitted before predict()")
 
+        arr = np.asarray(y_series, dtype=float)
+        arr = arr[~np.isnan(arr)]
+        y_now = float(arr[-1]) if len(arr) > 0 else 0.0
+        if len(arr) == 0 or y_now < float(min_index):
+            return {
+                "status": "no_trend",
+                "reason": "healthy",
+                "rul_h": None,
+                "rul_p25_h": None,
+                "rul_low_h": None,
+                "rul_high_h": None,
+                "risk_in_horizon": 0.0
+                if getattr(self.risk_calibrator, "is_fitted", False)
+                else None,
+                "prior_rul": getattr(self, "prior_rul_h", None),
+            }
+
+        slope_window = max(2, int(round(4.0 * 3600.0 / max(float(sample_seconds), 1.0))))
+        slope = _fast_slope(arr[-min(len(arr), slope_window) :], sample_seconds)
+        if len(arr) < int(min_samples) or slope <= 0.0:
+            return {
+                "status": "no_trend",
+                "reason": "no_trend",
+                "rul_h": None,
+                "rul_p25_h": None,
+                "rul_low_h": None,
+                "rul_high_h": None,
+                "risk_in_horizon": None,
+                "prior_rul": getattr(self, "prior_rul_h", None),
+            }
+
         feats = extract_rul_features(
-            y_series, sample_seconds=sample_seconds, component=component
+            arr, sample_seconds=sample_seconds, component=component
         ).reshape(1, -1)
         q_med = float(max(0.0, self.model_med.predict(feats)[0]))
         q_lo = float(max(0.0, min(q_med, self.model_low.predict(feats)[0])))
@@ -301,7 +342,6 @@ class RULForecaster:
         risk = float(self.risk_calibrator.calibrate(raw_risk))
         risk = float(np.clip(risk, 0.0, 1.0))
 
-        y_now = float(feats[0, 0])
         if y_now >= 1.25:
             q_med = 0.0
             q_p25 = 0.0
@@ -309,11 +349,14 @@ class RULForecaster:
             risk = 1.0
 
         return {
+            "status": "degrading",
+            "reason": "degrading",
             "rul_h": round(q_med, 4),
             "rul_p25_h": round(min(q_p25, q_med), 4),
             "rul_low_h": round(min(rul_low, q_med), 4),
             "rul_high_h": round(max(q_med, rul_high), 4),
             "risk_in_horizon": round(risk, 4),
+            "prior_rul": getattr(self, "prior_rul_h", None),
         }
 
     def save(self, model_dir: str | Path) -> Path:
@@ -332,6 +375,7 @@ class RULForecaster:
                 "risk_calibrator": self.risk_calibrator,
                 "cqr_scale": self.cqr_scale,
                 "cqr_scale_by_comp": self.cqr_scale_by_comp,
+                "prior_rul_h": self.prior_rul_h,
             },
             out_path,
         )
@@ -355,5 +399,6 @@ class RULForecaster:
         obj.risk_calibrator = payload["risk_calibrator"]
         obj.cqr_scale = float(payload["cqr_scale"])
         obj.cqr_scale_by_comp = {int(k): float(v) for k, v in payload.get("cqr_scale_by_comp", {}).items()}
+        obj.prior_rul_h = payload.get("prior_rul_h")
         obj.is_fitted = True
         return obj

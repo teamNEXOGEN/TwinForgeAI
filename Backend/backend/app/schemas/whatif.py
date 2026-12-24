@@ -17,7 +17,7 @@ class WhatIfRequest(BaseModel):
 
 
 class WhatIfBaseline(BaseModel):
-    rul_hours: float
+    rul_hours: Optional[float] = None
     risk: float
     downtime_hours: float
     cost_usd: int
@@ -38,6 +38,7 @@ class WhatIfResponse(BaseModel):
     inputs: WhatIfRequest
     baseline: WhatIfBaseline
     result: WhatIfBaseline
+    rul_reason: Optional[str] = None
     downtime_avoided_h: float = 0.0
     net_savings_usd: int = 0
     recommendation: str
