@@ -506,7 +506,7 @@
     "cost_saved_vs_run_to_failure": 45.0,
     "timing_margin_h": 9.35,
     "maintained_before_failure": true,
-    "response_time_ms": 22.63725900047575,
+    "response_time_ms": 23.022236999167944,
     "within_target": true
   },
   "policy_comparison": {
