@@ -4,6 +4,9 @@ description: "Isolated single-channel sensor drift on bearing_temp without corro
 hours: 48
 seed: 403
 fault: null
+fault_type: sensor_drift
+expected_component: null
+expected_lead_time_h: null
 disruption:
   kind: drift
   signal: bearing_temp

@@ -500,3 +500,170 @@ label.field input[type='range'] { inline-size: 100%; accent-color: var(--accent)
 :root.projector-mode body {
   font-size: 16px;
 }
+
+/* API v2 9-Component Control-Room Cockpit (fits 1920x1080 without vertical scroll) */
+.page-v2-cockpit {
+  max-inline-size: 1890px;
+  padding: 4px 12px 6px;
+  gap: 5px;
+}
+.page-v2-cockpit .page-head {
+  gap: 6px;
+}
+.page-v2-cockpit .page-head h1 {
+  font-size: 1.02rem;
+  margin: 0;
+}
+.page-v2-cockpit .residual-bar {
+  padding: 2px 7px;
+  margin-block-end: 4px;
+  font-size: 0.7rem;
+}
+.tf-compact-card {
+  padding: 6px 9px;
+}
+.tf-compact-card h2 {
+  margin-block-end: 4px;
+  font-size: 0.7rem;
+}
+.cockpit-tools-card .card {
+  padding: 6px 8px;
+}
+.cockpit-tools-card .btn {
+  min-block-size: 24px;
+  padding: 2px 7px;
+  font-size: 0.72rem;
+}
+.tiles.tiles-grid-9 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+@media (max-width: 1280px) {
+  .tiles.tiles-grid-9 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .tiles.tiles-grid-9 { grid-template-columns: 1fr; }
+}
+.tiles.tiles-grid-9 .tile {
+  padding: 3px 6px;
+}
+
+.cockpit-hud {
+  padding: 5px 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+.cockpit-hud .kpis {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+}
+.cockpit-hud .kpi {
+  padding: 4px 7px;
+}
+.cockpit-hud .kpi .label {
+  font-size: 0.62rem;
+}
+.cockpit-hud .kpi .value {
+  font-size: clamp(0.92rem, 0.88rem + 0.35vw, 1.08rem);
+}
+.cockpit-hud .kpi .sub {
+  font-size: 0.65rem;
+}
+.cockpit-hud .duty-strip {
+  margin-block-start: 0;
+  padding-block-start: 0;
+  border-top: none;
+  border-left: 1px solid var(--border);
+  padding-left: 8px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+.cockpit-hud .duty-item {
+  padding: 3px 6px;
+}
+.cockpit-hud .duty-item .label {
+  font-size: 0.62rem;
+}
+.cockpit-hud .duty-item .val {
+  font-size: 0.78rem;
+}
+@media (max-width: 1280px) {
+  .cockpit-hud { grid-template-columns: 1fr; }
+  .cockpit-hud .duty-strip { border-left: none; border-top: 1px solid var(--border); padding-left: 0; padding-block-start: 6px; }
+  .cockpit-hud .kpis { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+}
+
+.cockpit-grid {
+  display: grid;
+  grid-template-columns: minmax(320px, 1.05fr) minmax(420px, 1.24fr) minmax(300px, 0.96fr);
+  gap: 7px;
+  align-items: start;
+}
+.cockpit-col {
+  display: grid;
+  gap: 5px;
+  min-inline-size: 0;
+}
+@media (max-width: 1240px) {
+  .cockpit-grid { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 840px) {
+  .cockpit-grid { grid-template-columns: 1fr; }
+}
+
+.cockpit-3d .twin-hero-card {
+  padding: 6px 8px;
+  gap: 4px;
+}
+.cockpit-3d .twin-stage {
+  height: 110px;
+}
+.cockpit-3d .twin-comp-pill {
+  padding: 2px 7px;
+  font-size: 0.68rem;
+}
+.cockpit-3d .twin-inspector-bar {
+  padding: 3px 7px;
+  gap: 5px;
+}
+.cockpit-3d .twin-inspector-bar p {
+  display: none;
+}
+
+.signals-heatmap-wrap {
+  margin-top: 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow-x: auto;
+}
+.signals-heatmap-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.67rem;
+}
+.signals-heatmap-table thead th {
+  text-align: right;
+  padding: 1.5px 5px;
+  font-size: 0.61rem;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  background: rgba(10, 27, 52, 0.9);
+  border-bottom: 1px solid var(--border);
+}
+.signals-heatmap-table thead th:first-child {
+  text-align: left;
+}
+.signals-heatmap-table tbody td {
+  text-align: right;
+  padding: 1px 5px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  white-space: nowrap;
+}
+.signals-heatmap-table tbody td:first-child {
+  text-align: left;
+}
+.signals-heatmap-table tbody tr:hover {
+  background: rgba(56, 189, 248, 0.12) !important;
+}

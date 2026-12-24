@@ -15,10 +15,11 @@ import numpy as np
 import sklearn
 
 from ..config import Settings
-from ..core.errors import AppError, NotFoundError
+from ..core.errors import AppError, NotFoundError, ValidationFailure
 from ..core.logging import get_logger
 from ..core.middleware import LatencyTracker
 from ..storage.repository import Repository
+from .scenario_catalog import list_scenario_metadata, scenario_public_metadata
 from .simulated_engine import SimulatedEngine
 from .twinforge_adapter import TwinForgeAdapter, inspect_model_artifacts
 
@@ -32,9 +33,16 @@ class EngineProtocol(Protocol):
     def current_v2(self) -> dict: ...
     def step(self) -> dict: ...
     def ingest(self, reading: dict) -> dict: ...
-    def inject(self, name: str) -> dict: ...
+    def inject(
+        self,
+        name: str,
+        *,
+        severity: float = 1.0,
+        onset_offset_h: float = 0.0,
+        seed: Optional[int] = None,
+    ) -> dict: ...
     def reset(self) -> dict: ...
-    def scenarios(self, include_extended: bool = False) -> list[str]: ...
+    def scenarios(self, include_extended: bool = True) -> list[str]: ...
     def engine_info(self) -> dict[str, Any]: ...
     def history(self, n: int = 120) -> list[dict]: ...
     def whatif(
@@ -238,16 +246,49 @@ class EngineService:
         return [self._decorate(s) for s in self.engine.history(n)]
 
     # ---- control -----------------------------------------------------------------
-    def scenarios(self, include_extended: bool = False) -> list[str]:
+    def scenarios(self, include_extended: bool = True) -> list[str]:
         return self.engine.scenarios(include_extended=include_extended)
 
-    def inject(self, name: str) -> dict:
+    def scenario_metadata(self, include_extended: bool = True) -> list[dict[str, Any]]:
+        fn = getattr(self.engine, "scenario_metadata", None)
+        if callable(fn):
+            return fn(include_extended=include_extended)
+        return list_scenario_metadata(include_extended=include_extended)
+
+    def get_scenario_metadata(self, name: str) -> dict[str, Any]:
+        return scenario_public_metadata(name)
+
+    def inject(
+        self,
+        name: str,
+        *,
+        severity: float = 1.0,
+        onset_offset_h: float = 0.0,
+        seed: Optional[int] = None,
+    ) -> dict:
         try:
-            state = self.engine.inject(name)
+            state = self.engine.inject(
+                name,
+                severity=severity,
+                onset_offset_h=onset_offset_h,
+                seed=seed,
+            )
         except KeyError:
-            raise AppError(f"unknown scenario '{name}'. Valid: {', '.join(self.engine.scenarios())}") from None
+            valid = self.engine.scenarios(include_extended=True)
+            raise ValidationFailure(
+                f"unknown scenario '{name}'. Valid scenarios: {', '.join(valid)}",
+                detail={"valid_scenarios": valid},
+            ) from None
+        except ValueError as exc:
+            raise ValidationFailure(str(exc)) from None
         self._flagged.clear()
-        self.repo.add_event("info", f"Scenario injected: {name}")
+        if severity != 1.0 or onset_offset_h != 0.0 or seed is not None:
+            self.repo.add_event(
+                "info",
+                f"Scenario injected: {name} (severity={severity:.2f}, onset_offset_h={onset_offset_h:+.1f}h, seed={seed})",
+            )
+        else:
+            self.repo.add_event("info", f"Scenario injected: {name}")
         self._last_status = state["status"]
         return self._publish(state)
 

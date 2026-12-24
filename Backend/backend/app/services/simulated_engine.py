@@ -25,6 +25,7 @@ import numpy as np
 
 from ..schemas.telemetry import SENSOR_KEYS
 from .pump_trip import cascade_strength, should_trip, stopped_state, trip_info, tripped_recommendation
+from .scenario_catalog import list_scenario_metadata, list_scenario_names, load_scenario_catalog
 
 # ---- constants ---------------------------------------------------------------
 HOURS_PER_TICK = 8.0        # time compression: one tick stands for 8 operating hours
@@ -253,8 +254,11 @@ class SimulatedEngine:
             "twin_time": {"iso": iso, "hours": scenario_h},
         }
 
-    def scenarios(self, include_extended: bool = False) -> list[str]:
-        return list(SCENARIOS)
+    def scenarios(self, include_extended: bool = True) -> list[str]:
+        return list_scenario_names(include_extended=include_extended)
+
+    def scenario_metadata(self, include_extended: bool = True) -> list[dict[str, Any]]:
+        return list_scenario_metadata(include_extended=include_extended)
 
     def _reset_estimators(self) -> None:
         self._sev: dict[str, float] = {f: 0.0 for f in FAULTS}
@@ -268,6 +272,8 @@ class SimulatedEngine:
     def reset(self) -> dict:
         self.rng = random.Random(self.seed)
         self._trip = None
+        self._inject_severity = 1.0
+        self._inject_onset_offset_h = 0.0
         episode = self.sim.episode + 1
         self.sim = _Sim(episode=episode)
         self._history.clear()
@@ -277,9 +283,29 @@ class SimulatedEngine:
         self._current = self.step()
         return self._current
 
-    def inject(self, name: str) -> dict:
-        if name not in SCENARIOS:
+    def inject(
+        self,
+        name: str,
+        *,
+        severity: float = 1.0,
+        onset_offset_h: float = 0.0,
+        seed: Optional[int] = None,
+    ) -> dict:
+        catalog = load_scenario_catalog()
+        if name not in catalog:
             raise KeyError(name)
+        sev = float(severity)
+        off_h = float(onset_offset_h)
+        if not math.isfinite(sev) or not (0.0 <= sev <= 1.0):
+            raise ValueError("severity must be a finite float in [0.0, 1.0]")
+        if not math.isfinite(off_h):
+            raise ValueError("onset_offset_h must be finite")
+        if seed is not None:
+            if int(seed) < 0:
+                raise ValueError("seed must be >= 0")
+            self.rng = random.Random(int(seed))
+        self._inject_severity = sev
+        self._inject_onset_offset_h = off_h
         held = self._last_telemetry.get("vibration_mm_s") if name == "sensor_stuck" else None
         self._trip = None
         self.sim = _Sim(tick=self.sim.tick, scenario=name, start=self.sim.tick, episode=self.sim.episode + 1, held=held)
@@ -367,34 +393,42 @@ class SimulatedEngine:
         s, t = self.sim, self.sim.tick
         load = (92 + self.rng.uniform(-2, 2)) if s.scenario == "high_load_normal" else 60 + 8 * math.sin(t / 25) + self.rng.gauss(0, 1.5)
         load = _clamp(load, 5, 120)
-        amb = 28 + 4 * math.sin(t / 60)
+        amb = (42.0 if s.scenario == "extreme_weather" else 28.0) + 4 * math.sin(t / 60)
         phys = _physics(load, amb)
         m: dict[str, Optional[float]] = {k: v * (1 + self.rng.gauss(0, NOISE_REL)) for k, v in phys.items()}
-        progress, fault = 0.0, FAULTS.get(s.scenario)
+        catalog = load_scenario_catalog()
+        spec = catalog.get(s.scenario, {})
+        active_faults = [f for f in (spec.get("faults") or []) if f in FAULTS]
+        if not active_faults and s.scenario in FAULTS:
+            active_faults = [s.scenario]
+        sev = getattr(self, "_inject_severity", 1.0)
+        off_ticks = getattr(self, "_inject_onset_offset_h", 0.0) / HOURS_PER_TICK
+        progress, fault = 0.0, (FAULTS[active_faults[0]] if active_faults else None)
         if fault:
-            progress = _clamp((t - s.start) / FAULT_TICKS, 0, 1)
-            for sensor, sign in fault["sig"]:
-                m[sensor] += sign * LIMITS[sensor] * progress
-            if s.scenario == "bearing_wear":
-                # Secondary damage: rubbing shaft hurts the impeller and overloads the motor.
-                c = cascade_strength(progress)
-                m["vibration_mm_s"] += 0.3 * LIMITS["vibration_mm_s"] * c
-                m["flow_m3h"] -= 0.5 * LIMITS["flow_m3h"] * c
-                m["discharge_pressure_bar"] -= 0.4 * LIMITS["discharge_pressure_bar"] * c
-                m["motor_current_a"] += 0.7 * LIMITS["motor_current_a"] * c
-            if s.scenario == "overheating":
-                c = cascade_strength(progress)
-                m["bearing_temp_c"] += 0.4 * LIMITS["bearing_temp_c"] * c   # heat soaks into the bearings
-                m["motor_current_a"] += 0.4 * LIMITS["motor_current_a"] * c  # insulation breakdown draws more current
-            if s.scenario == "cavitation":  # cavitation is also noisy
-                m["vibration_mm_s"] += self.rng.gauss(0, 0.3 * progress)
-                m["flow_m3h"] += self.rng.gauss(0, 2.0 * progress)
+            progress = _clamp(((t - s.start - off_ticks) / FAULT_TICKS), 0, 1) * sev
+            for fname in active_faults:
+                fspec = FAULTS[fname]
+                for sensor, sign in fspec["sig"]:
+                    m[sensor] += sign * LIMITS[sensor] * progress
+                if fname == "bearing_wear":
+                    c = cascade_strength(progress)
+                    m["vibration_mm_s"] += 0.3 * LIMITS["vibration_mm_s"] * c
+                    m["flow_m3h"] -= 0.5 * LIMITS["flow_m3h"] * c
+                    m["discharge_pressure_bar"] -= 0.4 * LIMITS["discharge_pressure_bar"] * c
+                    m["motor_current_a"] += 0.7 * LIMITS["motor_current_a"] * c
+                if fname == "overheating":
+                    c = cascade_strength(progress)
+                    m["bearing_temp_c"] += 0.4 * LIMITS["bearing_temp_c"] * c
+                    m["motor_current_a"] += 0.4 * LIMITS["motor_current_a"] * c
+                if fname == "cavitation":
+                    m["vibration_mm_s"] += self.rng.gauss(0, 0.3 * progress)
+                    m["flow_m3h"] += self.rng.gauss(0, 2.0 * progress)
         elif s.scenario == "sensor_stuck":
             m["vibration_mm_s"] = s.held if s.held is not None else m["vibration_mm_s"]
         elif s.scenario == "sensor_dropout":
             m["bearing_temp_c"] = None
         elif s.scenario == "sensor_drift":
-            m["bearing_temp_c"] += 0.2 * (t - s.start)
+            m["bearing_temp_c"] += 0.2 * sev * (t - s.start)
         truth = {"progress": progress, "fault_active": bool(fault) and progress > 0}
         truth["rul"] = max(0.5, (1 - progress) * FAULT_TICKS * HOURS_PER_TICK) if fault else None
         return m, load, amb, truth

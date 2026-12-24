@@ -4,6 +4,9 @@ description: "Healthy pump operating under +14 degC ambient heat wave; baseline 
 hours: 48
 seed: 404
 fault: null
+fault_type: weather
+expected_component: null
+expected_lead_time_h: null
 ambient_mean: 42.0
 ambient_amp: 6.0
 expected_outcome:

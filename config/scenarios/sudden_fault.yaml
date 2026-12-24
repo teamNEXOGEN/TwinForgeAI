@@ -4,7 +4,10 @@ description: "Stress test S1: sudden step offset on bearing followed by slow dri
 hours: 48
 seed: 301
 fault: bearing_wear
+fault_type: sudden_fault
 target_component: bearing
+expected_component: bearing
+expected_lead_time_h: 12.0
 shape: step
 onset_h: 18
 fail_h: 44

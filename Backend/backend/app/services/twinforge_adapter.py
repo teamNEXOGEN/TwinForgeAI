@@ -27,6 +27,12 @@ from .pump_trip import (
     trip_info,
     tripped_recommendation,
 )
+from .scenario_catalog import (
+    list_scenario_metadata,
+    list_scenario_names,
+    load_scenario_catalog,
+    scenario_public_metadata,
+)
 from .simulated_engine import (
     FAULTS,
     GRAPH,
@@ -233,6 +239,11 @@ class TwinForgeAdapter:
         self._tick = 0
         self._trip: dict[str, Any] | None = None
         self._scenario = "normal_operation"
+        self._scenario_catalog = load_scenario_catalog()
+        self._inject_severity: float = 1.0
+        self._inject_onset_offset_h: float = 0.0
+        self._inject_seed: Optional[int] = None
+        self._cum_load_damage: float = 0.0
         self._start_tick = 0
         self._held_stuck: float | None = None
         self._last_telemetry: dict[str, float] = {}
@@ -392,8 +403,13 @@ class TwinForgeAdapter:
     def episode(self) -> int:
         return self._episode
 
-    def scenarios(self, include_extended: bool = False) -> list[str]:
-        return list(EXTENDED_SCENARIOS) if include_extended else list(SCENARIOS)
+    def scenarios(self, include_extended: bool = True) -> list[str]:
+        self._scenario_catalog = load_scenario_catalog()
+        return list_scenario_names(include_extended=include_extended)
+
+    def scenario_metadata(self, include_extended: bool = True) -> list[dict[str, Any]]:
+        self._scenario_catalog = load_scenario_catalog()
+        return list_scenario_metadata(include_extended=include_extended)
 
     def current(self) -> dict[str, Any]:
         return self._current
@@ -455,6 +471,10 @@ class TwinForgeAdapter:
         self._episode += 1
         self._tick = 0
         self._scenario = "normal_operation"
+        self._inject_severity = 1.0
+        self._inject_onset_offset_h = 0.0
+        self._inject_seed = None
+        self._cum_load_damage = 0.0
         self._start_tick = 0
         self._trip = None
         self._held_stuck = None
@@ -475,22 +495,49 @@ class TwinForgeAdapter:
         self._current = self._run_sim_step(record_truth=False)
         return self._current
 
-    def inject(self, name: str) -> dict[str, Any]:
-        if name not in EXTENDED_SCENARIOS:
+    def inject(
+        self,
+        name: str,
+        *,
+        severity: float = 1.0,
+        onset_offset_h: float = 0.0,
+        seed: Optional[int] = None,
+    ) -> dict[str, Any]:
+        self._scenario_catalog = load_scenario_catalog()
+        if name not in self._scenario_catalog:
             raise KeyError(name)
+        sev = float(severity)
+        off_h = float(onset_offset_h)
+        if not math.isfinite(sev) or not (0.0 <= sev <= 1.0):
+            raise ValueError("severity must be a finite float in [0.0, 1.0]")
+        if not math.isfinite(off_h):
+            raise ValueError("onset_offset_h must be finite")
+        if seed is not None and int(seed) < 0:
+            raise ValueError("seed must be >= 0")
+
         vib_prev = self._last_telemetry.get("vibration_mm_s")
         self._episode += 1
         self._scenario = name
+        self._inject_severity = sev
+        self._inject_onset_offset_h = off_h
+        self._inject_seed = int(seed) if seed is not None else None
+        self._cum_load_damage = 0.0
         self._start_tick = self._tick
         self._trip = None
         self._scenario_elapsed_min = 0
-        self._last_target_aiml = "bearing"
+        self._last_target_aiml = str(self._scenario_catalog[name].get("expected_component") or "bearing")
         self._last_fc_aiml = {}
+        if self._inject_seed is not None:
+            self._rng = random.Random(self._inject_seed)
+            self._np_rng = np.random.default_rng(self._inject_seed)
         self._fault_scale = self._np_rng.uniform(0.85, 1.15, 4)
         self.aiml.reset()
         self._ingest_warmup_batch()
-        self._held_stuck = vib_prev if vib_prev is not None else self._last_telemetry.get("vibration_mm_s")
-        if name != "sensor_stuck":
+        spec = self._scenario_catalog[name]
+        disruption = spec.get("disruption")
+        if disruption and disruption.get("kind") == "stuck":
+            self._held_stuck = vib_prev if vib_prev is not None else self._last_telemetry.get("vibration_mm_s")
+        else:
             self._held_stuck = None
         self._tick += 1
         self._current = self._run_sim_step(record_truth=True)
@@ -546,53 +593,90 @@ class TwinForgeAdapter:
 
     def _run_sim_step(self, *, record_truth: bool) -> dict[str, Any]:
         sc = self._scenario
+        spec = self._scenario_catalog.get(sc, {})
         n = self.samples_per_tick
         t_h = (self._scenario_elapsed_min + np.arange(1, n + 1, dtype=float)) / 60.0
         phase_h = t_h + self.warmup_h
         self._scenario_elapsed_min += n
 
+        load_mean = float(spec.get("load_mean", 0.75))
+        load_amp = float(spec.get("load_amp", 0.30))
+        amb_mean = float(spec.get("ambient_mean", 28.0))
+        amb_amp = float(spec.get("ambient_amp", 8.0))
+
         if sc == "high_load_normal":
             load_pu = np.clip(0.95 + 0.04 * self._np_rng.normal(0.0, 0.5, n), 0.85, 1.08)
         else:
-            load_pu = np.clip(0.75 + 0.30 * np.sin(2.0 * np.pi * phase_h / 24.0) + self._np_rng.normal(0.0, 0.03, n), 0.2, 1.45)
-        amb = 28.0 + 8.0 * np.sin(2.0 * np.pi * (phase_h - 3.0) / 24.0) + self._np_rng.normal(0.0, 0.3, n)
+            load_pu = np.clip(
+                load_mean + load_amp * np.sin(2.0 * np.pi * phase_h / 24.0) + self._np_rng.normal(0.0, 0.03, n),
+                0.2,
+                1.45,
+            )
+        amb = amb_mean + amb_amp * np.sin(2.0 * np.pi * (phase_h - 3.0) / 24.0) + self._np_rng.normal(0.0, 0.3, n)
 
         signals = self._pump_steady(load_pu, amb, self._np_rng)
 
-        fault_meta = ALL_FAULTS.get(sc)
+        active_faults: list[str] = list(spec.get("faults") or [])
+        if not active_faults and sc in ALL_FAULTS:
+            active_faults = [sc]
+        has_fault = len(active_faults) > 0
+        shape = str(spec.get("shape", "power"))
+        eff_onset_h = max(0.0, self.fault_onset_h + self._inject_onset_offset_h)
+        eff_fail_h = eff_onset_h + max(4.0, self.episode_fail_h - self.fault_onset_h)
+
         progress = 0.0
         dmg = np.zeros(n, dtype=float)
-        if fault_meta is not None:
-            dmg = self._degradation_curve(
-                t_h,
-                onset_h=self.fault_onset_h,
-                fail_h=self.episode_fail_h,
-                shape="power",
-                exponent=1.4,
-            )
-            progress = float(_clamp((t_h[-1] - self.fault_onset_h) / (self.episode_fail_h - self.fault_onset_h), 0.0, 1.0))
-            signals = self._apply_fault(signals, sc, dmg, _EpisodeScaleRng(self._np_rng, self._fault_scale))
-            if sc in EXTENDED_FAULTS:
-                effects = CASCADE_EFFECTS.get(sc)
-                if effects:
-                    c_arr = np.array([
-                        cascade_strength(float(_clamp((ti - self.fault_onset_h) / (self.episode_fail_h - self.fault_onset_h), 0.0, 1.0)))
-                        for ti in t_h
-                    ])
-                    for sig, delta in effects.get("add", {}).items():
-                        if sig in signals:
-                            signals[sig] = signals[sig] + delta * c_arr
-                    for sig, amp in effects.get("erratic", {}).items():
-                        if sig in signals:
-                            signals[sig] = signals[sig] + amp * c_arr * self._np_rng.normal(0.0, 1.0, size=n)
-        elif sc == "sensor_stuck":
-            prev_vib = self._held_stuck if self._held_stuck is not None else float(signals["vibration"][0])
-            self._held_stuck = prev_vib
-            signals["vibration"][:] = prev_vib
-        elif sc == "sensor_dropout":
-            signals["bearing_temp"][:] = np.nan
-        elif sc == "sensor_drift":
-            signals["bearing_temp"] = signals["bearing_temp"] + 0.4 * t_h
+        if has_fault:
+            if shape == "load_driven":
+                dt_h = 1.0 / 60.0
+                base_rate = 1.0 / max(1e-6, eff_fail_h - eff_onset_h)
+                accel = (load_pu / 0.7) ** 3.0 * np.maximum(0.1, 1.0 + 0.02 * (amb - 28.0))
+                inc = np.where(t_h >= eff_onset_h, base_rate * accel * dt_h, 0.0)
+                raw_dmg = np.clip(self._cum_load_damage + np.cumsum(inc), 0.0, 1.2)
+                self._cum_load_damage = float(raw_dmg[-1])
+            else:
+                raw_dmg = self._degradation_curve(
+                    t_h,
+                    onset_h=eff_onset_h,
+                    fail_h=eff_fail_h,
+                    shape=shape,
+                    exponent=1.4,
+                )
+            dmg = raw_dmg * float(self._inject_severity)
+            raw_prog = _clamp((t_h[-1] - eff_onset_h) / max(1e-6, eff_fail_h - eff_onset_h), 0.0, 1.0)
+            progress = float(raw_prog * float(self._inject_severity))
+            scale_rng = _EpisodeScaleRng(self._np_rng, self._fault_scale)
+            for fm in active_faults:
+                signals = self._apply_fault(signals, fm, dmg, scale_rng)
+                if fm in EXTENDED_FAULTS:
+                    effects = CASCADE_EFFECTS.get(fm)
+                    if effects:
+                        c_arr = np.array([
+                            cascade_strength(
+                                float(_clamp((ti - eff_onset_h) / max(1e-6, eff_fail_h - eff_onset_h), 0.0, 1.0)) * float(self._inject_severity)
+                            )
+                            for ti in t_h
+                        ])
+                        for sig, delta in effects.get("add", {}).items():
+                            if sig in signals:
+                                signals[sig] = signals[sig] + delta * c_arr
+                        for sig, amp in effects.get("erratic", {}).items():
+                            if sig in signals:
+                                signals[sig] = signals[sig] + amp * c_arr * self._np_rng.normal(0.0, 1.0, size=n)
+
+        disruption = spec.get("disruption")
+        if disruption:
+            kind = str(disruption.get("kind", ""))
+            sig = str(disruption.get("signal", "bearing_temp"))
+            if sig in signals:
+                if kind == "stuck":
+                    prev_v = self._held_stuck if self._held_stuck is not None else float(signals[sig][0])
+                    self._held_stuck = prev_v
+                    signals[sig][:] = prev_v
+                elif kind == "dropout":
+                    signals[sig][:] = np.nan
+                elif kind == "drift":
+                    signals[sig] = signals[sig] + 0.4 * float(self._inject_severity) * t_h
 
         rows: list[dict[str, Any]] = []
         for i in range(n):
@@ -618,7 +702,8 @@ class TwinForgeAdapter:
             speed_rpm=speed_rpm,
         )
 
-        tripped_now = should_trip(sc, progress, components=state["components"])
+        trip_fault = sc if sc in ALL_FAULTS else (active_faults[0] if active_faults else sc)
+        tripped_now = should_trip(trip_fault, progress, components=state["components"])
 
         elapsed_h = float(t_h[-1])
         fc_degrading = bool(
@@ -626,7 +711,8 @@ class TwinForgeAdapter:
             and self._last_fc_aiml.get("rul_h") is not None
         )
         if record_truth:
-            truth_rul = max(0.0, self.episode_fail_h - elapsed_h) if fault_meta else None
+            active_fault_episode = has_fault and self._inject_severity > 0.0
+            truth_rul = max(0.0, eff_fail_h - elapsed_h) if active_fault_episode else None
             detected = bool(
                 (state["diagnosis"] is not None and not state["diagnosis"]["sensor_fault"])
                 or any(c["status"] != "normal" for c in state["components"])
@@ -637,15 +723,15 @@ class TwinForgeAdapter:
                 scenario=sc,
                 truth_rul=truth_rul,
                 progress=progress,
-                fault_active=bool(fault_meta) and float(dmg[-1]) > 0.05,
+                fault_active=active_fault_episode and float(dmg[-1]) > 0.05,
                 pred=state["rul_hours"],
                 detected=detected,
                 warned=any(c["status"] != "normal" for c in state["components"]) or (state["diagnosis"] is not None and not state["diagnosis"]["sensor_fault"]),
-                has_rul=bool(fault_meta) and fc_degrading and (not tripped_now) and elapsed_h < self.episode_fail_h and truth_rul is not None,
+                has_rul=active_fault_episode and fc_degrading and (not tripped_now) and elapsed_h < eff_fail_h and truth_rul is not None,
                 twin_hours=elapsed_h,
             )
         if tripped_now:
-            self._trip = trip_info(sc, self._tick)
+            self._trip = trip_info(trip_fault, self._tick)
             state = stopped_state(state, tick=self._tick, scenario=sc, trip=self._trip)
             state["twin_clock"] = self._ts_cursor.isoformat()
             state["twin_time"] = self._twin_time_dict()

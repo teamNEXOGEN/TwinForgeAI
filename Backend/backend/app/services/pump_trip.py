@@ -175,14 +175,22 @@ def should_trip(
 
 
 def trip_info(scenario: str, tick: int) -> dict[str, Any]:
-    meta = TRIPPABLE[scenario]
-    return {"component": meta["component"], "reason": meta["reason"], "tick": tick, "kind": meta.get("kind", "trip")}
+    key = scenario if scenario in TRIPPABLE else "bearing_wear"
+    meta = TRIPPABLE[key]
+    return {
+        "component": meta["component"],
+        "reason": meta["reason"],
+        "tick": tick,
+        "kind": meta.get("kind", "trip"),
+        "fault_mode": key,
+    }
 
 
 def stopped_state(prev: dict[str, Any], *, tick: int, scenario: str, trip: dict[str, Any]) -> dict[str, Any]:
     """State of the pump after the protection relay opened: everything is dead except cooling temperatures."""
     s = copy.deepcopy(prev)
-    meta = TRIPPABLE[scenario]
+    trip_key = trip.get("fault_mode") if trip.get("fault_mode") in TRIPPABLE else scenario
+    meta = TRIPPABLE.get(trip_key, TRIPPABLE["bearing_wear"])
     now_ms = int(time.time() * 1000)
     tel = s["telemetry"]
     amb = float(tel.get("ambient_temp_c") or 28.0)

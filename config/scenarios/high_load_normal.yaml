@@ -4,6 +4,9 @@ description: "Heavy operating load (1.20 pu mean) with no fault; simple fixed th
 hours: 72
 seed: 11
 fault: null
+fault_type: none
+expected_component: null
+expected_lead_time_h: null
 load_mean: 1.20
 load_amp: 0.15
 ambient_mean: 30.0

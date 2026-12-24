@@ -29,6 +29,7 @@ const post = (path, body) => request(path, { method: 'POST', body: JSON.stringif
 export const api = {
   health: () => request('/api/health'),
   getState: () => request('/api/state'),
+  getStateV2: () => request('/api/v2/state'),
   getComponents: () => request('/api/components'),
   getTelemetry: (limit = 120) => request(`/api/telemetry?limit=${limit}`),
   getForecast: () => request('/api/forecast'),

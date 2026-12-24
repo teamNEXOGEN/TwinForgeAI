@@ -4,7 +4,10 @@ description: "Motor overheating: motor temperature and motor current rise beyond
 hours: 72
 seed: 203
 fault: overheating
+fault_type: overheating
 target_component: motor
+expected_component: motor
+expected_lead_time_h: 24.0
 shape: load_driven
 onset_h: 24
 fail_h: 66

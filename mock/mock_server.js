@@ -249,6 +249,108 @@ let current = stepTwin();
 addEvent("info", "Mock twin started (normal_operation)");
 
 const wsClients = new Set();
+const wsV2Clients = new Set();
+
+function buildStateV2(s) {
+  const t = s.telemetry || {};
+  const exp = s.expected || {};
+  const q = s.quality || {};
+  const oldById = Object.fromEntries((s.components || []).map((c) => [c.id, c]));
+  const mapComp = {
+    motor: "motor",
+    coupling: "motor",
+    shaft: "bearings",
+    bearing: "bearings",
+    impeller: "impeller",
+    volute_casing: "casing",
+    wear_rings: "casing",
+    mechanical_seal: "seal",
+    suction_line: "impeller",
+  };
+  const compOrder = [
+    "motor",
+    "coupling",
+    "shaft",
+    "bearing",
+    "impeller",
+    "volute_casing",
+    "wear_rings",
+    "mechanical_seal",
+    "suction_line",
+  ];
+  const components = compOrder.map((id) => {
+    const src = oldById[mapComp[id]] || { health: 0.96, risk: 0.04, status: "normal" };
+    const isFault = s.diagnosis?.component && mapComp[id] === s.diagnosis.component && id === mapComp[id].replace("bearings", "bearing").replace("seal", "mechanical_seal").replace("casing", "volute_casing");
+    const hasTrend = src.status !== "normal" && s.rul_hours;
+    return {
+      id,
+      health: +(src.health * 100).toFixed(1),
+      index: +(src.risk ?? 1 - src.health).toFixed(4),
+      z: +(src.status === "critical" ? 5.2 : src.status === "warning" ? 3.1 : 0.4).toFixed(2),
+      alert: Boolean(isFault || src.status !== "normal"),
+      data_quality: q.vibration_mm_s === "stuck" && id === "bearing" ? "reduced" : "ok",
+      rul: hasTrend
+        ? { p10: s.rul_hours.p10, p50: s.rul_hours.p50, p90: s.rul_hours.p90, reason: null }
+        : { p10: null, p50: null, p90: null, reason: "healthy" },
+    };
+  });
+
+  const sigPairs = [
+    ["vibration", "vibration_mm_s", 1.8, 0.25],
+    ["bearing_temp", "bearing_temp_c", 48.0, 2.0],
+    ["motor_temp", "motor_temp_c", 62.0, 2.5],
+    ["suction_pressure", "suction_pressure_bar", 1.7, 0.12],
+    ["discharge_pressure", "discharge_pressure_bar", 5.2, 0.25],
+    ["flow_rate", "flow_m3h", 118.0, 4.0],
+    ["rpm", "speed_rpm", 2900.0, 15.0],
+    ["motor_current", "motor_current_a", 40.0, 2.2],
+    ["seal_leakage", "seal_leakage_ml_min", 0.5, 0.3],
+  ];
+  const signals = sigPairs.map(([id, k, defVal, sigma]) => {
+    const meas = t[k] ?? defVal;
+    const ex = exp[k] ?? defVal;
+    const res = +(meas - ex).toFixed(3);
+    return {
+      id,
+      measured: +Number(meas).toFixed(3),
+      expected: +Number(ex).toFixed(3),
+      residual: res,
+      z: +(Math.abs(res) / sigma).toFixed(2),
+      quality: q[k] || "ok",
+    };
+  });
+
+  const dComp = s.diagnosis?.component
+    ? s.diagnosis.component.replace("bearings", "bearing").replace("seal", "mechanical_seal").replace("casing", "volute_casing")
+    : null;
+  const diagnosis = s.diagnosis
+    ? {
+        verdict: s.diagnosis.sensor_fault ? "sensor" : "asset",
+        top3: dComp ? [{ mode: s.diagnosis.failure_mode, component: dComp, probability: s.diagnosis.confidence ?? 0.9 }] : [],
+        causal_path: dComp ? ["shaft", dComp] : [],
+        faulty_sensors: s.diagnosis.sensor_fault ? ["vibration"] : [],
+        reasons: s.diagnosis.evidence || [],
+      }
+    : null;
+
+  return {
+    tick: s.tick,
+    scenario: s.scenario,
+    status: s.status === "normal" ? "normal" : "alert",
+    status_reason: s.diagnosis ? (s.diagnosis.sensor_fault ? "sensor fault" : s.diagnosis.failure_mode) : "healthy",
+    pump_state: "running",
+    trip: null,
+    twin_time: { iso: new Date().toISOString(), hours: +((s.tick * 0.5) / 60).toFixed(2) },
+    speed: sim.speed,
+    playing: sim.playing,
+    cycle_ms: 8.4,
+    context: { load: +((t.load_pct ?? 60) / 100).toFixed(3), ambient: t.ambient_temp_c ?? 28 },
+    components,
+    signals,
+    diagnosis,
+    risk_24h: { p: s.risk, lo: +Math.max(0, s.risk - 0.08).toFixed(3), hi: +Math.min(1, s.risk + 0.08).toFixed(3), calibrated: false },
+  };
+}
 
 function encodeWsTextFrame(text) {
   const payload = Buffer.from(text, "utf8");
@@ -276,6 +378,16 @@ function broadcastState() {
       continue;
     }
     socket.write(frame);
+  }
+  if (wsV2Clients.size) {
+    const frameV2 = encodeWsTextFrame(JSON.stringify({ type: "state_v2", data: buildStateV2(current) }));
+    for (const socket of wsV2Clients) {
+      if (socket.destroyed || !socket.writable) {
+        wsV2Clients.delete(socket);
+        continue;
+      }
+      socket.write(frameV2);
+    }
   }
 }
 
@@ -407,6 +519,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { status: "ok", mode: "mock", asset_id: "centrifugal_pump_01" });
     }
     if (req.method === "GET" && p === "/api/state") return sendJson(res, 200, current);
+    if (req.method === "GET" && p === "/api/v2/state") return sendJson(res, 200, buildStateV2(current));
     if (req.method === "GET" && p === "/api/components") return sendJson(res, 200, current.components);
 
     if (req.method === "GET" && p === "/api/telemetry") {
@@ -582,7 +695,7 @@ const server = http.createServer(async (req, res) => {
 
 server.on("upgrade", (req, socket) => {
   const urlObj = new URL(req.url, `http://${req.headers.host || `${HOST}:${PORT}`}`);
-  if (urlObj.pathname !== "/ws/state") {
+  if (urlObj.pathname !== "/ws/state" && urlObj.pathname !== "/ws/v2/state") {
     socket.destroy();
     return;
   }
@@ -606,10 +719,17 @@ server.on("upgrade", (req, socket) => {
       "",
     ].join("\r\n")
   );
-  wsClients.add(socket);
-  socket.write(encodeWsTextFrame(JSON.stringify({ type: "state", data: current })));
-  socket.on("close", () => wsClients.delete(socket));
-  socket.on("error", () => wsClients.delete(socket));
+  if (urlObj.pathname === "/ws/v2/state") {
+    wsV2Clients.add(socket);
+    socket.write(encodeWsTextFrame(JSON.stringify({ type: "state_v2", data: buildStateV2(current) })));
+    socket.on("close", () => wsV2Clients.delete(socket));
+    socket.on("error", () => wsV2Clients.delete(socket));
+  } else {
+    wsClients.add(socket);
+    socket.write(encodeWsTextFrame(JSON.stringify({ type: "state", data: current })));
+    socket.on("close", () => wsClients.delete(socket));
+    socket.on("error", () => wsClients.delete(socket));
+  }
 });
 
 if (require.main === module) {

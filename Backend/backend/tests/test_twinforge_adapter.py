@@ -90,9 +90,9 @@ class TestTwinForgeBackendIntegration(unittest.TestCase):
         self.assertFalse(restored["is_fallback"])
         self.assertTrue(restored["forecaster_loaded"])
 
-        # Core vs extended scenarios and failure modes
+        # Core vs extended data-driven scenarios and failure modes
         self.assertEqual(len(svc.scenarios(include_extended=False)), 9)
-        self.assertEqual(len(svc.scenarios(include_extended=True)), 14)
+        self.assertEqual(len(svc.scenarios(include_extended=True)), 18)
         self.assertEqual(len(failure_modes_endpoint(include_extended=False, engine=svc)), 4)
         self.assertEqual(len(failure_modes_endpoint(include_extended=True, engine=svc)), 9)
 

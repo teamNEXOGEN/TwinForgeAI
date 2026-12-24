@@ -4,7 +4,10 @@ description: "Mechanical seal leakage: seal leakage rises with a drop in dischar
 hours: 72
 seed: 204
 fault: seal_leakage
+fault_type: seal_leakage
 target_component: mechanical_seal
+expected_component: mechanical_seal
+expected_lead_time_h: 24.0
 shape: linear
 onset_h: 24
 fail_h: 66

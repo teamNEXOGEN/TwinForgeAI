@@ -1,12 +1,17 @@
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useState } from 'react';
 import { useTwinState } from './hooks/useTwinState.js';
 
-const TwinContext = createContext(null);
+export const TwinContext = createContext(null);
 
-/** One shared live connection for all pages (single WebSocket). */
+/** One shared live connection + shared component selection across all views. */
 export function TwinProvider({ children }) {
   const twin = useTwinState();
-  return <TwinContext.Provider value={twin}>{children}</TwinContext.Provider>;
+  const [selectedComponent, setSelectedComponent] = useState('bearing');
+  return (
+    <TwinContext.Provider value={{ ...twin, selectedComponent, setSelectedComponent }}>
+      {children}
+    </TwinContext.Provider>
+  );
 }
 
 export function useTwin() {

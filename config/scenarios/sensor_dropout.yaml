@@ -4,6 +4,9 @@ description: "Healthy pump with sensor dropout on bearing_temp/vibration; missin
 hours: 24
 seed: 402
 fault: null
+fault_type: sensor_dropout
+expected_component: null
+expected_lead_time_h: null
 disruption:
   kind: dropout
   signal: bearing_temp

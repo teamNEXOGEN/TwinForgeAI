@@ -1,0 +1,19 @@
+name: volute_erosion
+challenge: A2_extended
+description: "Volute casing erosion reducing discharge pressure and flow rate."
+hours: 72
+seed: 208
+fault: volute_erosion
+fault_type: volute_erosion
+target_component: volute_casing
+expected_component: volute_casing
+expected_lead_time_h: 18.0
+shape: linear
+onset_h: 20
+fail_h: 64
+expected_signals:
+  discharge_pressure: fall
+  flow_rate: fall
+expected_outcome:
+  likely_source: volute_casing
+  likely_failure_mode: volute_erosion

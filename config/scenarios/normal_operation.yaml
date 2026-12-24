@@ -4,6 +4,9 @@ description: "Normal daily load and ambient temperature cycles with zero compone
 hours: 72
 seed: 10
 fault: null
+fault_type: none
+expected_component: null
+expected_lead_time_h: null
 load_mean: 0.75
 load_amp: 0.30
 ambient_mean: 28.0

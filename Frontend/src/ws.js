@@ -1,9 +1,10 @@
 import { WS_URL } from './constants.js';
 
-function resolveUrl() {
+function resolveUrl(version = '1') {
   if (WS_URL) return WS_URL;
   const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
-  return `${proto}://${window.location.host}/ws/state`;
+  const suffix = String(version).replace(/^v/i, '') === '2' ? '/ws/v2/state' : '/ws/state';
+  return `${proto}://${window.location.host}${suffix}`;
 }
 
 /**
@@ -11,7 +12,7 @@ function resolveUrl() {
  * onMessage(payload), onStatus('connecting'|'open'|'closed').
  * Returns { close }.
  */
-export function createStateSocket({ onMessage, onStatus, url, WebSocketImpl = WebSocket }) {
+export function createStateSocket({ onMessage, onStatus, url, version = '1', WebSocketImpl = WebSocket }) {
   let ws;
   let closed = false;
   let attempt = 0;
@@ -19,7 +20,7 @@ export function createStateSocket({ onMessage, onStatus, url, WebSocketImpl = We
 
   const connect = () => {
     onStatus?.('connecting');
-    ws = new WebSocketImpl(url || resolveUrl());
+    ws = new WebSocketImpl(url || resolveUrl(version));
     ws.onopen = () => {
       if (closed) {
         ws.close();

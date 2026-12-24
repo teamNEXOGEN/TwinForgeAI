@@ -3,7 +3,7 @@
 .tf-footer {
   position: relative;
   margin-block-start: auto;
-  padding: 20px 22px 18px;
+  padding: 5px 16px;
   border-top: 1px solid var(--border-hud);
   background: linear-gradient(180deg, rgba(5, 16, 32, 0.4), rgba(3, 10, 20, 0.96));
   overflow: hidden;
@@ -30,11 +30,11 @@
 }
 .tf-footer-brand { display: flex; align-items: center; gap: 14px; }
 .tf-footer-logo {
-  height: 48px;
+  height: 24px;
   width: auto;
   display: block;
-  padding: 3px;
-  border-radius: 10px;
+  padding: 2px;
+  border-radius: 6px;
   background: #fff;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25), 0 0 16px rgba(232, 40, 60, 0.35), 0 0 14px rgba(91, 123, 184, 0.35);
   transition: transform 0.25s ease, box-shadow 0.25s ease;
