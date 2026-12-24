@@ -44,6 +44,8 @@ class TestDiagnosisHysteresisCalibrationOpenSet(unittest.TestCase):
                     profile=eng.profile,
                     quality_flags=eng.latest_flags,
                     classifier=eng.fault_classifier,
+                    z_std=eng.latest_z_std,
+                    drift_signals=eng.latest_drift_signals,
                     hysteresis=None,
                 )
                 if raw_dx.get("status") == "alert" and raw_dx.get("likely_failure_mode"):

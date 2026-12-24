@@ -122,9 +122,9 @@ class PumpFaultClassifier:
             mu = np.mean(U, axis=0)
             if len(U) >= 2:
                 cov = np.cov(U, rowvar=False)
-                cov_reg = 0.90 * cov + 0.10 * np.eye(U.shape[1], dtype=float)
+                cov_reg = 0.98 * cov + 0.02 * np.eye(U.shape[1], dtype=float)
             else:
-                cov_reg = 0.10 * np.eye(U.shape[1], dtype=float)
+                cov_reg = 0.02 * np.eye(U.shape[1], dtype=float)
             inv_cov = np.linalg.pinv(cov_reg)
             self.cluster_means_[cls] = mu
             self.cluster_inv_covs_[cls] = inv_cov
@@ -135,7 +135,7 @@ class PumpFaultClassifier:
         if dists_in:
             arr = np.asarray(dists_in, dtype=float)
             self.mahalanobis_threshold_ = round(
-                float(max(np.percentile(arr, 99.5) + 1.5, np.max(arr) * 1.15, 5.5)),
+                float(max(np.percentile(arr, 99.0) * 1.15 + 0.5, 4.5)),
                 4,
             )
 
@@ -197,7 +197,7 @@ class PumpFaultClassifier:
         if val_fault_dists:
             v_arr = np.asarray(val_fault_dists, dtype=float)
             self.mahalanobis_threshold_ = round(
-                float(max(self.mahalanobis_threshold_, np.percentile(v_arr, 99.5) + 1.5, np.max(v_arr) * 1.15)),
+                float(max(self.mahalanobis_threshold_, np.percentile(v_arr, 99.5) * 1.15 + 0.5)),
                 4,
             )
 

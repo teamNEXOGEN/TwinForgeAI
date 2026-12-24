@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "asset_id": "centrifugal_pump_01",
-  "generated_at_utc": "2026-12-24T05:14:19.454169+00:00",
+  "generated_at_utc": "2026-12-24T05:23:19.351623+00:00",
   "seed": {
     "global": 100,
     "classifier": 42,
@@ -55,7 +55,7 @@
       "format": "joblib"
     },
     "fault_classifier.joblib": {
-      "sha256": "ca29e6a33471b43a2d2396efb8c6d0a6c00f97bc412baf36f8842bdeedf99c1e",
+      "sha256": "d617548dec83a9885e724c99b8b5dce54662e7d1873f30dec2d59237376feb86",
       "size_bytes": 1860422,
       "format": "joblib"
     },
@@ -65,7 +65,7 @@
       "format": "joblib"
     },
     "baseline_meta.json": {
-      "sha256": "4d168eb82190e0c956aa12086edb0f50a85c94a48697890a2160e38232c32dab",
+      "sha256": "56d3f77025b3930d0276214ef46331086bc16b8a87a2e96528183d70fe71f9c9",
       "size_bytes": 749,
       "format": "json"
     },
@@ -80,7 +80,7 @@
       "format": "json"
     },
     "training_report.json": {
-      "sha256": "c44bb8cb723b3e59826f23ee456b7613a7097149540a3614a5edfbb2f1a5198c",
+      "sha256": "91a86f384aef5a5cd4001e64698bcb4db5b0cd8be775ecb66278fb93a9aaf389",
       "size_bytes": 2284,
       "format": "json"
     }

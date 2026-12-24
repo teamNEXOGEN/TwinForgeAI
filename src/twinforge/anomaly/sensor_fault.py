@@ -102,6 +102,11 @@ def classify_sensor_vs_asset(
             any(v >= 1.8 for v in peer_z_abs)
             or (len(peer_z_abs) >= 2 and sum(peer_z_abs) >= 2.2)
             or peer_vol_moved
+            or (
+                sig == "vibration"
+                and "rpm" in peers
+                and abs(float(signed_z.get("rpm") or 0.0)) >= 1.1
+            )
         )
         if peer_moved:
             corroborated.add(sig)

@@ -116,6 +116,8 @@ class Engine:
         self.index = pd.DataFrame()
         self.latest_signed_z: dict[str, float] = {}
         self.latest_flags: dict[str, str] = {}
+        self.latest_z_std: dict[str, float] = {}
+        self.latest_drift_signals: list[str] = []
         self.latest_diagnosis: dict[str, Any] = {}
         self.state = TwinState(self.profile["asset_id"])
         self.state_history.clear()
@@ -224,6 +226,8 @@ class Engine:
 
         self.latest_signed_z = raw_signed_z
         self.latest_flags = raw_flags
+        self.latest_z_std = dict(z_std_raw)
+        self.latest_drift_signals = list(drift_signals)
         effective_flags = dict(raw_flags)
         for s in masked_sensors:
             if effective_flags.get(s, "ok") == "ok":

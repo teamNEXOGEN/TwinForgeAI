@@ -149,6 +149,8 @@ def main() -> None:
                     profile=engine.profile,
                     quality_flags=engine.latest_flags,
                     classifier=clf,
+                    z_std=engine.latest_z_std,
+                    drift_signals=engine.latest_drift_signals,
                     hysteresis=None,
                 )
                 if raw_dx.get("status") == "alert" and raw_dx.get("likely_failure_mode"):

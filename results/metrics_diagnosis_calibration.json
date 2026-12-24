@@ -84,8 +84,8 @@
     },
     "shaft_misalignment": {
       "first_raw_tick": 16,
-      "first_hysteresis_tick": 21,
-      "delay_ticks": 5,
+      "first_hysteresis_tick": 20,
+      "delay_ticks": 4,
       "flips_in_first_20": 0,
       "first_mode": "shaft_misalignment"
     },
@@ -112,14 +112,14 @@
     }
   },
   "unseen_fault_check": {
-    "likely_failure_mode": "volute_erosion",
-    "open_set": false,
-    "mahalanobis_min_distance": 5.1225,
-    "threshold": 5.5,
+    "likely_failure_mode": "unknown_fault",
+    "open_set": true,
+    "mahalanobis_min_distance": 11.2623,
+    "threshold": 4.5,
     "nearest_candidates": [
-      "volute_erosion",
       "seal_leakage",
-      "bearing_wear"
+      "coupling_looseness",
+      "overheating"
     ]
   }
 }
