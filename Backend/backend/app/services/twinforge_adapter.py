@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import random
 import time
@@ -285,11 +286,31 @@ class TwinForgeAdapter:
         return "isotonic"
 
     def verify_models_and_selftest(self) -> dict[str, Any]:
-        """Verify required model files exist, load cleanly, and pass sample prediction checks."""
+        """Verify manifest versions/checksums, load required model files cleanly, and run prediction self-tests."""
+        from twinforge.anomaly.classifier import PumpFaultClassifier  # type: ignore
+        from twinforge.predict import clear_forecaster_cache  # type: ignore
+        from twinforge.predict.forecaster import RULForecaster  # type: ignore
+        from twinforge.utils.model_io import verify_manifest, verify_or_recover_models  # type: ignore
+
         models_dir = Path(self.aiml.models_dir)
         tag = self._model_tag
         errors: list[str] = []
         models_out: list[dict[str, Any]] = []
+
+        manifest_report: dict[str, Any] | None = None
+        if (models_dir / "manifest.json").is_file():
+            auto_retrain = os.environ.get("TWINFORGE_AUTO_RETRAIN", "").lower() in ("1", "true", "yes")
+            manifest_report = verify_manifest(models_dir)
+            if not manifest_report["ok"] and auto_retrain and manifest_report["mismatches"]:
+                manifest_report = verify_or_recover_models(models_dir, on_mismatch="retrain")
+                if manifest_report.get("ok"):
+                    clear_forecaster_cache()
+                    self.aiml.fault_classifier = PumpFaultClassifier.load(models_dir)
+                    self.aiml.rul_forecaster = RULForecaster.load(models_dir)
+            if manifest_report and manifest_report.get("mismatches"):
+                for err in manifest_report["errors"]:
+                    if err not in errors:
+                        errors.append(err)
 
         # 1. Baseline RidgeCV check + known healthy prediction
         b_path = models_dir / "baseline_ridge.joblib"
