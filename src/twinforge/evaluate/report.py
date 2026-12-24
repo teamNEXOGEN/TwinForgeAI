@@ -117,6 +117,25 @@ def format_markdown_summary(report: Mapping[str, Any]) -> str:
             )
         lines.append("")
 
+    a3 = report.get("a3_whatif", {})
+    if a3:
+        pol = a3.get("policy_comparison", {})
+        table = pol.get("table", []) if isinstance(pol, Mapping) else []
+        if table:
+            lines += [
+                "## A3 — Maintenance Policy Comparison (Held-Out Test Seeds)",
+                "",
+                "| Policy | Episodes | Total Cost | Avg Cost | Total Downtime (h) | Unplanned Failures | Prevented Failure Rate |",
+                "|---|---:|---:|---:|---:|---:|---:|",
+            ]
+            for row in table:
+                lines.append(
+                    f"| {row.get('policy')} | {row.get('episodes')} | {_fmt(row.get('total_cost'), 2)} | "
+                    f"{_fmt(row.get('avg_cost_per_episode'), 2)} | {_fmt(row.get('total_downtime_h'), 1)} | "
+                    f"{row.get('unplanned_failures')} | {_fmt(row.get('prevented_failure_rate'), 3)} |"
+                )
+            lines.append("")
+
     lat = report.get("latency", {})
     if lat:
         lines += [

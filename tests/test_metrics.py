@@ -42,6 +42,25 @@ class TestMetrics(unittest.TestCase):
         self.assertEqual(loc["accuracy"], 0.5)
         wi = whatif_decision_metrics([0.2, 0.4], [0.2, 0.4], 24.0, 4.0, 5.0, 50.0)
         self.assertEqual(wi["downtime_avoided_h"], 20.0)
+        self.assertFalse(wi["failure_occurred"])
+
+        # Negative timing margin must enforce failure_occurred=True and zero downtime_avoided_h
+        wi_late = whatif_decision_metrics(
+            [0.2, 0.4],
+            [0.2, 0.4],
+            downtime_run_to_failure_h=24.0,
+            downtime_planned_h=4.0,
+            repair_cost=5.0,
+            failure_cost=50.0,
+            failure_occurred=False,
+            maintenance_time_h=20.0,
+            failure_time_h=14.0,
+        )
+        self.assertFalse(wi_late["maintained_before_failure"])
+        self.assertLess(wi_late["timing_margin_h"], 0.0)
+        self.assertTrue(wi_late["failure_occurred"])
+        self.assertEqual(wi_late["downtime_avoided_h"], 0.0)
+        self.assertLessEqual(wi_late["cost_saved_vs_run_to_failure"], 0.0)
 
 
 if __name__ == "__main__":

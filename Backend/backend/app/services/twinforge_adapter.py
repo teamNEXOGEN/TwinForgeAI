@@ -194,6 +194,7 @@ class TwinForgeAdapter:
         from twinforge.simulate.faults import apply_pump_fault_effects, degradation_curve  # type: ignore
         from twinforge.simulate.pump_model import simulate_healthy_pump_signals  # type: ignore
         from twinforge.state.baseline import Baseline  # type: ignore
+        from twinforge.whatif import simulate_counterfactual  # type: ignore
 
         self._diagnose_fault = diagnose_fault
         self._trailing_z_std = trailing_z_std
@@ -204,6 +205,7 @@ class TwinForgeAdapter:
         self._pump_steady = simulate_healthy_pump_signals
         self._optimize_timing = optimize_maintenance_timing
         self._baseline_cls = Baseline
+        self._simulate_counterfactual = simulate_counterfactual
 
         self.seed = int(seed)
         self.samples_per_tick = max(1, int(samples_per_tick))
@@ -1251,6 +1253,9 @@ class TwinForgeAdapter:
             downtime_planned_h=float(self.costs["planned_downtime_hours"]),
             downtime_failure_h=float(self.costs["failure_downtime_hours"]),
             rul_h=s["rul_hours"].get("p50"),
+            rul_low_h=s["rul_hours"].get("p10"),
+            rul_high_h=s["rul_hours"].get("p90"),
+            risk_in_horizon=s.get("risk"),
             rul_reason=s.get("rul_reason"),
         )
         opt_h = int(opt["optimal_repair_at_h"]) if opt.get("optimal_repair_at_h") is not None else None
@@ -1301,131 +1306,48 @@ class TwinForgeAdapter:
     ) -> dict[str, Any]:
         t0 = time.perf_counter()
         s = self._current
-        rul0_raw = s["rul_hours"].get("p50")
-        rul0: Optional[float] = float(rul0_raw) if rul0_raw is not None else None
-        risk0 = float(s["risk"])
-        load_factor = _clamp(1.0 + float(load_delta_pct) / 100.0, 0.3, 1.5)
-        extra_damage = _clamp(float(extra_damage_pct) / 100.0, 0.0, 0.8)
-
         comp_group = _COMP_GROUPS.get(component)
         default_aiml = comp_group[0] if comp_group else "bearing"
         target_aiml = str((self.aiml.latest_diagnosis or {}).get("likely_source") or default_aiml)
-        rep_int = int(round(_clamp(float(repair_at_h), 0.0, 336.0))) if repair_at_h is not None else None
-        sim_out = self.aiml.what_if(
-            target_aiml,
-            load_factor=load_factor,
-            ambient_delta=float(ambient_delta_c),
-            extra_damage=extra_damage,
-            repair_at_h=min(48, rep_int) if rep_int is not None else None,
-            hours=48,
-        )["modified"]
 
-        accel = (load_factor ** 3.0) * max(0.1, 1.0 + 0.02 * float(ambient_delta_c))
-        dmg_factor = max(0.2, 1.0 - extra_damage)
-
-        def _compute_outcome(
-            lf: float,
-            ad: float,
-            dd: float,
-            ed: float = 0.0,
-            sf: str = "none",
-            rh: Optional[int] = None,
-        ) -> tuple[Optional[float], float]:
-            acc = (lf ** 3.0) * max(0.1, 1.0 + 0.02 * ad)
-            df_loc = max(0.2, 1.0 - ed)
-            sensor_pen = 0.08 if sf != "none" else 0.0
-            if rul0 is not None:
-                r_eff = max(1.0, (rul0 * df_loc) / acc - dd * 24.0)
-                base_r = _clamp(1.0 - (1.0 - risk0) ** (rul0 / r_eff) + sensor_pen, 0.0, 1.0)
-                if rh is not None and rh < r_eff:
-                    return None, _clamp(min(base_r, 0.08 + 0.02 * (rh / max(r_eff, 1.0))), 0.0, 1.0)
-                return r_eff, base_r
-            # No degrading RUL trend: adjust risk monotonically by stress levers without inventing RUL.
-            stress_mult = (acc * (1.0 + 0.02 * dd)) / df_loc
-            base_r = _clamp(1.0 - (1.0 - max(risk0, 0.01 if (stress_mult > 1.0 or ed > 0.0) else risk0)) ** stress_mult + 0.15 * ed + sensor_pen, 0.0, 1.0)
-            if abs(lf - 1.0) < 1e-9 and abs(ad) < 1e-9 and abs(dd) < 1e-9 and ed == 0.0 and sf == "none":
-                base_r = risk0
-            if rh is not None:
-                base_r = _clamp(min(base_r, 0.08), 0.0, 1.0)
-            return None, base_r
-
-        rul1, risk1 = _compute_outcome(
-            load_factor,
-            float(ambient_delta_c),
-            float(delay_maintenance_days),
-            extra_damage,
-            sensor_fault,
-            rep_int,
-        )
-        if sim_out.get("hours_to_limit") is not None and rep_int is None:
-            sim_h = max(0.5, float(sim_out["hours_to_limit"]) * 1.5)
-            rul1 = min(rul1, sim_h) if rul1 is not None else round(float(sim_out["hours_to_limit"]), 1)
-
-        if rul1 is not None:
-            rul_reason = "degrading"
-        elif rep_int is not None:
-            rul_reason = "healthy"
-        else:
-            rul_reason = str(s.get("rul_reason") or "no_trend")
-
-        def pack(rul: Optional[float], rsk: float) -> dict[str, Any]:
-            dt = (1.0 - rsk) * self.costs["planned_downtime_hours"] + rsk * self.costs["failure_downtime_hours"]
-            cost = (1.0 - rsk) * self.costs["planned_maintenance_usd"] + rsk * self.costs["failure_usd"]
-            return {
-                "rul_hours": round(rul, 1) if rul is not None else None,
-                "risk": round(rsk, 3),
-                "downtime_hours": round(dt, 1),
-                "cost_usd": int(round(cost)),
-            }
-
-        factors = [
-            {"name": "Operating load", "weight": round(_compute_outcome(load_factor, 0.0, 0.0)[1] - risk0, 3)},
-            {"name": "Ambient temperature", "weight": round(_compute_outcome(1.0, float(ambient_delta_c), 0.0)[1] - risk0, 3)},
-            {"name": "Maintenance delay", "weight": round(_compute_outcome(1.0, 0.0, float(delay_maintenance_days))[1] - risk0, 3)},
-        ]
-        if extra_damage_pct > 0:
-            factors.append({"name": f"{component} degradation (+{extra_damage_pct:.0f}%)", "weight": round(_compute_outcome(1.0, 0.0, 0.0, extra_damage)[1] - risk0, 3)})
-        if sensor_fault != "none":
-            factors.append({"name": f"Sensor disruption ({sensor_fault})", "weight": round(_compute_outcome(1.0, 0.0, 0.0, 0.0, sensor_fault)[1] - risk0, 3)})
-        if rep_int is not None:
-            factors.append({
-                "name": f"Planned repair (@ {rep_int}h)",
-                "weight": round(
-                    _compute_outcome(load_factor, float(ambient_delta_c), float(delay_maintenance_days), extra_damage, sensor_fault, rep_int)[1]
-                    - _compute_outcome(load_factor, float(ambient_delta_c), float(delay_maintenance_days), extra_damage, sensor_fault, None)[1],
-                    3,
-                ),
-            })
-
-        traj = []
-        base_scale = max(rul0, 1.0) if rul0 is not None else 360.0
-        res_scale = max(rul1, 1.0) if rul1 is not None else 360.0
-        for d in range(15):
-            b_r = round(_clamp(1.0 - (1.0 - risk0) ** (1.0 + d * 24.0 / base_scale), 0.0, 1.0), 3)
-            if rep_int is not None and d * 24 >= rep_int:
-                s_r = round(_clamp(0.05 + 0.01 * max(0.0, d - rep_int / 24.0), 0.0, 1.0), 3)
+        snap = self.aiml.state.snapshot()
+        rate_per_h = 0.0
+        try:
+            if self._last_target_aiml == target_aiml and self._last_fc_aiml:
+                rate_per_h = max(0.0, float(self._last_fc_aiml.get("rate_per_h") or 0.0))
             else:
-                s_r = round(_clamp(1.0 - (1.0 - risk1) ** (1.0 + d * 24.0 / res_scale), 0.0, 1.0), 3)
-            traj.append({"day": d, "baseline_risk": b_r, "scenario_risk": s_r})
+                rate_per_h = max(0.0, float(self.aiml.forecast(target_aiml).get("rate_per_h") or 0.0))
+        except Exception:
+            rate_per_h = 0.0
 
-        comp = (s["diagnosis"] or {}).get("component") or component or "pump"
-        crit, warn = self.thr["critical_risk"], self.thr["warning_risk"]
-        if sensor_fault != "none" and risk1 < crit:
-            rec = f"Validate {sensor_fault} sensor channel and schedule {comp} inspection"
-        else:
-            rec = (
-                f"Schedule {comp} replacement immediately"
-                if risk1 >= crit
-                else (f"Schedule {comp} maintenance within 72 hours" if risk1 >= warn else "Continue monitoring")
-            )
-        res_packed = pack(rul1, risk1)
-        dt_avoided = round(max(0.0, self.costs["failure_downtime_hours"] - res_packed["downtime_hours"]), 1)
-        net_savings = int(round(max(0.0, self.costs["failure_usd"] - res_packed["cost_usd"])))
-        extrap = (
-            bool(sim_out.get("extrapolating", False))
-            or abs(float(load_delta_pct)) >= 35.0
-            or abs(float(ambient_delta_c)) >= 20.0
+        rul0_raw = s["rul_hours"].get("p50")
+        rul_p10 = s["rul_hours"].get("p10")
+        rul_p90 = s["rul_hours"].get("p90")
+        display_comp = (s["diagnosis"] or {}).get("component") or component or "pump"
+
+        sim = self._simulate_counterfactual(
+            snapshot=snap,
+            component=target_aiml,
+            rate_per_h=rate_per_h,
+            baseline=self.aiml.baseline,
+            profile=self.profile,
+            load_delta_pct=float(load_delta_pct),
+            ambient_delta_c=float(ambient_delta_c),
+            delay_maintenance_days=float(delay_maintenance_days),
+            extra_damage_pct=float(extra_damage_pct),
+            sensor_fault=str(sensor_fault),
+            repair_at_h=repair_at_h,
+            rul_h=float(rul0_raw) if rul0_raw is not None else None,
+            rul_low_h=float(rul_p10) if rul_p10 is not None else None,
+            rul_high_h=float(rul_p90) if rul_p90 is not None else None,
+            risk0=float(s["risk"]),
+            rul_reason_hint=str(s.get("rul_reason") or "no_trend"),
+            costs=self.costs,
+            thresholds=self.thr,
+            display_component=display_comp,
+            hours=48,
         )
+
         return {
             "inputs": {
                 "load_delta_pct": load_delta_pct,
@@ -1436,16 +1358,17 @@ class TwinForgeAdapter:
                 "sensor_fault": sensor_fault,
                 "repair_at_h": repair_at_h,
             },
-            "baseline": pack(rul0, risk0),
-            "result": res_packed,
-            "rul_reason": rul_reason,
-            "downtime_avoided_h": dt_avoided,
-            "net_savings_usd": net_savings,
-            "recommendation": rec,
-            "factors": factors,
-            "trajectory": traj,
-            "extrapolating": extrap,
-            "assumptions": list(sim_out.get("assumptions", [])),
+            "baseline": sim["baseline"],
+            "result": sim["result"],
+            "rul_reason": sim["rul_reason"],
+            "downtime_avoided_h": sim["downtime_avoided_h"],
+            "net_savings_usd": sim["net_savings_usd"],
+            "recommendation": sim["recommendation"],
+            "factors": sim["factors"],
+            "trajectory": sim["trajectory"],
+            "sensitivity_band": sim["sensitivity_band"],
+            "extrapolating": sim["extrapolating"],
+            "assumptions": sim["assumptions"],
             "compute_ms": round((time.perf_counter() - t0) * 1000.0, 3),
         }
 

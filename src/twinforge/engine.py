@@ -355,12 +355,52 @@ class Engine:
         )
 
     def what_if(self, component: str, **changes: Any) -> dict[str, Any]:
-        """Run baseline and modified what-if simulations on a copy of the current snapshot."""
+        """Run baseline, modified, and sensitivity what-if simulations on a copy of the current snapshot."""
         snap = self.state.snapshot()
-        rate = self.forecast(component)["rate_per_h"]
+        fc = self.forecast(component)
+        rate = fc["rate_per_h"]
+        base_out = scenario.run(
+            snap,
+            component,
+            rate,
+            self.baseline,
+            self.profile,
+            rul_h=fc.get("rul_h"),
+            rul_low_h=fc.get("rul_low_h"),
+            rul_high_h=fc.get("rul_high_h"),
+        )
+        mod_out = scenario.run(
+            snap,
+            component,
+            rate,
+            self.baseline,
+            self.profile,
+            rul_h=fc.get("rul_h"),
+            rul_low_h=fc.get("rul_low_h"),
+            rul_high_h=fc.get("rul_high_h"),
+            **changes,
+        )
+        sens_out = scenario.run_sensitivity(
+            snap,
+            component=component,
+            rate_per_h=rate,
+            baseline=self.baseline,
+            profile=self.profile,
+            load_factor=float(changes.get("load_factor", 1.0)),
+            ambient_delta=float(changes.get("ambient_delta", 0.0)),
+            extra_damage=float(changes.get("extra_damage", 0.0)),
+            repair_at_h=changes.get("repair_at_h"),
+            hours=int(changes.get("hours", 48)),
+            rul_h=fc.get("rul_h"),
+            rul_low_h=fc.get("rul_low_h"),
+            rul_high_h=fc.get("rul_high_h"),
+            risk0=fc.get("risk_in_horizon"),
+        )
         result = {
-            "baseline": scenario.run(snap, component, rate, self.baseline, self.profile),
-            "modified": scenario.run(snap, component, rate, self.baseline, self.profile, **changes),
+            "baseline": base_out,
+            "modified": mod_out,
+            "sensitivity_band": sens_out,
+            "assumptions": list(mod_out.get("assumptions", [])),
         }
         self.store.log(
             snap["timestamp"],

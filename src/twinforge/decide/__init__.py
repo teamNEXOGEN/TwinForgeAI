@@ -16,7 +16,7 @@ from .human_review import (
     modify_recommendation,
     reject_recommendation,
 )
-from .optimizer import optimize_maintenance_timing
+from .optimizer import compare_maintenance_policies, optimize_maintenance_timing
 from .pump_actions import PUMP_FAILURE_ACTIONS, pump_action_for_mode
 from .recommend import recommend
 from .rules import (
@@ -45,6 +45,7 @@ __all__ = [
     "apply_human_review",
     "approve_recommendation",
     "build_reasons",
+    "compare_maintenance_policies",
     "evaluate_action_rules",
     "explain_recommendation",
     "filter_past_maintenance",

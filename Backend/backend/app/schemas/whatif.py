@@ -34,6 +34,37 @@ class TrajectoryPoint(BaseModel):
     scenario_risk: float
 
 
+class SensitivityRange(BaseModel):
+    min: Optional[float] = None
+    baseline: Optional[float] = None
+    max: Optional[float] = None
+
+
+class SensitivityCase(BaseModel):
+    load_exponent: float
+    ambient_rate_per_degC: float
+    acceleration_factor: float
+    hours_to_limit: Optional[int] = None
+    peak_index: float
+    rul_hours: Optional[float] = None
+    risk: float
+    downtime_hours: float
+    cost_usd: int
+
+
+class SensitivityBand(BaseModel):
+    load_exponents: list[float]
+    ambient_rates_per_degC: list[float]
+    baseline_params: dict[str, float]
+    risk: SensitivityRange
+    rul_hours: SensitivityRange
+    hours_to_limit: SensitivityRange
+    peak_index: SensitivityRange
+    downtime_hours: SensitivityRange
+    cost_usd: SensitivityRange
+    cases: list[SensitivityCase] = []
+
+
 class WhatIfResponse(BaseModel):
     inputs: WhatIfRequest
     baseline: WhatIfBaseline
@@ -44,6 +75,7 @@ class WhatIfResponse(BaseModel):
     recommendation: str
     factors: list[WhatIfFactor]
     trajectory: list[TrajectoryPoint]
+    sensitivity_band: Optional[SensitivityBand] = None
     extrapolating: bool = False
     assumptions: list[str] = []
     compute_ms: float

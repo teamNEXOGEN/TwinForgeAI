@@ -234,9 +234,6 @@ def whatif_decision_metrics(
         raise ValueError("predicted_outcome and simulated_outcome must be non-empty with equal shape")
 
     outcome_mae = float(np.mean(np.abs(pred_arr - sim_arr)))
-    downtime_avoided = float(downtime_run_to_failure_h - downtime_planned_h)
-    total_cost = float(repair_cost + (failure_cost if failure_occurred else 0.0))
-    cost_saved = float(failure_cost - total_cost)
 
     maintained_before_failure: bool | None = None
     timing_margin_h: float | None = None
@@ -244,12 +241,26 @@ def whatif_decision_metrics(
         timing_margin_h = float(failure_time_h - maintenance_time_h)
         maintained_before_failure = timing_margin_h > 0.0
 
+    # Enforce strict logical consistency: if maintenance happens at/after failure
+    # (`timing_margin_h <= 0`), an unplanned failure occurred and downtime was NOT avoided.
+    effective_failure = bool(
+        failure_occurred or (maintained_before_failure is False)
+    )
+    actual_downtime_h = float(
+        downtime_run_to_failure_h if effective_failure else downtime_planned_h
+    )
+    downtime_avoided = float(max(0.0, downtime_run_to_failure_h - actual_downtime_h))
+    total_cost = float(repair_cost + (failure_cost if effective_failure else 0.0))
+    cost_saved = float(failure_cost - total_cost)
+
     within_target: bool | None = None
     if response_time_ms is not None:
         within_target = float(response_time_ms) <= target_response_ms
 
     return {
         "outcome_mae": outcome_mae,
+        "failure_occurred": effective_failure,
+        "actual_downtime_h": actual_downtime_h,
         "downtime_avoided_h": downtime_avoided,
         "total_cost": total_cost,
         "cost_saved_vs_run_to_failure": cost_saved,

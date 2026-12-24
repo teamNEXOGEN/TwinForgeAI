@@ -683,6 +683,71 @@ class SimulatedEngine:
         t0 = time.perf_counter()
         s = self._current
         rul0_raw = s["rul_hours"].get("p50")
+        rul_p10 = s["rul_hours"].get("p10")
+        rul_p90 = s["rul_hours"].get("p90")
+        comp_map = {"bearings": "bearing", "impeller": "impeller", "motor": "motor", "seal": "seal", "casing": "casing"}
+        aiml_comp = comp_map.get(component, "bearing")
+        try:
+            from twinforge.profile import load_profile  # type: ignore
+            from twinforge.whatif import simulate_counterfactual  # type: ignore
+
+            prof = load_profile()
+            snap = {
+                "load": round(float((s.get("telemetry") or {}).get("rpm", 1450.0)) / 1450.0 * 0.75, 3),
+                "ambient": float((s.get("telemetry") or {}).get("ambient_temp", 30.0)),
+                "components": {
+                    aiml_comp: {
+                        "index": max(0.0, 1.0 - float(s.get("health_score", 1.0))),
+                        "health": round(100.0 * float(s.get("health_score", 1.0)), 1),
+                    }
+                },
+            }
+            sim = simulate_counterfactual(
+                snapshot=snap,
+                component=aiml_comp,
+                rate_per_h=0.0 if rul0_raw is None else max(1e-4, (1.0 - snap["components"][aiml_comp]["index"]) / max(1.0, float(rul0_raw))),
+                baseline=None,
+                profile=prof,
+                load_delta_pct=float(load_delta_pct),
+                ambient_delta_c=float(ambient_delta_c),
+                delay_maintenance_days=float(delay_maintenance_days),
+                extra_damage_pct=float(extra_damage_pct),
+                sensor_fault=str(sensor_fault),
+                repair_at_h=repair_at_h,
+                rul_h=float(rul0_raw) if rul0_raw is not None else None,
+                rul_low_h=float(rul_p10) if rul_p10 is not None else None,
+                rul_high_h=float(rul_p90) if rul_p90 is not None else None,
+                risk0=float(s["risk"]),
+                rul_reason_hint=str(s.get("rul_reason") or "no_trend"),
+                costs=self.costs,
+                thresholds=self.thr,
+                display_component=(s["diagnosis"] or {}).get("component") or component or "pump",
+            )
+            return {
+                "inputs": {
+                    "load_delta_pct": load_delta_pct,
+                    "ambient_delta_c": ambient_delta_c,
+                    "delay_maintenance_days": delay_maintenance_days,
+                    "component": component,
+                    "extra_damage_pct": extra_damage_pct,
+                    "sensor_fault": sensor_fault,
+                    "repair_at_h": repair_at_h,
+                },
+                "baseline": sim["baseline"],
+                "result": sim["result"],
+                "rul_reason": sim["rul_reason"],
+                "downtime_avoided_h": sim["downtime_avoided_h"],
+                "net_savings_usd": sim["net_savings_usd"],
+                "recommendation": sim["recommendation"],
+                "factors": sim["factors"],
+                "trajectory": sim["trajectory"],
+                "sensitivity_band": sim["sensitivity_band"],
+                "extrapolating": sim["extrapolating"],
+                "assumptions": sim["assumptions"],
+                "compute_ms": round((time.perf_counter() - t0) * 1000, 3),
+            }
+        except Exception:
+            pass
         rul0: Optional[float] = float(rul0_raw) if rul0_raw is not None else None
         risk0 = float(s["risk"])
 

@@ -15,6 +15,7 @@ from twinforge.decide import (
     ACTION_CONTINUE_OPERATION,
     ACTION_REDUCE_LOAD_AND_REPAIR_NOW,
     ACTION_SCHEDULE_REPAIR,
+    compare_maintenance_policies,
     optimize_maintenance_timing,
     recommend,
 )
@@ -113,6 +114,33 @@ class TestDecide(unittest.TestCase):
         rec = recommend("bearing", state, no_rul_fc, profile)
         self.assertEqual(rec["action"], ACTION_CONTINUE_OPERATION)
         self.assertTrue(any("RUL unavailable (healthy" in r for r in rec["reasons"]))
+
+    def test_optimizer_uses_monte_carlo_probabilities_and_policy_comparison(self) -> None:
+        profile = load_profile()
+        opt = optimize_maintenance_timing(
+            0.4,
+            0.02,
+            profile["maintenance"],
+            horizon_h=48,
+            rul_h=30.0,
+            rul_low_h=22.0,
+            rul_high_h=40.0,
+        )
+        probs = {c["repair_at_h"]: c["failure_probability"] for c in opt["candidates"]}
+        self.assertLess(probs[12], probs[30])
+        self.assertGreater(probs[40], probs[30])
+        self.assertTrue(any("Monte Carlo" in a for a in opt["assumptions"]))
+
+        episodes = [
+            {"episode_id": "h1", "horizon_h": 72.0, "true_fail_h": None, "predictive_repair_at_h": None},
+            {"episode_id": "f1", "horizon_h": 72.0, "true_fail_h": 60.0, "predictive_repair_at_h": 42.0},
+            {"episode_id": "f2", "horizon_h": 72.0, "true_fail_h": 32.0, "predictive_repair_at_h": 24.0},
+        ]
+        cmp = compare_maintenance_policies(episodes, profile["maintenance"], fixed_interval_h=36)
+        self.assertEqual(cmp["winner_cost"], "predictive")
+        self.assertEqual(cmp["winner_downtime"], "predictive")
+        self.assertGreater(cmp["savings_vs_run_to_failure"]["cost_saved"], 0.0)
+        self.assertGreater(cmp["savings_vs_fixed_interval"]["cost_saved"], 0.0)
 
 
 if __name__ == "__main__":

@@ -59,6 +59,8 @@
       "hours_to_limit": 20,
       "peak_index": 1.2272,
       "hours_above_limit": 29,
+      "failure_probability_horizon": 0.999,
+      "acceleration_factor": 1.0,
       "expected_healthy_signals": {
         "vibration": 1.81,
         "bearing_temp": 34.54,
@@ -74,7 +76,10 @@
       "assumptions": [
         "degradation rate scales with load^3.0",
         "+2% rate per +1 degC",
-        "no new fault mode appears"
+        "no new fault mode appears",
+        "failure probabilities estimated via 1000 Monte Carlo trajectories from calibrated RUL distribution",
+        "sensitivity band sweeps load_exponent in {2, 3, 4} and ambient_rate_per_degC in {0.01, 0.02, 0.03}",
+        "decision costs use repair_cost=5.0, failure_cost=50.0, lead_time_h=12.0"
       ]
     },
     "scenarios": {
@@ -136,6 +141,8 @@
         "hours_to_limit": 9,
         "peak_index": 1.5,
         "hours_above_limit": 40,
+        "failure_probability_horizon": 1.0,
+        "acceleration_factor": 2.197,
         "expected_healthy_signals": {
           "vibration": 1.94,
           "bearing_temp": 37.27,
@@ -151,7 +158,10 @@
         "assumptions": [
           "degradation rate scales with load^3.0",
           "+2% rate per +1 degC",
-          "no new fault mode appears"
+          "no new fault mode appears",
+          "failure probabilities estimated via 1000 Monte Carlo trajectories from calibrated RUL distribution",
+          "sensitivity band sweeps load_exponent in {2, 3, 4} and ambient_rate_per_degC in {0.01, 0.02, 0.03}",
+          "decision costs use repair_cost=5.0, failure_cost=50.0, lead_time_h=12.0"
         ],
         "delta_hours_to_limit": -11,
         "delta_peak_index": 0.2728,
@@ -215,6 +225,8 @@
         "hours_to_limit": 16,
         "peak_index": 1.3184,
         "hours_above_limit": 33,
+        "failure_probability_horizon": 1.0,
+        "acceleration_factor": 1.24,
         "expected_healthy_signals": {
           "vibration": 1.81,
           "bearing_temp": 46.54,
@@ -230,7 +242,10 @@
         "assumptions": [
           "degradation rate scales with load^3.0",
           "+2% rate per +1 degC",
-          "no new fault mode appears"
+          "no new fault mode appears",
+          "failure probabilities estimated via 1000 Monte Carlo trajectories from calibrated RUL distribution",
+          "sensitivity band sweeps load_exponent in {2, 3, 4} and ambient_rate_per_degC in {0.01, 0.02, 0.03}",
+          "decision costs use repair_cost=5.0, failure_cost=50.0, lead_time_h=12.0"
         ],
         "delta_hours_to_limit": -4,
         "delta_peak_index": 0.0912,
@@ -294,6 +309,8 @@
         "hours_to_limit": 17,
         "peak_index": 1.1686,
         "hours_above_limit": 19,
+        "failure_probability_horizon": 0.998,
+        "acceleration_factor": 1.16,
         "expected_healthy_signals": {
           "vibration": 1.81,
           "bearing_temp": 42.54,
@@ -309,7 +326,10 @@
         "assumptions": [
           "degradation rate scales with load^3.0",
           "+2% rate per +1 degC",
-          "no new fault mode appears"
+          "no new fault mode appears",
+          "failure probabilities estimated via 1000 Monte Carlo trajectories from calibrated RUL distribution",
+          "sensitivity band sweeps load_exponent in {2, 3, 4} and ambient_rate_per_degC in {0.01, 0.02, 0.03}",
+          "decision costs use repair_cost=5.0, failure_cost=50.0, lead_time_h=12.0"
         ],
         "delta_hours_to_limit": -3,
         "delta_peak_index": -0.0586,
@@ -317,26 +337,292 @@
       }
     }
   },
+  "sensitivity_band": {
+    "load_exponents": [
+      2.0,
+      3.0,
+      4.0
+    ],
+    "ambient_rates_per_degC": [
+      0.01,
+      0.02,
+      0.03
+    ],
+    "baseline_params": {
+      "load_exponent": 3.0,
+      "ambient_rate_per_degC": 0.02
+    },
+    "risk": {
+      "min": 1.0,
+      "baseline": 1.0,
+      "max": 1.0
+    },
+    "rul_hours": {
+      "min": 1.5,
+      "baseline": 2.2,
+      "max": 3.1
+    },
+    "hours_to_limit": {
+      "min": 5,
+      "baseline": 8,
+      "max": 11
+    },
+    "peak_index": {
+      "min": 1.5,
+      "baseline": 1.5,
+      "max": 1.5
+    },
+    "downtime_hours": {
+      "min": 24.0,
+      "baseline": 24.0,
+      "max": 24.0
+    },
+    "cost_usd": {
+      "min": 50,
+      "baseline": 50,
+      "max": 50
+    },
+    "cases": [
+      {
+        "load_exponent": 2.0,
+        "ambient_rate_per_degC": 0.01,
+        "acceleration_factor": 1.8928,
+        "hours_to_limit": 11,
+        "peak_index": 1.5,
+        "rul_hours": 3.1,
+        "risk": 1.0,
+        "downtime_hours": 24.0,
+        "cost_usd": 50
+      },
+      {
+        "load_exponent": 2.0,
+        "ambient_rate_per_degC": 0.02,
+        "acceleration_factor": 2.0956,
+        "hours_to_limit": 10,
+        "peak_index": 1.5,
+        "rul_hours": 2.8,
+        "risk": 1.0,
+        "downtime_hours": 24.0,
+        "cost_usd": 50
+      },
+      {
+        "load_exponent": 2.0,
+        "ambient_rate_per_degC": 0.03,
+        "acceleration_factor": 2.2984,
+        "hours_to_limit": 9,
+        "peak_index": 1.5,
+        "rul_hours": 2.6,
+        "risk": 1.0,
+        "downtime_hours": 24.0,
+        "cost_usd": 50
+      },
+      {
+        "load_exponent": 3.0,
+        "ambient_rate_per_degC": 0.01,
+        "acceleration_factor": 2.4606,
+        "hours_to_limit": 8,
+        "peak_index": 1.5,
+        "rul_hours": 2.4,
+        "risk": 1.0,
+        "downtime_hours": 24.0,
+        "cost_usd": 50
+      },
+      {
+        "load_exponent": 3.0,
+        "ambient_rate_per_degC": 0.02,
+        "acceleration_factor": 2.7243,
+        "hours_to_limit": 8,
+        "peak_index": 1.5,
+        "rul_hours": 2.2,
+        "risk": 1.0,
+        "downtime_hours": 24.0,
+        "cost_usd": 50
+      },
+      {
+        "load_exponent": 3.0,
+        "ambient_rate_per_degC": 0.03,
+        "acceleration_factor": 2.9879,
+        "hours_to_limit": 7,
+        "peak_index": 1.5,
+        "rul_hours": 2.0,
+        "risk": 1.0,
+        "downtime_hours": 24.0,
+        "cost_usd": 50
+      },
+      {
+        "load_exponent": 4.0,
+        "ambient_rate_per_degC": 0.01,
+        "acceleration_factor": 3.1988,
+        "hours_to_limit": 7,
+        "peak_index": 1.5,
+        "rul_hours": 1.9,
+        "risk": 1.0,
+        "downtime_hours": 24.0,
+        "cost_usd": 50
+      },
+      {
+        "load_exponent": 4.0,
+        "ambient_rate_per_degC": 0.02,
+        "acceleration_factor": 3.5416,
+        "hours_to_limit": 6,
+        "peak_index": 1.5,
+        "rul_hours": 1.7,
+        "risk": 1.0,
+        "downtime_hours": 24.0,
+        "cost_usd": 50
+      },
+      {
+        "load_exponent": 4.0,
+        "ambient_rate_per_degC": 0.03,
+        "acceleration_factor": 3.8843,
+        "hours_to_limit": 5,
+        "peak_index": 1.5,
+        "rul_hours": 1.5,
+        "risk": 1.0,
+        "downtime_hours": 24.0,
+        "cost_usd": 50
+      }
+    ]
+  },
   "optimal_schedule": {
-    "optimal_repair_at_h": 12,
-    "hours_to_limit": 19.31,
-    "expected_cost": 49.3801,
-    "expected_downtime_h": 21.75,
-    "downtime_avoided_h": 2.25,
+    "optimal_repair_at_h": 0,
+    "hours_to_limit": 5.87,
+    "expected_cost": 5.05,
+    "expected_downtime_h": 4.02,
+    "downtime_avoided_h": 19.98,
+    "failure_probability_at_repair": 0.001,
     "assumptions": [
       "repair_cost=5.0, failure_cost=50.0, lead_time_h=12.0",
       "planned_downtime_h=4.0, failure_downtime_h=24.0",
-      "linear continuation from current degradation rate under unchanged operating conditions"
+      "P(failure before t) estimated via 1000 Monte Carlo trajectories from calibrated RUL distribution"
     ]
   },
   "decision_metrics": {
     "outcome_mae": 0.13167577508686373,
+    "failure_occurred": false,
+    "actual_downtime_h": 4.0,
     "downtime_avoided_h": 20.0,
     "total_cost": 5.0,
     "cost_saved_vs_run_to_failure": 45.0,
-    "timing_margin_h": -6.1296,
-    "maintained_before_failure": false,
-    "response_time_ms": 19.631264999588893,
+    "timing_margin_h": 9.35,
+    "maintained_before_failure": true,
+    "response_time_ms": 22.63725900047575,
     "within_target": true
+  },
+  "policy_comparison": {
+    "policies": {
+      "run_to_failure": {
+        "policy": "run_to_failure",
+        "episodes": 10,
+        "faulty_episodes": 8,
+        "healthy_episodes": 2,
+        "total_cost": 400.0,
+        "total_downtime_h": 192.0,
+        "unplanned_failures": 8,
+        "preventive_repairs": 0,
+        "unnecessary_repairs": 0,
+        "prevented_failures": 0,
+        "avg_cost_per_episode": 40.0,
+        "avg_downtime_h": 19.2,
+        "prevented_failure_rate": 0.0
+      },
+      "fixed_interval": {
+        "policy": "fixed_interval",
+        "episodes": 10,
+        "faulty_episodes": 8,
+        "healthy_episodes": 2,
+        "total_cost": 60.0,
+        "total_downtime_h": 48.0,
+        "unplanned_failures": 0,
+        "preventive_repairs": 12,
+        "unnecessary_repairs": 4,
+        "prevented_failures": 8,
+        "avg_cost_per_episode": 6.0,
+        "avg_downtime_h": 4.8,
+        "prevented_failure_rate": 1.0
+      },
+      "predictive": {
+        "policy": "predictive",
+        "episodes": 10,
+        "faulty_episodes": 8,
+        "healthy_episodes": 2,
+        "total_cost": 40.0,
+        "total_downtime_h": 32.0,
+        "unplanned_failures": 0,
+        "preventive_repairs": 8,
+        "unnecessary_repairs": 0,
+        "prevented_failures": 8,
+        "avg_cost_per_episode": 4.0,
+        "avg_downtime_h": 3.2,
+        "prevented_failure_rate": 1.0
+      }
+    },
+    "table": [
+      {
+        "policy": "run_to_failure",
+        "episodes": 10,
+        "faulty_episodes": 8,
+        "healthy_episodes": 2,
+        "total_cost": 400.0,
+        "total_downtime_h": 192.0,
+        "unplanned_failures": 8,
+        "preventive_repairs": 0,
+        "unnecessary_repairs": 0,
+        "prevented_failures": 0,
+        "avg_cost_per_episode": 40.0,
+        "avg_downtime_h": 19.2,
+        "prevented_failure_rate": 0.0
+      },
+      {
+        "policy": "fixed_interval",
+        "episodes": 10,
+        "faulty_episodes": 8,
+        "healthy_episodes": 2,
+        "total_cost": 60.0,
+        "total_downtime_h": 48.0,
+        "unplanned_failures": 0,
+        "preventive_repairs": 12,
+        "unnecessary_repairs": 4,
+        "prevented_failures": 8,
+        "avg_cost_per_episode": 6.0,
+        "avg_downtime_h": 4.8,
+        "prevented_failure_rate": 1.0
+      },
+      {
+        "policy": "predictive",
+        "episodes": 10,
+        "faulty_episodes": 8,
+        "healthy_episodes": 2,
+        "total_cost": 40.0,
+        "total_downtime_h": 32.0,
+        "unplanned_failures": 0,
+        "preventive_repairs": 8,
+        "unnecessary_repairs": 0,
+        "prevented_failures": 8,
+        "avg_cost_per_episode": 4.0,
+        "avg_downtime_h": 3.2,
+        "prevented_failure_rate": 1.0
+      }
+    ],
+    "winner_cost": "predictive",
+    "winner_downtime": "predictive",
+    "savings_vs_run_to_failure": {
+      "cost_saved": 360.0,
+      "cost_saved_pct": 90.0,
+      "downtime_avoided_h": 160.0,
+      "downtime_avoided_pct": 83.3
+    },
+    "savings_vs_fixed_interval": {
+      "cost_saved": 20.0,
+      "cost_saved_pct": 33.3,
+      "downtime_avoided_h": 16.0,
+      "downtime_avoided_pct": 33.3
+    },
+    "assumptions": [
+      "repair_cost=5.0, failure_cost=50.0",
+      "planned_downtime_h=4.0, failure_downtime_h=24.0",
+      "fixed_interval schedules preventive maintenance every 36h regardless of condition",
+      "predictive policy schedules single preventive repair only when causal detector + MC optimizer cross actionable risk threshold"
+    ]
   }
 }

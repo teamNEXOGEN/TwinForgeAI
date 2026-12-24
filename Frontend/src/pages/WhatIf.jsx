@@ -105,6 +105,14 @@ export default function WhatIf() {
               <div className="muted" style={{ marginTop: 8 }}>
                 Main factors: {result.factors.map((f) => `${f.name} (${f.weight >= 0 ? '+' : ''}${f.weight})`).join(' · ')}
               </div>
+              {result.sensitivity_band && (
+                <div className="muted" style={{ marginTop: 8, fontSize: '0.78rem' }} data-testid="whatif-sensitivity">
+                  <strong>Sensitivity band (load exponent 2–4, +1–3%/°C):</strong>{' '}
+                  Risk {formatPercent(result.sensitivity_band.risk?.min)}–{formatPercent(result.sensitivity_band.risk?.max)} ·{' '}
+                  RUL {result.sensitivity_band.rul_hours?.min != null ? `${result.sensitivity_band.rul_hours.min}–${result.sensitivity_band.rul_hours.max} h` : 'No trend'} ·{' '}
+                  Cost ${Number(result.sensitivity_band.cost_usd?.min || 0).toLocaleString()}–${Number(result.sensitivity_band.cost_usd?.max || 0).toLocaleString()}
+                </div>
+              )}
               {Array.isArray(result.assumptions) && result.assumptions.length > 0 && (
                 <div className="muted" style={{ marginTop: 8, fontSize: '0.76rem' }} data-testid="whatif-assumptions">
                   <strong>Physics assumptions:</strong> {result.assumptions.join(' · ')}
