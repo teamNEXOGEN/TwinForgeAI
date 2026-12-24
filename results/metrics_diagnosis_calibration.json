@@ -1,0 +1,125 @@
+{
+  "temperature": 1.9336,
+  "heldout_samples": 302,
+  "top_class_brier_raw": 0.01102,
+  "top_class_brier_calibrated": 0.01058,
+  "ece": 0.00776,
+  "reliability_bins": [
+    {
+      "bin_lower": 0.0,
+      "bin_upper": 0.2,
+      "count": 0,
+      "mean_predicted_prob": null,
+      "observed_frequency": null,
+      "abs_gap": null
+    },
+    {
+      "bin_lower": 0.2,
+      "bin_upper": 0.4,
+      "count": 0,
+      "mean_predicted_prob": null,
+      "observed_frequency": null,
+      "abs_gap": null
+    },
+    {
+      "bin_lower": 0.4,
+      "bin_upper": 0.6,
+      "count": 1,
+      "mean_predicted_prob": 0.5163,
+      "observed_frequency": 0.0,
+      "abs_gap": 0.5163
+    },
+    {
+      "bin_lower": 0.6,
+      "bin_upper": 0.8,
+      "count": 1,
+      "mean_predicted_prob": 0.755,
+      "observed_frequency": 1.0,
+      "abs_gap": 0.245
+    },
+    {
+      "bin_lower": 0.8,
+      "bin_upper": 1.0,
+      "count": 300,
+      "mean_predicted_prob": 0.9952786666666666,
+      "observed_frequency": 0.99,
+      "abs_gap": 0.005278666666666654
+    }
+  ],
+  "per_fault_hysteresis": {
+    "bearing_wear": {
+      "first_raw_tick": 16,
+      "first_hysteresis_tick": 19,
+      "delay_ticks": 3,
+      "flips_in_first_20": 0,
+      "first_mode": "bearing_wear"
+    },
+    "cavitation": {
+      "first_raw_tick": 19,
+      "first_hysteresis_tick": 21,
+      "delay_ticks": 2,
+      "flips_in_first_20": 0,
+      "first_mode": "cavitation"
+    },
+    "overheating": {
+      "first_raw_tick": 21,
+      "first_hysteresis_tick": 23,
+      "delay_ticks": 2,
+      "flips_in_first_20": 0,
+      "first_mode": "overheating"
+    },
+    "seal_leakage": {
+      "first_raw_tick": 19,
+      "first_hysteresis_tick": 24,
+      "delay_ticks": 5,
+      "flips_in_first_20": 0,
+      "first_mode": "seal_leakage"
+    },
+    "suction_blockage": {
+      "first_raw_tick": 17,
+      "first_hysteresis_tick": 19,
+      "delay_ticks": 2,
+      "flips_in_first_20": 0,
+      "first_mode": "suction_blockage"
+    },
+    "shaft_misalignment": {
+      "first_raw_tick": 16,
+      "first_hysteresis_tick": 21,
+      "delay_ticks": 5,
+      "flips_in_first_20": 0,
+      "first_mode": "shaft_misalignment"
+    },
+    "coupling_looseness": {
+      "first_raw_tick": 22,
+      "first_hysteresis_tick": 24,
+      "delay_ticks": 2,
+      "flips_in_first_20": 0,
+      "first_mode": "coupling_looseness"
+    },
+    "volute_erosion": {
+      "first_raw_tick": 15,
+      "first_hysteresis_tick": 17,
+      "delay_ticks": 2,
+      "flips_in_first_20": 0,
+      "first_mode": "volute_erosion"
+    },
+    "wear_ring_clearance": {
+      "first_raw_tick": 18,
+      "first_hysteresis_tick": 20,
+      "delay_ticks": 2,
+      "flips_in_first_20": 0,
+      "first_mode": "wear_ring_clearance"
+    }
+  },
+  "unseen_fault_check": {
+    "likely_failure_mode": "volute_erosion",
+    "open_set": false,
+    "mahalanobis_min_distance": 5.1225,
+    "threshold": 5.5,
+    "nearest_candidates": [
+      "volute_erosion",
+      "seal_leakage",
+      "bearing_wear"
+    ]
+  }
+}
