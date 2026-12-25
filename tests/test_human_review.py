@@ -15,6 +15,7 @@ from twinforge.decide import (
     ACTION_SCHEDULE_REPAIR,
     apply_human_review,
     approve_recommendation,
+    build_audit_record,
     modify_recommendation,
     reject_recommendation,
 )
@@ -34,16 +35,39 @@ class TestHumanReview(unittest.TestCase):
 
         rej = reject_recommendation(rec, reviewer="eng_01", reason="defer")
         self.assertEqual(rej["status"], "rejected")
+        self.assertEqual(rej["before_action"], ACTION_SCHEDULE_REPAIR)
 
         mod = modify_recommendation(rec, new_action=ACTION_INSPECT, reviewer="eng_02", reason="inspect first")
         self.assertEqual(mod["status"], "modified")
         self.assertEqual(mod["action"], ACTION_INSPECT)
         self.assertEqual(mod["ai_action"], ACTION_SCHEDULE_REPAIR)
+        self.assertEqual(mod["before_action"], ACTION_SCHEDULE_REPAIR)
+        self.assertEqual(mod["after_action"], ACTION_INSPECT)
 
         with self.assertRaises(ValueError):
             apply_human_review(rec, "approve", reviewer="   ")
         with self.assertRaises(ValueError):
+            reject_recommendation(rec, reviewer="eng_01", reason="   ")
+        with self.assertRaises(ValueError):
+            modify_recommendation(rec, new_action=ACTION_INSPECT, reviewer="eng_01", reason="")
+        with self.assertRaises(ValueError):
             modify_recommendation(rec, new_action="INVALID_ACTION", reviewer="eng_01")
+
+        aud = build_audit_record(
+            decision="modify",
+            user="eng_02",
+            reason="inspect first",
+            before_action=ACTION_SCHEDULE_REPAIR,
+            after_action=ACTION_INSPECT,
+            before_health=0.55,
+            after_health=0.97,
+            component="bearings",
+            work_order_id=1,
+            scheduled_for_h=4.0,
+            episode=2,
+        )
+        self.assertEqual(aud["user"], "eng_02")
+        self.assertEqual(aud["after_action"], ACTION_INSPECT)
 
 
 if __name__ == "__main__":

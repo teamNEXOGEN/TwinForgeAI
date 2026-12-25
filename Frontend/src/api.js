@@ -55,6 +55,17 @@ export const api = {
   runWhatIf: (params, options) => post('/api/whatif', params, options),
   injectScenario: (scenario) => post('/api/scenarios/inject', { scenario }),
   replay: (action, body) => post(`/api/replay/${action}`, body),
-  submitApproval: (decision, note = '') => post('/api/approval', { decision, note }),
+  submitApproval: (decision, note = '', extra = {}) =>
+    post('/api/approval', {
+      decision,
+      note,
+      reason: extra.reason ?? note,
+      ...(extra.user ? { user: extra.user } : {}),
+      ...(extra.new_action ? { new_action: extra.new_action } : {}),
+      ...(extra.repair_in_hours !== undefined && extra.repair_in_hours !== null
+        ? { repair_in_hours: extra.repair_in_hours }
+        : {}),
+    }),
+  getApprovalAudit: () => request('/api/approval/audit'),
   switchEngine: (mode) => post('/api/admin/engine', { mode }),
 };

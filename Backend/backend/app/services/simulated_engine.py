@@ -231,6 +231,8 @@ class SimulatedEngine:
         self._history: deque[dict] = deque(maxlen=history_size)
         self.sim = _Sim()
         self._last_telemetry: dict[str, float] = {}
+        self._scheduled_repairs: list[dict[str, Any]] = []
+        self._executed_repairs: list[dict[str, Any]] = []
         self.reset()
 
     # ---- lifecycle -------------------------------------------------------------
@@ -281,6 +283,8 @@ class SimulatedEngine:
         self._history.clear()
         self.truth.clear()
         self._last_telemetry = {}
+        self._scheduled_repairs = []
+        self._executed_repairs = []
         self._reset_estimators()
         self._current = self.step()
         return self._current
@@ -435,8 +439,92 @@ class SimulatedEngine:
         truth["rul"] = max(0.5, (1 - progress) * FAULT_TICKS * HOURS_PER_TICK) if fault else None
         return m, load, amb, truth
 
+    def get_component_health(self, component: Optional[str] = None) -> float:
+        cur = self._current or {}
+        if component:
+            for c in cur.get("components", []):
+                if c.get("id") == component:
+                    return float(c.get("health", cur.get("health_score", 1.0)))
+        return float(cur.get("health_score", 1.0))
+
+    def schedule_repair(
+        self,
+        component: str,
+        action: str,
+        delay_hours: float,
+        work_order_id: int,
+    ) -> dict[str, Any]:
+        cur_h = (self.sim.tick - self.sim.start) * HOURS_PER_TICK
+        exec_h = cur_h + max(0.0, float(delay_hours))
+        before_h = self.get_component_health(component)
+        item = {
+            "work_order_id": int(work_order_id),
+            "component": component,
+            "action": action,
+            "execute_at_h": exec_h,
+            "before_health": before_h,
+        }
+        if delay_hours <= 0.0:
+            repaired = self._apply_component_repair(item, advance_tick=False)
+            after_h = float(repaired.get("health_score", 1.0))
+            return {
+                "executed_immediately": True,
+                "scheduled_for_h": round(cur_h, 3),
+                "before_health": before_h,
+                "after_health": after_h,
+                "tick": self.sim.tick,
+                "twin_hour": round(cur_h, 3),
+            }
+        self._scheduled_repairs.append(item)
+        return {
+            "executed_immediately": False,
+            "scheduled_for_h": round(exec_h, 3),
+            "before_health": before_h,
+            "after_health": None,
+        }
+
+    def drain_repair_executions(self) -> list[dict[str, Any]]:
+        out = list(self._executed_repairs)
+        self._executed_repairs.clear()
+        return out
+
+    def _apply_component_repair(self, item: dict[str, Any], *, advance_tick: bool = True) -> dict[str, Any]:
+        before_h = self.get_component_health(item.get("component"))
+        self.sim.scenario = "normal_operation"
+        self.sim.held = None
+        self._trip = None
+        self._inject_severity = 1.0
+        self._reset_estimators()
+        measured, load, amb, _ = self._generate()
+        if not advance_tick:
+            self.sim.tick += 1
+        state = self.process(measured, load, amb, speed_rpm=2900.0, scenario="normal_operation")
+        after_h = float(state.get("health_score", 1.0))
+        cur_h = (self.sim.tick - self.sim.start) * HOURS_PER_TICK
+        ev = {
+            "work_order_id": item["work_order_id"],
+            "episode": self.sim.episode,
+            "component": item.get("component"),
+            "action": item.get("action"),
+            "before_health": round(before_h, 4),
+            "after_health": round(after_h, 4),
+            "twin_hour": round(cur_h, 3),
+            "tick": self.sim.tick,
+        }
+        state["repair_event"] = ev
+        self._current = state
+        if self._history:
+            self._history[-1] = state
+        self._executed_repairs.append(ev)
+        return state
+
     def step(self) -> dict:
         self.sim.tick += 1
+        cur_h = (self.sim.tick - self.sim.start) * HOURS_PER_TICK
+        due = [r for r in self._scheduled_repairs if cur_h >= float(r["execute_at_h"])]
+        if due:
+            self._scheduled_repairs = [r for r in self._scheduled_repairs if cur_h < float(r["execute_at_h"])]
+            return self._apply_component_repair(due[-1], advance_tick=False)
         if self._trip is not None:  # pump already tripped: nothing runs, temperatures decay
             self._current = stopped_state(self._current, tick=self.sim.tick, scenario=self.sim.scenario, trip=self._trip)
             self._history.append(self._current)

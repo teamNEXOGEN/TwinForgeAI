@@ -66,7 +66,7 @@ export function Dashboard() {
     selectedComponent,
     setSelectedComponent,
   } = useTwin();
-  const { recommendation, decide, pending, decision } = useRecommendation(state?.scenario, state?.episode);
+  const { recommendation, decide, pending, decision, decideError } = useRecommendation(state?.scenario, state?.episode);
   const [modes, setModes] = useState({});
   const [woDrawerOpen, setWoDrawerOpen] = useState(false);
   const [woRefresh, setWoRefresh] = useState(0);
@@ -290,6 +290,7 @@ export function Dashboard() {
               onDecide={decide}
               pending={pending}
               decision={decision}
+              decideError={decideError}
               selectedComponent={selectedComponent}
               onOpenQueue={() => setWoDrawerOpen(true)}
               onWorkOrderCreated={() => {

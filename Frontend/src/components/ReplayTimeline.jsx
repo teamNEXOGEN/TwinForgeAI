@@ -10,6 +10,7 @@ export default function ReplayTimeline({ history = [] }) {
   const anomalyOnset = history.find((h) => h.anomaly_score >= 0.35 || h.status !== 'normal');
   const firstWarning = history.find((h) => h.status !== 'normal');
   const failurePoint = history.find((h) => h.status === 'critical' || h.pump_state === 'tripped');
+  const repairPoint = [...history].reverse().find((h) => Boolean(h.repair_event));
   const riskVals = history.map((h) => h.risk).filter((v) => typeof v === 'number' && Number.isFinite(v));
   const healthVals = history.map((h) => h.health_score).filter((v) => typeof v === 'number' && Number.isFinite(v));
   const peakRisk = riskVals.length ? Math.max(...riskVals) : null;
@@ -37,6 +38,11 @@ export default function ReplayTimeline({ history = [] }) {
         {failurePoint && (
           <button type="button" className="btn" style={{ minBlockSize: 24, padding: '2px 8px', fontSize: '0.72rem', borderColor: 'var(--crit)' }} onClick={() => setSelectedTick(failurePoint.tick)}>
             {failurePoint.pump_state === 'tripped' ? 'Trip Point' : 'Critical Point'} · t={failurePoint.tick}
+          </button>
+        )}
+        {repairPoint && (
+          <button type="button" className="btn" style={{ minBlockSize: 24, padding: '2px 8px', fontSize: '0.72rem', borderColor: 'var(--ok)' }} onClick={() => setSelectedTick(repairPoint.tick)} data-testid="timeline-repair-milestone">
+            Repair Executed · t={repairPoint.tick}
           </button>
         )}
       </div>

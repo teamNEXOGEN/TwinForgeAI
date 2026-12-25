@@ -98,6 +98,7 @@ class EngineService:
         self.playback = PlaybackState(playing=settings.autostart, speed=settings.default_speed)
         self._last_status = self.engine.current()["status"]
         self._flagged: set[str] = set()
+        self._modified_recommendation: Optional[dict[str, Any]] = None
         self._trip_logged = self.engine.current().get("pump_state") == "tripped"
 
     def run_startup_self_test(self) -> dict[str, Any]:
@@ -235,6 +236,34 @@ class EngineService:
             if q != "ok" and key not in self._flagged:
                 self._flagged.add(key)
                 self.repo.add_event("warning", f"Sensor fault detected: {k} is {q}")
+        drain_fn = getattr(self.engine, "drain_repair_executions", None)
+        if callable(drain_fn):
+            for ev in drain_fn():
+                wid = ev.get("work_order_id")
+                bh = float(ev.get("before_health") or 0.0)
+                ah = float(ev.get("after_health") or 0.0)
+                th = ev.get("twin_hour")
+                tk = ev.get("tick")
+                comp = ev.get("component") or "pump"
+                if wid is not None:
+                    self.repo.update_work_order(
+                        int(wid),
+                        "done",
+                        f"Repair completed at t={tk} ({th}h): health {bh:.0%} -> {ah:.0%}",
+                    )
+                self.repo.record_repair_execution(
+                    work_order_id=wid,
+                    episode=int(ev.get("episode", self.engine.episode)),
+                    component=comp,
+                    before_health=bh,
+                    after_health=ah,
+                    twin_hour=th,
+                    tick=int(tk or state["tick"]),
+                )
+                self.repo.add_event(
+                    "info",
+                    f"Repair executed on {comp} (WO #{wid}): health {bh:.0%} -> {ah:.0%}",
+                )
         return state
 
     def step(self) -> dict:
@@ -283,6 +312,7 @@ class EngineService:
         except ValueError as exc:
             raise ValidationFailure(str(exc)) from None
         self._flagged.clear()
+        self._modified_recommendation = None
         if severity != 1.0 or onset_offset_h != 0.0 or seed is not None:
             self.repo.add_event(
                 "info",
@@ -296,6 +326,7 @@ class EngineService:
     def reset(self) -> dict:
         state = self.engine.reset()
         self._flagged.clear()
+        self._modified_recommendation = None
         self.repo.clear_states()
         self.repo.add_event("info", "Twin reset to normal operation")
         self._last_status = state["status"]
@@ -303,9 +334,53 @@ class EngineService:
 
     # ---- analysis ----------------------------------------------------------------
     def recommendation(self) -> dict:
-        rec = self.engine.recommendation()
+        rec = dict(self.engine.recommendation())
         a = self.repo.latest_approval(self.engine.episode)
-        rec["approval"] = {"decision": a.decision, "ts": a.ts, "note": a.note, "episode": a.episode} if a else None
+        if self._modified_recommendation and self._modified_recommendation.get("episode") == self.engine.episode:
+            rec["ai_action"] = self._modified_recommendation["ai_action"]
+            rec["action"] = self._modified_recommendation["action"]
+            rec["review_status"] = "modified"
+        elif a and a.decision == "modify" and a.after_action:
+            rec["ai_action"] = a.before_action or rec.get("action")
+            rec["action"] = a.after_action
+            rec["review_status"] = "modified"
+        else:
+            rec.setdefault("ai_action", rec.get("action"))
+            rec["review_status"] = a.decision if a else "pending_engineer_review"
+
+        rec["approval"] = (
+            {
+                "id": a.id,
+                "decision": a.decision,
+                "ts": a.ts,
+                "note": a.note,
+                "user": a.user,
+                "reason": a.reason,
+                "before_action": a.before_action,
+                "after_action": a.after_action,
+                "before_health": a.before_health,
+                "after_health": a.after_health,
+                "component": a.component,
+                "work_order_id": a.work_order_id,
+                "scheduled_for_h": a.scheduled_for_h,
+                "episode": a.episode,
+            }
+            if a
+            else None
+        )
+        if a and a.work_order_id is not None:
+            wo = self.repo.get_work_order(a.work_order_id)
+            rec["work_order"] = wo.__dict__ if wo else None
+        else:
+            rec.setdefault("work_order", None)
+
+        if not rec.get("top_factors"):
+            cur = self.engine.current()
+            z_map = cur.get("z") or {}
+            rec["top_factors"] = [
+                {"name": k.replace("_", " "), "value": round(abs(float(v)), 2), "unit": "σ"}
+                for k, v in sorted(z_map.items(), key=lambda kv: abs(float(kv[1])), reverse=True)[:3]
+            ]
         return rec
 
     def whatif(self, params: dict) -> dict:
@@ -500,10 +575,172 @@ class EngineService:
     def events(self, limit: int = 100) -> list[dict]:
         return [{"ts": e.ts, "level": e.level, "message": e.message} for e in self.repo.list_events(limit)]
 
-    def approve(self, decision: str, note: str) -> dict:
-        a = self.repo.add_approval(decision, note, self.engine.episode)
-        self.repo.add_event("info", APPROVAL_TEXT[decision])
-        return {"decision": a.decision, "ts": a.ts, "note": a.note, "episode": a.episode}
+    def approve(
+        self,
+        decision: str,
+        note: str = "",
+        *,
+        user: str = "shift_engineer",
+        reason: str = "",
+        new_action: Optional[str] = None,
+        repair_in_hours: Optional[float] = None,
+    ) -> dict:
+        eff_reason = (reason or note or "").strip()
+        if decision in ("reject", "modify") and not eff_reason:
+            raise ValidationFailure(f"A non-empty reason is required to {decision} a recommendation")
+
+        rec = self.recommendation()
+        before_action = str(rec.get("ai_action") or rec.get("action") or "")
+        target_comp = rec.get("component") or "pump"
+
+        get_hp = getattr(self.engine, "get_component_health", None)
+        before_health = float(get_hp(target_comp)) if callable(get_hp) else float(self.engine.current().get("health_score", 1.0))
+
+        after_action = before_action
+        if decision == "modify":
+            if not (new_action and str(new_action).strip()):
+                raise ValidationFailure("A target action ('new_action') is required when modifying a recommendation")
+            after_action = str(new_action).strip()
+            # Keep AI/ML human review validation intact when an AI/ML action enum is selected
+            try:
+                from twinforge.decide import VALID_ACTIONS, modify_recommendation  # type: ignore
+
+                if after_action in VALID_ACTIONS:
+                    modify_recommendation(
+                        {"action": before_action},
+                        new_action=after_action,
+                        reviewer=user or "shift_engineer",
+                        reason=eff_reason,
+                    )
+            except ImportError:
+                pass
+            self._modified_recommendation = {
+                "episode": self.engine.episode,
+                "ai_action": before_action,
+                "action": after_action,
+            }
+
+        wo = None
+        after_health: Optional[float] = None
+        scheduled_for_h: Optional[float] = None
+        should_schedule = (decision == "approve") or (
+            decision == "modify" and after_action.upper() not in ("CONTINUE_OPERATION", "DEFER")
+        )
+        if should_schedule:
+            if repair_in_hours is not None:
+                sched_delay_h = float(repair_in_hours)
+            elif after_action == "REDUCE_LOAD_AND_REPAIR_NOW":
+                sched_delay_h = 0.0
+            elif rec.get("optimal_repair_at_h") is not None:
+                sched_delay_h = float(rec["optimal_repair_at_h"])
+            else:
+                sched_delay_h = 2.0
+
+            priority = "urgent" if rec.get("urgency") == "critical" or after_action == "REDUCE_LOAD_AND_REPAIR_NOW" else "high"
+            wo = self.repo.add_work_order(
+                target_comp,
+                after_action,
+                priority,
+                sched_delay_h,
+                f"[{decision} by {user}] {eff_reason or 'Approved for scheduled execution'}",
+            )
+            sched_fn = getattr(self.engine, "schedule_repair", None)
+            if callable(sched_fn):
+                sched_res = sched_fn(target_comp, after_action, sched_delay_h, wo.id)
+                scheduled_for_h = sched_res.get("scheduled_for_h")
+                if sched_res.get("executed_immediately"):
+                    after_health = sched_res.get("after_health")
+                    self.repo.update_work_order(
+                        wo.id,
+                        "done",
+                        f"Executed immediately ({decision} by {user}): health {before_health:.0%} -> {float(after_health or 1.0):.0%}",
+                    )
+                    self.repo.record_repair_execution(
+                        work_order_id=wo.id,
+                        episode=self.engine.episode,
+                        component=target_comp,
+                        before_health=before_health,
+                        after_health=after_health,
+                        twin_hour=sched_res.get("twin_hour"),
+                        tick=int(sched_res.get("tick") or self.engine.current()["tick"]),
+                    )
+                    # Drain duplicate immediate execution record cleanly
+                    if hasattr(self.engine, "drain_repair_executions"):
+                        self.engine.drain_repair_executions()
+                    self._last_status = self.engine.current()["status"]
+                    self.repo.add_event(
+                        "info",
+                        f"{APPROVAL_TEXT[decision]} — immediate repair executed on {target_comp} (WO #{wo.id}): health {before_health:.0%} -> {float(after_health or 1.0):.0%}",
+                    )
+                else:
+                    self.repo.update_work_order(
+                        wo.id,
+                        "scheduled",
+                        f"Scheduled at twin hour {scheduled_for_h}h ({decision} by {user})",
+                    )
+                    self.repo.add_event(
+                        "info",
+                        f"{APPROVAL_TEXT[decision]} — scheduled {after_action} on {target_comp} in {sched_delay_h:.1f}h (WO #{wo.id})",
+                    )
+            else:
+                self.repo.add_event("info", f"{APPROVAL_TEXT[decision]} — work order #{wo.id} created")
+        else:
+            after_health = before_health
+            self.repo.add_event("info", f"{APPROVAL_TEXT[decision]} ({user}): {eff_reason}")
+
+        a = self.repo.add_approval(
+            decision,
+            eff_reason,
+            self.engine.episode,
+            user=user or "shift_engineer",
+            reason=eff_reason,
+            before_action=before_action,
+            after_action=after_action,
+            before_health=round(before_health, 4),
+            after_health=round(after_health, 4) if after_health is not None else None,
+            component=target_comp,
+            work_order_id=wo.id if wo else None,
+            scheduled_for_h=scheduled_for_h,
+        )
+        return {
+            "id": a.id,
+            "decision": a.decision,
+            "ts": a.ts,
+            "note": a.note,
+            "user": a.user,
+            "reason": a.reason,
+            "before_action": a.before_action,
+            "after_action": a.after_action,
+            "before_health": a.before_health,
+            "after_health": a.after_health,
+            "component": a.component,
+            "work_order_id": a.work_order_id,
+            "scheduled_for_h": a.scheduled_for_h,
+            "episode": a.episode,
+        }
+
+    def audit_export(self, limit: int = 500) -> list[dict[str, Any]]:
+        """Return append-only list of all human-review decisions with before/after context."""
+        rows = self.repo.list_approvals(limit=limit)
+        return [
+            {
+                "id": r.id,
+                "decision": r.decision,
+                "ts": r.ts,
+                "note": r.note,
+                "user": r.user,
+                "reason": r.reason,
+                "before_action": r.before_action,
+                "after_action": r.after_action,
+                "before_health": r.before_health,
+                "after_health": r.after_health,
+                "component": r.component,
+                "work_order_id": r.work_order_id,
+                "scheduled_for_h": r.scheduled_for_h,
+                "episode": r.episode,
+            }
+            for r in rows
+        ]
 
     def maintenance_from_recommendation(self) -> Any:
         rec = self.engine.recommendation()

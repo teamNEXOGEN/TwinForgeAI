@@ -13,6 +13,7 @@ from .human_review import (
     VALID_REVIEW_STATUSES,
     apply_human_review,
     approve_recommendation,
+    build_audit_record,
     modify_recommendation,
     reject_recommendation,
 )
@@ -44,6 +45,7 @@ __all__ = [
     "VALID_REVIEW_STATUSES",
     "apply_human_review",
     "approve_recommendation",
+    "build_audit_record",
     "build_reasons",
     "compare_maintenance_policies",
     "evaluate_action_rules",

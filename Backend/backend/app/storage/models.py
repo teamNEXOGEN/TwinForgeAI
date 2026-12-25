@@ -18,6 +18,16 @@ class ApprovalRow:
     decision: str
     note: str
     episode: int
+    id: int = 0
+    user: str = "shift_engineer"
+    reason: str = ""
+    before_action: str = ""
+    after_action: str = ""
+    before_health: Optional[float] = None
+    after_health: Optional[float] = None
+    component: Optional[str] = None
+    work_order_id: Optional[int] = None
+    scheduled_for_h: Optional[float] = None
 
 
 @dataclass(frozen=True)

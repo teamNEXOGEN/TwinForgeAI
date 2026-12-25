@@ -25,6 +25,23 @@ class Database:
     def init_schema(self) -> None:
         with self._lock:
             self._conn.executescript(_SCHEMA.read_text(encoding="utf-8"))
+            existing = {
+                r["name"] for r in self._conn.execute("PRAGMA table_info(approvals)").fetchall()
+            }
+            migrations = [
+                ("user", "TEXT NOT NULL DEFAULT 'shift_engineer'"),
+                ("reason", "TEXT NOT NULL DEFAULT ''"),
+                ("before_action", "TEXT NOT NULL DEFAULT ''"),
+                ("after_action", "TEXT NOT NULL DEFAULT ''"),
+                ("before_health", "REAL"),
+                ("after_health", "REAL"),
+                ("component", "TEXT"),
+                ("work_order_id", "INTEGER"),
+                ("scheduled_for_h", "REAL"),
+            ]
+            for col, col_def in migrations:
+                if col not in existing:
+                    self._conn.execute(f"ALTER TABLE approvals ADD COLUMN {col} {col_def}")
             self._conn.commit()
 
     def execute(self, sql: str, params: Iterable[Any] = ()) -> int:
