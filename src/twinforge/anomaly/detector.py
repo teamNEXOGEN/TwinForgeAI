@@ -10,9 +10,11 @@ import numpy as np
 import pandas as pd
 
 try:
+    from scipy.signal import lfilter as _lfilter
     from scipy.stats import chi2 as _chi2_dist
 except Exception:  # pragma: no cover
     _chi2_dist = None
+    _lfilter = None
 
 from .causal import trace_causal_fault
 from .failure_rules import match_failure_modes
@@ -65,9 +67,17 @@ def causal_ewma(
     clip_lim = float(innovation_clip) if innovation_clip is not None else None
     arr = z_raw.to_numpy(dtype=float)
     n_rows, n_cols = arr.shape
+    if n_rows == 0 or n_cols == 0:
+        return pd.DataFrame(np.empty_like(arr), index=z_raw.index, columns=z_raw.columns)
+
+    has_nan = bool(np.isnan(arr).any())
+    if not has_nan and _lfilter is not None:
+        clipped = np.clip(arr, -clip_lim, clip_lim) if (clip_lim is not None and clip_lim > 0.0) else arr
+        out = _lfilter([lam], [1.0, -(1.0 - lam)], clipped, axis=0) / scale
+        return pd.DataFrame(out, index=z_raw.index, columns=z_raw.columns)
+
     out = np.full((n_rows, n_cols), np.nan, dtype=float)
     state = np.zeros(n_cols, dtype=float)
-    has_seen = np.zeros(n_cols, dtype=bool)
 
     for t in range(n_rows):
         row = arr[t]
@@ -76,7 +86,6 @@ def causal_ewma(
             if np.isnan(val):
                 state[j] *= 1.0 - lam
                 continue
-            has_seen[j] = True
             v = float(val)
             if clip_lim is not None and clip_lim > 0.0:
                 if v > clip_lim:
@@ -309,27 +318,38 @@ def _score_mahalanobis(
         cs_sub = zcs_arr[:, idxs]
         vol_sub = zv_arr[:, idxs]
 
-        # Valid mask follows unmasked signals (NaN indicates missing/masked sensor)
         valid_mask = ~np.isnan(ew_sub)
-        valid_count = np.sum(valid_mask, axis=1)
-        scores_comp = np.full(n_rows, np.nan, dtype=float)
-
-        # Blend EWMA magnitude with trailing median when both are finite so sustained jumps + small ramps respond cleanly
         blended = np.where(
             valid_mask & ~np.isnan(med_sub),
             np.where(np.abs(ew_sub) >= np.abs(med_sub), ew_sub, med_sub),
             np.where(valid_mask, ew_sub, 0.0),
         )
 
-        # Compute Mahalanobis D^2 grouped by identical missingness pattern
-        unique_patterns: dict[tuple[int, ...], list[int]] = {}
-        for t in range(n_rows):
-            if valid_count[t] == 0:
-                continue
-            pat = tuple(i for i, ok in enumerate(valid_mask[t]) if ok)
-            unique_patterns.setdefault(pat, []).append(t)
+        # Fast vectorized grouping by missingness bitmask (O(1) NumPy work for no-NaN slices)
+        if bool(valid_mask.all()):
+            sub_sigs = tuple(comp_sigs)
+            if sub_sigs not in prec_cache:
+                p_mat = _extract_submatrix_precision(
+                    sub_sigs, cov_signals, precision_matrix, covariance_matrix
+                )
+                c_thr = chi2_threshold(len(sub_sigs), target_false_alarm_rate=target_far)
+                prec_cache[sub_sigs] = (p_mat, c_thr)
+            p_mat, c_thr = prec_cache[sub_sigs]
+            d2 = np.maximum(0.0, np.einsum("ti,ij,tj->t", blended, p_mat, blended))
+            s_maha = z_alert * np.sqrt(d2 / max(c_thr, 1e-9))
+            cs_max = np.max(np.where(np.isnan(cs_sub), 0.0, cs_sub), axis=1)
+            vol_max = np.max(np.where(np.isnan(vol_sub), 0.0, vol_sub), axis=1)
+            out_cols[comp] = np.maximum(s_maha, np.maximum(cs_max, vol_max))
+            continue
 
-        for pat, row_indices in unique_patterns.items():
+        scores_comp = np.full(n_rows, np.nan, dtype=float)
+        bit_weights = (1 << np.arange(len(comp_sigs), dtype=np.int64))
+        bitmasks = valid_mask.astype(np.int64) @ bit_weights
+        for bitmask in np.unique(bitmasks):
+            if bitmask == 0:
+                continue
+            pat = tuple(i for i in range(len(comp_sigs)) if (int(bitmask) >> i) & 1)
+            row_idx_arr = np.flatnonzero(bitmasks == bitmask)
             sub_sigs = tuple(comp_sigs[i] for i in pat)
             if sub_sigs not in prec_cache:
                 p_mat = _extract_submatrix_precision(
@@ -339,13 +359,10 @@ def _score_mahalanobis(
                 prec_cache[sub_sigs] = (p_mat, c_thr)
             p_mat, c_thr = prec_cache[sub_sigs]
 
-            row_idx_arr = np.asarray(row_indices, dtype=int)
             vec = blended[np.ix_(row_idx_arr, list(pat))]
             d2 = np.maximum(0.0, np.einsum("ti,ij,tj->t", vec, p_mat, vec))
-            # Scale D^2 relative to chi2(df, 1 - alpha) so score > z_alert <=> D^2 > chi2 threshold
             s_maha = z_alert * np.sqrt(d2 / max(c_thr, 1e-9))
 
-            # Univariate CUSUM + volatility safety net for persistent single-signal shifts or jitter
             cs_max = np.max(np.where(np.isnan(cs_sub[np.ix_(row_idx_arr, list(pat))]), 0.0, cs_sub[np.ix_(row_idx_arr, list(pat))]), axis=1)
             vol_max = np.max(np.where(np.isnan(vol_sub[np.ix_(row_idx_arr, list(pat))]), 0.0, vol_sub[np.ix_(row_idx_arr, list(pat))]), axis=1)
             scores_comp[row_idx_arr] = np.maximum(s_maha, np.maximum(cs_max, vol_max))

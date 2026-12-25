@@ -187,7 +187,7 @@ class Engine:
                 raw_flags.get(sig, "ok") == "ok"
                 and z_cur is not None
                 and not pd.isna(z_cur)
-                and abs(float(z_cur)) >= 1.5
+                and abs(float(z_cur)) >= 1.25
             ):
                 s_blocks = (
                     resid[sig]
@@ -220,7 +220,7 @@ class Engine:
             signed_z=raw_signed_z,
             quality_flags=raw_flags,
             spike_flags=latest_spikes,
-            z_threshold=1.5 if pre_active else 3.0,
+            z_threshold=1.25 if pre_active else 3.0,
             z_std=z_std_raw,
             drift_signals=drift_signals,
         )
