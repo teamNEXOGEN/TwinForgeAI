@@ -63,8 +63,11 @@ class TestWhatIfUnified(unittest.TestCase):
             self.assertLessEqual(band["risk"]["min"], band["risk"]["baseline"])
             self.assertLessEqual(band["risk"]["baseline"], band["risk"]["max"])
             self.assertTrue(any("Monte Carlo" in a for a in res["assumptions"]))
+            self.assertTrue(all(pt["risk_min"] <= pt["scenario_risk"] <= pt["risk_max"] for pt in res["trajectory"]))
+            self.assertIsNotNone(res["optimizer_curve"])
+            self.assertGreaterEqual(len(res["optimizer_curve"]["points"]), 10)
 
-            # 3. Repair at horizon reduces risk vs unrepaired counterfactual
+            # 3. Repair at horizon reduces risk vs unrepaired counterfactual and places chosen point on optimizer curve
             rep = whatif_route(
                 WhatIfRequest(
                     load_delta_pct=25,
@@ -76,6 +79,8 @@ class TestWhatIfUnified(unittest.TestCase):
             WhatIfResponse(**rep)
             self.assertLess(rep["result"]["risk"], res["result"]["risk"])
             self.assertEqual(rep["inputs"]["repair_at_h"], 12.0)
+            self.assertEqual(rep["optimizer_curve"]["chosen_repair_at_h"], 12)
+            self.assertTrue(any(pt["repair_at_h"] == 12 for pt in rep["optimizer_curve"]["points"]))
 
             # 4. Delaying maintenance past RUL raises risk above 0.9 with critical guidance
             for _ in range(30):

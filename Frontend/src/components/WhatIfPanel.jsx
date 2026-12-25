@@ -225,7 +225,7 @@ export default function WhatIfPanel({ onRun, loading = false, error = null }) {
       </div>
 
       {/* Target subsystem, sensor stress, and optional maintenance postponement */}
-      <div className="grid cols-3" style={{ gap: 10, marginTop: 4 }}>
+      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginTop: 4 }}>
         <label className="field" htmlFor={compId}>
           <span>Target component</span>
           <select id={compId} aria-label="Target component" className="input-text" value={v.component} onChange={setStr('component')}>
