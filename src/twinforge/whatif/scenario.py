@@ -759,12 +759,47 @@ def simulate_counterfactual(
         )
 
     # 15-day cumulative Monte Carlo probability trajectory P(failure before horizon + d*24)
+    # including per-day sensitivity envelope across load_exponent in {2,3,4} x ambient_rate in {0.01,0.02,0.03}.
     shift = (
         _logit(float(risk0)) - _logit(base_p_raw)
         if (risk0 is not None and 0.002 < float(risk0) < 0.998 and 0.002 < base_p_raw < 0.998)
         else 0.0
     )
     sensor_pen = 0.08 if sensor_fault != "none" else 0.0
+
+    def _map_prob(p_raw_val: float, post_repair: bool = False) -> float:
+        pen = (0.25 * sensor_pen) if post_repair else sensor_pen
+        if post_repair:
+            return _clamp(p_raw_val + pen, 0.0, 1.0)
+        if p_raw_val >= 0.999:
+            return _clamp(p_raw_val + pen, 0.0, 1.0)
+        if shift != 0.0:
+            return _clamp(_sigmoid(_logit(p_raw_val) + shift) + pen, 0.0, 1.0)
+        return _clamp(p_raw_val + pen, 0.0, 1.0)
+
+    sens_draws: list[np.ndarray] = []
+    if not no_change:
+        for p_exp in SENSITIVITY_LOAD_EXPONENTS:
+            for amb_r in SENSITIVITY_AMBIENT_RATES:
+                sens_draws.append(
+                    sample_failure_times(
+                        current_index=idx0,
+                        rate_per_h=rate_per_h,
+                        rul_h=rul_h,
+                        rul_low_h=rul_low_h,
+                        rul_high_h=rul_high_h,
+                        risk_in_horizon=risk0,
+                        horizon_h=horizon_h,
+                        load_factor=load_factor,
+                        ambient_delta=amb_delta,
+                        extra_damage=extra_dmg,
+                        load_exponent=float(p_exp),
+                        ambient_rate_per_degC=float(amb_r),
+                        n_draws=n_draws,
+                        seed=seed,
+                    )
+                )
+
     traj: list[dict[str, Any]] = []
     for d in range(15):
         t_b = horizon_h + float(d) * 24.0
@@ -780,23 +815,89 @@ def simulate_counterfactual(
 
         if no_change:
             s_r = b_r
+            r_lo = s_r
+            r_hi = s_r
         else:
             t_s = horizon_h + (delay_d + float(d)) * 24.0
+            post_rep = bool(rep_h is not None and float(d) * 24.0 >= rep_h)
             ps_raw = mc_failure_probability_before(
                 t_s,
                 repair_at_h=rep_h,
                 failure_times=mod_draws,
             )
-            if rep_h is not None and float(d) * 24.0 >= rep_h:
-                s_r = _clamp(ps_raw + 0.25 * sensor_pen, 0.0, 1.0)
-            elif ps_raw >= 0.999:
-                s_r = _clamp(ps_raw + sensor_pen, 0.0, 1.0)
-            elif shift != 0.0:
-                s_r = _clamp(_sigmoid(_logit(ps_raw) + shift) + sensor_pen, 0.0, 1.0)
-            else:
-                s_r = _clamp(ps_raw + sensor_pen, 0.0, 1.0)
+            s_r = _map_prob(ps_raw, post_repair=post_rep)
+            env_vals = [
+                _map_prob(
+                    mc_failure_probability_before(
+                        t_s,
+                        repair_at_h=rep_h,
+                        failure_times=sd,
+                    ),
+                    post_repair=post_rep,
+                )
+                for sd in sens_draws
+            ] + [s_r]
+            r_lo = min(env_vals)
+            r_hi = max(env_vals)
 
-        traj.append({"day": d, "baseline_risk": round(b_r, 3), "scenario_risk": round(s_r, 3)})
+        traj.append(
+            {
+                "day": d,
+                "baseline_risk": round(b_r, 3),
+                "scenario_risk": round(s_r, 3),
+                "risk_min": round(r_lo, 3),
+                "risk_max": round(r_hi, 3),
+            }
+        )
+
+    # Optimizer cost vs repair time curve under counterfactual conditions
+    lead_time_h = float(maint.get("lead_time_h", 12))
+    rep_chosen_int = int(round(rep_h)) if rep_h is not None else None
+    max_opt_h = max(72, rep_chosen_int if (rep_chosen_int is not None and rep_chosen_int <= 168) else 72)
+    cand_hours = sorted(
+        set(range(0, 73, 4))
+        | ({rep_chosen_int} if rep_chosen_int is not None and rep_chosen_int <= 168 else set())
+        | ({max_opt_h} if max_opt_h > 72 else set())
+    )
+    eff_idx0 = min(1.0, max(0.0, idx0 + extra_dmg))
+    curve_points: list[dict[str, Any]] = []
+    med_mod_rul = float(np.median(mod_draws)) if eff_idx0 < 1.0 else 0.0
+    for h_cand in cand_hours:
+        p_fail_c = mc_failure_probability_before(float(h_cand), failure_times=mod_draws)
+        eff_p_c = 1.0 if eff_idx0 >= 1.0 else p_fail_c
+        exp_cost_c = planned_usd + eff_p_c * failure_usd
+        exp_dt_c = planned_dt + eff_p_c * (failure_dt - planned_dt)
+        within_lead = float(h_cand) < lead_time_h
+        failed_flag = bool(eff_idx0 >= 1.0 or h_cand >= med_mod_rul or eff_p_c >= 0.95)
+        curve_points.append(
+            {
+                "repair_at_h": int(h_cand),
+                "expected_cost_usd": int(round(exp_cost_c)),
+                "expected_downtime_h": round(exp_dt_c, 1),
+                "failure_probability": round(eff_p_c, 4),
+                "within_lead_time": within_lead,
+                "_failed": failed_flag,
+            }
+        )
+
+    feasible_pts = (
+        [pt for pt in curve_points if not pt["within_lead_time"]]
+        if med_mod_rul > lead_time_h
+        else curve_points
+    ) or curve_points
+    opt_pt = min(
+        feasible_pts,
+        key=lambda pt: (pt["_failed"], pt["expected_cost_usd"], pt["repair_at_h"]),
+    )
+    for pt in curve_points:
+        pt.pop("_failed", None)
+
+    optimizer_curve = {
+        "optimal_repair_at_h": int(opt_pt["repair_at_h"]),
+        "chosen_repair_at_h": rep_chosen_int,
+        "lead_time_h": lead_time_h,
+        "points": curve_points,
+    }
 
     sensitivity_band = run_sensitivity(
         snapshot=snapshot,
@@ -867,6 +968,7 @@ def simulate_counterfactual(
         "factors": factors,
         "trajectory": traj,
         "sensitivity_band": sensitivity_band,
+        "optimizer_curve": optimizer_curve,
         "hours_to_limit": sim_mod["hours_to_limit"],
         "peak_index": sim_mod["peak_index"],
         "index_path": sim_mod["index_path"],

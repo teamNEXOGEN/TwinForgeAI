@@ -32,6 +32,23 @@ class TrajectoryPoint(BaseModel):
     day: int
     baseline_risk: float
     scenario_risk: float
+    risk_min: Optional[float] = None
+    risk_max: Optional[float] = None
+
+
+class OptimizerCurvePoint(BaseModel):
+    repair_at_h: int
+    expected_cost_usd: int
+    expected_downtime_h: float
+    failure_probability: float
+    within_lead_time: bool = False
+
+
+class OptimizerCurve(BaseModel):
+    optimal_repair_at_h: int
+    chosen_repair_at_h: Optional[int] = None
+    lead_time_h: float = 12.0
+    points: list[OptimizerCurvePoint] = []
 
 
 class SensitivityRange(BaseModel):
@@ -76,6 +93,7 @@ class WhatIfResponse(BaseModel):
     factors: list[WhatIfFactor]
     trajectory: list[TrajectoryPoint]
     sensitivity_band: Optional[SensitivityBand] = None
+    optimizer_curve: Optional[OptimizerCurve] = None
     extrapolating: bool = False
     assumptions: list[str] = []
     compute_ms: float

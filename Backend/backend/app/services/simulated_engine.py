@@ -742,6 +742,7 @@ class SimulatedEngine:
                 "factors": sim["factors"],
                 "trajectory": sim["trajectory"],
                 "sensitivity_band": sim["sensitivity_band"],
+                "optimizer_curve": sim["optimizer_curve"],
                 "extrapolating": sim["extrapolating"],
                 "assumptions": sim["assumptions"],
                 "compute_ms": round((time.perf_counter() - t0) * 1000, 3),

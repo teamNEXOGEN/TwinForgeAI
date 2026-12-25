@@ -24,7 +24,8 @@ async function request(path, options = {}) {
   return res.json();
 }
 
-const post = (path, body) => request(path, { method: 'POST', body: JSON.stringify(body ?? {}) });
+const post = (path, body, options = {}) =>
+  request(path, { method: 'POST', body: JSON.stringify(body ?? {}), ...options });
 
 export const api = {
   health: () => request('/api/health'),
@@ -49,7 +50,7 @@ export const api = {
   getMaintenanceHistory: () => request('/api/maintenance/history'),
   updateWorkOrder: (id, body) => request(`/api/maintenance/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   createWorkOrderFromRecommendation: () => post('/api/maintenance/from-recommendation', {}),
-  runWhatIf: (params) => post('/api/whatif', params),
+  runWhatIf: (params, options) => post('/api/whatif', params, options),
   injectScenario: (scenario) => post('/api/scenarios/inject', { scenario }),
   replay: (action, body) => post(`/api/replay/${action}`, body),
   submitApproval: (decision, note = '') => post('/api/approval', { decision, note }),
