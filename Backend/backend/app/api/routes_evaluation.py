@@ -81,6 +81,8 @@ def _assemble_benchmark_payload(root: Path) -> dict[str, Any]:
         "localization": "fault_localization_accuracy.json",
         "latency": "latency_benchmark.json",
         "robustness": "metrics_robustness.json",
+        "ood_evaluation": "metrics_ood.json",
+        "public_bearing": "metrics_public_bearing.json",
     }
     payload: dict[str, Any] = {}
     files_loaded: dict[str, bool] = {}
