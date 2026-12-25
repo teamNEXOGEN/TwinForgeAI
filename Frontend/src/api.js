@@ -77,6 +77,8 @@ export const api = {
   getTrainingReport: () => request('/api/evaluation/training-report'),
   runStressTests: () => post('/api/evaluation/stress-tests', {}),
   getHistoricalReplay: () => request('/api/evaluation/historical-replay'),
+  getHistoricalFailures: () => request('/api/replay/historical'),
+  getHistoricalFailureReplay: (id) => request(`/api/replay/historical/${encodeURIComponent(id)}`),
   getRulVsTruth: () => request('/api/evaluation/rul-vs-truth'),
   getGraph: () => request('/api/graph'),
   getScenarios: (includeExtended = true) => request(`/api/scenarios${includeExtended ? '?include_extended=true' : ''}`),

@@ -1,9 +1,14 @@
 # Detection, degradation, and what-if lever thresholds
 
 anomaly:
-  z_alert: 4.0
-  persist: 4
+  method: mahalanobis
   smooth: 10
+  persist: 4
+  z_alert: 4.0
+  target_false_alarm_rate: 3.0e-5
+  ewma_alpha: 0.15
+  cusum_k: 0.5
+  arl_target: 10000
   stuck_count: 8
   signature_z_threshold: 2.0
   steady_z_threshold: 1.5

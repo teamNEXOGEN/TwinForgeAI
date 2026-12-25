@@ -113,9 +113,14 @@ components:
     feeds: [impeller]
 
 anomaly:
+  method: mahalanobis
   z_alert: 4.0
   persist: 4
   smooth: 10
+  target_false_alarm_rate: 3.0e-5
+  ewma_alpha: 0.15
+  cusum_k: 0.5
+  arl_target: 10000
   stuck_count: 8
 
 predict:

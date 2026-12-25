@@ -1,12 +1,18 @@
-"""Residual-based anomaly scoring with persistence and causal trailing windows."""
+"""Residual-based anomaly scoring with Ledoit-Wolf Mahalanobis, EWMA/CUSUM, and ARL calibration."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+import math
 from typing import Any
 
 import numpy as np
 import pandas as pd
+
+try:
+    from scipy.stats import chi2 as _chi2_dist
+except Exception:  # pragma: no cover
+    _chi2_dist = None
 
 from .causal import trace_causal_fault
 from .failure_rules import match_failure_modes
@@ -28,6 +34,58 @@ def _effective_sigma(
             base = max(base, op_floor)
         vals[col] = base
     return pd.Series(vals, dtype=float)
+
+
+def chi2_threshold(df: int, target_false_alarm_rate: float = 3.0e-5) -> float:
+    """Compute the exact chi-square quantile for dimension `df` and false-alarm rate."""
+    dof = max(1, int(df))
+    far = min(max(float(target_false_alarm_rate), 1e-12), 0.25)
+    if _chi2_dist is not None:
+        return float(_chi2_dist.ppf(1.0 - far, df=dof))
+    # Wilson-Hilferty normal approximation fallback if scipy is unavailable
+    z_a = math.sqrt(2.0 * math.log(1.0 / far))
+    t = 1.0 - 2.0 / (9.0 * dof) + z_a * math.sqrt(2.0 / (9.0 * dof))
+    return float(dof * max(0.1, t) ** 3)
+
+
+def causal_ewma(
+    z_raw: pd.DataFrame,
+    alpha: float = 0.15,
+    adjust_std: bool = True,
+    innovation_clip: float = 6.0,
+) -> pd.DataFrame:
+    """Strictly causal EWMA on per-signal standardized residuals for small persistent shifts.
+
+    Missing values (`NaN`) decay state toward zero while keeping missing output entries NaN.
+    `innovation_clip` bounds single-step outliers so isolated spikes cannot hold state elevated
+    for multiple samples, while sustained small/medium shifts accumulate cleanly.
+    """
+    lam = min(max(float(alpha), 1e-3), 1.0)
+    scale = math.sqrt(lam / (2.0 - lam)) if adjust_std else 1.0
+    clip_lim = float(innovation_clip) if innovation_clip is not None else None
+    arr = z_raw.to_numpy(dtype=float)
+    n_rows, n_cols = arr.shape
+    out = np.full((n_rows, n_cols), np.nan, dtype=float)
+    state = np.zeros(n_cols, dtype=float)
+    has_seen = np.zeros(n_cols, dtype=bool)
+
+    for t in range(n_rows):
+        row = arr[t]
+        for j in range(n_cols):
+            val = row[j]
+            if np.isnan(val):
+                state[j] *= 1.0 - lam
+                continue
+            has_seen[j] = True
+            v = float(val)
+            if clip_lim is not None and clip_lim > 0.0:
+                if v > clip_lim:
+                    v = clip_lim
+                elif v < -clip_lim:
+                    v = -clip_lim
+            state[j] = lam * v + (1.0 - lam) * state[j]
+            out[t, j] = state[j] / scale
+    return pd.DataFrame(out, index=z_raw.index, columns=z_raw.columns)
 
 
 def causal_cusum(
@@ -65,6 +123,41 @@ def causal_cusum(
     return pd.DataFrame(np.asarray(out_rows, dtype=float), index=z_smooth.index, columns=z_smooth.columns)
 
 
+def causal_two_sided_cusum(
+    z_raw: pd.DataFrame,
+    k: float = 0.5,
+    gain: float = 0.14,
+    cap: float = 8.0,
+    innovation_clip: float = 6.0,
+) -> pd.DataFrame:
+    """Two-sided per-signal tabular CUSUM on standardized residuals for small sustained shifts."""
+    k_f = float(k)
+    gain_f = float(gain)
+    cap_f = float(cap)
+    clip_lim = float(innovation_clip) if innovation_clip is not None else None
+    arr = z_raw.to_numpy(dtype=float)
+    n_rows, n_cols = arr.shape
+    out = np.full((n_rows, n_cols), np.nan, dtype=float)
+    pos = np.zeros(n_cols, dtype=float)
+    neg = np.zeros(n_cols, dtype=float)
+
+    for t in range(n_rows):
+        row = arr[t]
+        for j in range(n_cols):
+            val = row[j]
+            if np.isnan(val):
+                pos[j] = max(0.0, pos[j] - 0.5 * k_f)
+                neg[j] = max(0.0, neg[j] - 0.5 * k_f)
+                continue
+            v = float(val)
+            if clip_lim is not None and clip_lim > 0.0:
+                v = max(-clip_lim, min(clip_lim, v))
+            pos[j] = min(cap_f, max(0.0, pos[j] + gain_f * (v - k_f)))
+            neg[j] = min(cap_f, max(0.0, neg[j] + gain_f * (-v - k_f)))
+            out[t, j] = max(pos[j], neg[j])
+    return pd.DataFrame(out, index=z_raw.index, columns=z_raw.columns)
+
+
 def mask_residuals(
     residuals: pd.DataFrame,
     masked_signals: Sequence[str] | set[str] | None = None,
@@ -80,20 +173,42 @@ def mask_residuals(
     return out
 
 
-def score(
+def _extract_submatrix_precision(
+    target_signals: Sequence[str],
+    cov_signals: Sequence[str] | None,
+    precision_matrix: np.ndarray | None,
+    covariance_matrix: np.ndarray | None,
+) -> np.ndarray:
+    """Return marginal precision matrix Sigma_{S,S}^{-1} for `target_signals`, falling back to I."""
+    p = len(target_signals)
+    if p == 0:
+        return np.zeros((0, 0), dtype=float)
+    if not cov_signals or not all(s in cov_signals for s in target_signals):
+        return np.eye(p, dtype=float)
+
+    cov = covariance_matrix
+    if cov is None and precision_matrix is not None:
+        try:
+            cov = np.linalg.pinv(np.asarray(precision_matrix, dtype=float))
+        except np.linalg.LinAlgError:
+            cov = None
+    if cov is None:
+        return np.eye(p, dtype=float)
+
+    idxs = [list(cov_signals).index(s) for s in target_signals]
+    sub_cov = np.asarray(cov, dtype=float)[np.ix_(idxs, idxs)]
+    try:
+        return np.linalg.inv(sub_cov + 1e-6 * np.eye(p))
+    except np.linalg.LinAlgError:
+        return np.linalg.pinv(sub_cov)
+
+
+def _score_l2_legacy(
     residuals: pd.DataFrame,
     sigma: Mapping[str, float],
     profile: Mapping[str, Any],
-    masked_signals: Sequence[str] | set[str] | None = None,
 ) -> pd.DataFrame:
-    """Compute per-component multivariate + causal CUSUM trailing anomaly scores.
-
-    Combines univariate peak |z|, bounded causal CUSUM accumulation (k=0.5s), and
-    a calibrated multivariate L2 energy score across a component's signals so small
-    correlated or persistent slow deviations are detected early while remaining causal.
-    Faulty sensors supplied via `masked_signals` are masked to NaN before scoring.
-    """
-    residuals = mask_residuals(residuals, masked_signals)
+    """Legacy L2 residual energy + coarse CUSUM scorer retained for ablation comparison."""
     cfg = profile["anomaly"]
     smooth = max(1, int(cfg.get("smooth", 15)))
     min_periods = min(5, smooth)
@@ -106,8 +221,6 @@ def score(
     z_raw = residuals[sig_names] / sigma_series
     z = z_raw.rolling(smooth, min_periods=min_periods).median()
     z_cusum = causal_cusum(z)
-    # Causal excess volatility catches oscillatory faults (coupling looseness, cavitation jitter)
-    # while staying near zero under steady or smoothly varying healthy loads.
     z_vol = (z_raw.rolling(smooth, min_periods=min_periods).std().fillna(0.0) - 2.4).clip(lower=0.0) * 1.4
 
     z_arr = z.to_numpy(dtype=float)
@@ -142,6 +255,202 @@ def score(
         else:
             out_cols[comp] = z_uni
     return pd.DataFrame(out_cols, index=residuals.index)
+
+
+def _score_mahalanobis(
+    residuals: pd.DataFrame,
+    sigma: Mapping[str, float],
+    profile: Mapping[str, Any],
+    *,
+    precision_matrix: np.ndarray | None = None,
+    cov_signals: Sequence[str] | None = None,
+    covariance_matrix: np.ndarray | None = None,
+) -> pd.DataFrame:
+    """Ledoit-Wolf Mahalanobis + chi-square threshold + per-signal EWMA/CUSUM scorer."""
+    cfg = profile["anomaly"]
+    smooth = max(1, int(cfg.get("smooth", 10)))
+    min_periods = min(5, smooth)
+    z_alert = float(cfg.get("z_alert", 4.0))
+    target_far = float(cfg.get("target_false_alarm_rate", 3.0e-5))
+    ewma_alpha = float(cfg.get("ewma_alpha", 0.15))
+    cusum_k = float(cfg.get("cusum_k", 0.5))
+
+    sig_names = [col for col in residuals.columns if col in sigma]
+    if not sig_names:
+        raise ValueError("residuals and sigma share no common signal columns")
+
+    sigma_series = _effective_sigma(sig_names, sigma, profile=profile)
+    z_raw = residuals[sig_names] / sigma_series
+    z_ewma = causal_ewma(z_raw, alpha=ewma_alpha, adjust_std=True, innovation_clip=6.0)
+    z_cusum = causal_two_sided_cusum(z_raw, k=cusum_k, gain=0.14, cap=8.0, innovation_clip=6.0)
+    z_med = z_raw.rolling(smooth, min_periods=min_periods).median()
+    # Combine EWMA (sensitive to small sustained shifts) with excess volatility for jitter faults
+    z_vol = (z_raw.rolling(smooth, min_periods=min_periods).std().fillna(0.0) - 2.4).clip(lower=0.0) * 1.4
+
+    zew_arr = z_ewma.to_numpy(dtype=float)
+    zmed_arr = z_med.to_numpy(dtype=float)
+    zcs_arr = z_cusum.to_numpy(dtype=float)
+    zv_arr = z_vol.to_numpy(dtype=float)
+    col_idx = {col: idx for idx, col in enumerate(sig_names)}
+
+    out_cols: dict[str, np.ndarray] = {}
+    n_rows = len(residuals)
+    prec_cache: dict[tuple[str, ...], tuple[np.ndarray, float]] = {}
+
+    for comp, spec in profile["components"].items():
+        comp_sigs = [s for s in spec.get("signals", []) if s in col_idx]
+        if not comp_sigs:
+            out_cols[comp] = np.full(n_rows, np.nan, dtype=float)
+            continue
+
+        idxs = [col_idx[s] for s in comp_sigs]
+        ew_sub = zew_arr[:, idxs]
+        med_sub = zmed_arr[:, idxs]
+        cs_sub = zcs_arr[:, idxs]
+        vol_sub = zv_arr[:, idxs]
+
+        # Valid mask follows unmasked signals (NaN indicates missing/masked sensor)
+        valid_mask = ~np.isnan(ew_sub)
+        valid_count = np.sum(valid_mask, axis=1)
+        scores_comp = np.full(n_rows, np.nan, dtype=float)
+
+        # Blend EWMA magnitude with trailing median when both are finite so sustained jumps + small ramps respond cleanly
+        blended = np.where(
+            valid_mask & ~np.isnan(med_sub),
+            np.where(np.abs(ew_sub) >= np.abs(med_sub), ew_sub, med_sub),
+            np.where(valid_mask, ew_sub, 0.0),
+        )
+
+        # Compute Mahalanobis D^2 grouped by identical missingness pattern
+        unique_patterns: dict[tuple[int, ...], list[int]] = {}
+        for t in range(n_rows):
+            if valid_count[t] == 0:
+                continue
+            pat = tuple(i for i, ok in enumerate(valid_mask[t]) if ok)
+            unique_patterns.setdefault(pat, []).append(t)
+
+        for pat, row_indices in unique_patterns.items():
+            sub_sigs = tuple(comp_sigs[i] for i in pat)
+            if sub_sigs not in prec_cache:
+                p_mat = _extract_submatrix_precision(
+                    sub_sigs, cov_signals, precision_matrix, covariance_matrix
+                )
+                c_thr = chi2_threshold(len(sub_sigs), target_false_alarm_rate=target_far)
+                prec_cache[sub_sigs] = (p_mat, c_thr)
+            p_mat, c_thr = prec_cache[sub_sigs]
+
+            row_idx_arr = np.asarray(row_indices, dtype=int)
+            vec = blended[np.ix_(row_idx_arr, list(pat))]
+            d2 = np.maximum(0.0, np.einsum("ti,ij,tj->t", vec, p_mat, vec))
+            # Scale D^2 relative to chi2(df, 1 - alpha) so score > z_alert <=> D^2 > chi2 threshold
+            s_maha = z_alert * np.sqrt(d2 / max(c_thr, 1e-9))
+
+            # Univariate CUSUM + volatility safety net for persistent single-signal shifts or jitter
+            cs_max = np.max(np.where(np.isnan(cs_sub[np.ix_(row_idx_arr, list(pat))]), 0.0, cs_sub[np.ix_(row_idx_arr, list(pat))]), axis=1)
+            vol_max = np.max(np.where(np.isnan(vol_sub[np.ix_(row_idx_arr, list(pat))]), 0.0, vol_sub[np.ix_(row_idx_arr, list(pat))]), axis=1)
+            scores_comp[row_idx_arr] = np.maximum(s_maha, np.maximum(cs_max, vol_max))
+
+        out_cols[comp] = scores_comp
+
+    return pd.DataFrame(out_cols, index=residuals.index)
+
+
+def score(
+    residuals: pd.DataFrame,
+    sigma: Mapping[str, float],
+    profile: Mapping[str, Any],
+    masked_signals: Sequence[str] | set[str] | None = None,
+    *,
+    precision_matrix: np.ndarray | None = None,
+    cov_signals: Sequence[str] | None = None,
+    covariance_matrix: np.ndarray | None = None,
+    method: str | None = None,
+) -> pd.DataFrame:
+    """Compute per-component trailing anomaly scores (`method`: 'mahalanobis' or 'l2_legacy').
+
+    By default uses the Ledoit-Wolf precision matrix Mahalanobis score with a chi-square
+    threshold tied to `target_false_alarm_rate` and per-signal EWMA/CUSUM accumulators.
+    Set `method='l2_legacy'` (or `profile['anomaly']['method'] = 'l2_legacy'`) for ablation.
+    """
+    residuals = mask_residuals(residuals, masked_signals)
+    eff_method = (method or profile.get("anomaly", {}).get("method", "mahalanobis")).lower()
+    if eff_method == "l2_legacy":
+        return _score_l2_legacy(residuals, sigma, profile)
+    return _score_mahalanobis(
+        residuals,
+        sigma,
+        profile,
+        precision_matrix=precision_matrix,
+        cov_signals=cov_signals,
+        covariance_matrix=covariance_matrix,
+    )
+
+
+def calibrate_arl(
+    healthy_residuals: pd.DataFrame,
+    sigma: Mapping[str, float],
+    profile: Mapping[str, Any],
+    *,
+    precision_matrix: np.ndarray | None = None,
+    cov_signals: Sequence[str] | None = None,
+    covariance_matrix: np.ndarray | None = None,
+    target_arl_min: float = 10000.0,
+    far_grid: Sequence[float] = (3.0e-4, 1.0e-4, 3.0e-5, 1.0e-5),
+    alpha_grid: Sequence[float] = (0.10, 0.15, 0.20),
+    persist_grid: Sequence[int] = (4, 6, 8),
+) -> dict[str, Any]:
+    """Calibrate EWMA smoothing, chi-square FAR, and persistence against healthy ARL_0."""
+    from copy import deepcopy
+
+    n_steps = max(1, len(healthy_residuals))
+    n_comps = max(1, len(profile.get("components", {})))
+    total_trials = n_steps * n_comps
+    candidates: list[dict[str, Any]] = []
+
+    for far in far_grid:
+        for alpha in alpha_grid:
+            prof = deepcopy(dict(profile))
+            prof.setdefault("anomaly", {})
+            prof["anomaly"]["method"] = "mahalanobis"
+            prof["anomaly"]["target_false_alarm_rate"] = float(far)
+            prof["anomaly"]["ewma_alpha"] = float(alpha)
+            sc_df = _score_mahalanobis(
+                healthy_residuals,
+                sigma,
+                prof,
+                precision_matrix=precision_matrix,
+                cov_signals=cov_signals,
+                covariance_matrix=covariance_matrix,
+            )
+            for persist in persist_grid:
+                prof["anomaly"]["persist"] = int(persist)
+                al_df = alerts(sc_df, prof)
+                false_alarms = int(al_df.to_numpy().sum())
+                far_emp = false_alarms / float(total_trials)
+                arl_emp = (
+                    float(total_trials) / float(false_alarms)
+                    if false_alarms > 0
+                    else float(total_trials)
+                )
+                candidates.append(
+                    {
+                        "target_false_alarm_rate": float(far),
+                        "ewma_alpha": float(alpha),
+                        "persist": int(persist),
+                        "false_alarms": false_alarms,
+                        "empirical_far": round(far_emp, 8),
+                        "empirical_arl0": round(arl_emp, 1),
+                        "meets_arl_target": false_alarms == 0 or arl_emp >= target_arl_min,
+                    }
+                )
+
+    passing = [c for c in candidates if c["false_alarms"] == 0 and c["meets_arl_target"]]
+    chosen = (
+        min(passing, key=lambda c: (c["persist"], -c["ewma_alpha"], -c["target_false_alarm_rate"]))
+        if passing
+        else min(candidates, key=lambda c: (c["false_alarms"], c["persist"]))
+    )
+    return {"chosen": chosen, "candidates": candidates}
 
 
 def signed_z_scores(

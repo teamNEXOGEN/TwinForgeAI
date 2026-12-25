@@ -187,7 +187,7 @@ class Engine:
                 raw_flags.get(sig, "ok") == "ok"
                 and z_cur is not None
                 and not pd.isna(z_cur)
-                and abs(float(z_cur)) >= 1.8
+                and abs(float(z_cur)) >= 1.5
             ):
                 s_blocks = (
                     resid[sig]
@@ -202,14 +202,25 @@ class Engine:
                 )["drifting"]:
                     drift_signals.append(sig)
 
-        scores_raw = detector.score(resid, self.baseline.sigma, self.profile)
+        prec_mat = getattr(self.baseline, "precision_matrix", None)
+        cov_mat = getattr(self.baseline, "covariance_matrix", None)
+        cov_sigs = getattr(self.baseline, "cov_signals", None)
+
+        scores_raw = detector.score(
+            resid,
+            self.baseline.sigma,
+            self.profile,
+            precision_matrix=prec_mat,
+            cov_signals=cov_sigs,
+            covariance_matrix=cov_mat,
+        )
         alarm_raw = detector.alerts(scores_raw, self.profile)
         pre_active = [c for c, v in alarm_raw.iloc[-1].items() if bool(v)]
         pre_sensor = classify_sensor_vs_asset(
             signed_z=raw_signed_z,
             quality_flags=raw_flags,
             spike_flags=latest_spikes,
-            z_threshold=2.4 if pre_active else 3.0,
+            z_threshold=1.5 if pre_active else 3.0,
             z_std=z_std_raw,
             drift_signals=drift_signals,
         )
@@ -217,7 +228,14 @@ class Engine:
 
         resid_eff = detector.mask_residuals(resid, masked_sensors) if masked_sensors else resid
         scores = (
-            detector.score(resid_eff, self.baseline.sigma, self.profile)
+            detector.score(
+                resid_eff,
+                self.baseline.sigma,
+                self.profile,
+                precision_matrix=prec_mat,
+                cov_signals=cov_sigs,
+                covariance_matrix=cov_mat,
+            )
             if masked_sensors
             else scores_raw
         )

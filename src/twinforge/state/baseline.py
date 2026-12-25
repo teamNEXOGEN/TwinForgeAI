@@ -78,6 +78,7 @@ class Baseline:
         self.models: dict[str, Any] = {}
         self.sigma: dict[str, float] = {}
         self.precision_matrix: np.ndarray | None = None
+        self.covariance_matrix: np.ndarray | None = None
         self.cov_signals: list[str] = []
         self.load_range: tuple[float, float] = (0.0, 1.5)
         self._profile: dict[str, Any] | None = None
@@ -152,12 +153,15 @@ class Baseline:
             if len(resid_df) >= max(20, len(self.signals) * 3):
                 std_df = resid_df / pd.Series(self.sigma)
                 lw = LedoitWolf(assume_centered=True).fit(std_df.to_numpy(dtype=float))
+                self.covariance_matrix = np.asarray(lw.covariance_, dtype=float)
                 self.precision_matrix = np.asarray(lw.precision_, dtype=float)
                 self.cov_signals = list(std_df.columns)
             else:
+                self.covariance_matrix = None
                 self.precision_matrix = None
                 self.cov_signals = []
         else:
+            self.covariance_matrix = None
             self.precision_matrix = None
             self.cov_signals = []
 
@@ -224,6 +228,7 @@ class Baseline:
                 "feature_names": self.feature_names,
                 "models": self.models,
                 "precision_matrix": self.precision_matrix,
+                "covariance_matrix": self.covariance_matrix,
                 "cov_signals": self.cov_signals,
                 "load_range": self.load_range,
                 "profile": self._profile,
@@ -263,8 +268,32 @@ class Baseline:
         obj.feature_names = list(payload["feature_names"])
         obj.models = dict(payload["models"])
         obj.precision_matrix = payload.get("precision_matrix")
+        obj.covariance_matrix = payload.get("covariance_matrix")
+        if obj.covariance_matrix is None and obj.precision_matrix is not None:
+            try:
+                obj.covariance_matrix = np.linalg.pinv(np.asarray(obj.precision_matrix, dtype=float))
+            except np.linalg.LinAlgError:
+                obj.covariance_matrix = None
         obj.cov_signals = list(payload.get("cov_signals", []))
         obj.load_range = tuple(payload["load_range"])
         obj._profile = payload.get("profile")
         obj.sigma = {k: float(v) for k, v in sigma.items()}
         return obj
+
+    def component_precision(self, signals: list[str]) -> np.ndarray | None:
+        """Extract the marginal precision matrix Sigma_{S,S}^{-1} for `signals`."""
+        if not signals or not self.cov_signals:
+            return None
+        if not all(s in self.cov_signals for s in signals):
+            return None
+        idxs = [self.cov_signals.index(s) for s in signals]
+        cov = self.covariance_matrix
+        if cov is None and self.precision_matrix is not None:
+            cov = np.linalg.pinv(np.asarray(self.precision_matrix, dtype=float))
+        if cov is None:
+            return None
+        sub_cov = np.asarray(cov, dtype=float)[np.ix_(idxs, idxs)]
+        try:
+            return np.linalg.inv(sub_cov + 1e-6 * np.eye(len(idxs)))
+        except np.linalg.LinAlgError:
+            return np.linalg.pinv(sub_cov)
