@@ -78,6 +78,17 @@ export default function Evaluation() {
   const offLat = benchmark?.latency || {};
   const latHistogram = wsLat.count > 0 ? (wsLat.histogram || []) : (cycLat.histogram || []);
   const histSourceLabel = wsLat.count > 0 ? 'Ingest -> WebSocket Push (ms)' : 'Engine Cycle Step (ms)';
+  const ood = benchmark?.ood_evaluation;
+  const oodRegimes = ood?.per_regime ? Object.entries(ood.per_regime) : [];
+  const pubBearing = benchmark?.public_bearing;
+
+  const fmtCi = (ci, isPct = false, suffix = '') => {
+    if (!ci || ci.mean === null || ci.mean === undefined) return '–';
+    const scale = isPct ? 100 : 1;
+    const dec = isPct ? 1 : 2;
+    const unit = isPct ? '%' : suffix;
+    return `${(ci.mean * scale).toFixed(dec)}${unit} [${(ci.ci95_low * scale).toFixed(dec)}, ${(ci.ci95_high * scale).toFixed(dec)}]`;
+  };
 
   return (
     <main className="page" data-testid="evidence-page">
@@ -330,6 +341,100 @@ export default function Evaluation() {
           </div>
         </figure>
       </div>
+
+      {oodRegimes.length > 0 && (
+        <div className="card" data-testid="ood-evaluation-card">
+          <h2>
+            <span>Out-of-Distribution (Shifted Physics) Robustness · Bootstrap 95% CIs</span>
+            <span className="muted mono">
+              Zero Retraining · {ood.total_fault_episodes ?? 0} episodes · {ood.bootstrap_resamples ?? 1000} resamples
+            </span>
+          </h2>
+          {ood.honest_findings && (
+            <div className="extrap-banner" style={{ marginBottom: 10 }} data-testid="ood-honest-findings">
+              {ood.honest_findings}
+            </div>
+          )}
+          <div tabIndex={0} role="region" aria-label="Out-of-distribution robustness metrics with bootstrap CIs" className="table-wrapper">
+            <table className="compare-table">
+              <thead>
+                <tr>
+                  <th scope="col">OOD Regime</th>
+                  <th scope="col">Healthy FAR [95% CI]</th>
+                  <th scope="col">Precision [95% CI]</th>
+                  <th scope="col">Recall [95% CI]</th>
+                  <th scope="col">Delay (min) [95% CI]</th>
+                  <th scope="col">RUL MAE [95% CI]</th>
+                  <th scope="col">90% Cov [95% CI]</th>
+                  <th scope="col">Localization [95% CI]</th>
+                </tr>
+              </thead>
+              <tbody>
+                {oodRegimes.map(([reg, row]) => (
+                  <tr key={reg}>
+                    <th scope="row" className="mono">{reg}</th>
+                    <td className="mono">{fmtCi(row.healthy_false_alarm_rate, true)}</td>
+                    <td className="mono">{fmtCi(row.precision, true)}</td>
+                    <td className="mono">{fmtCi(row.recall, true)}</td>
+                    <td className="mono">{fmtCi(row.delay_min, false, 'm')}</td>
+                    <td className="mono">{fmtCi(row.rul_mae_h, false, 'h')}</td>
+                    <td className="mono">{fmtCi(row.rul_coverage, true)}</td>
+                    <td className="mono">{fmtCi(row.localization_accuracy, true)}</td>
+                  </tr>
+                ))}
+                {ood.overall && (
+                  <tr>
+                    <th scope="row">Overall OOD</th>
+                    <td className="mono"><strong>{fmtCi(ood.overall.healthy_false_alarm_rate, true)}</strong></td>
+                    <td className="mono"><strong>{fmtCi(ood.overall.precision, true)}</strong></td>
+                    <td className="mono"><strong>{fmtCi(ood.overall.recall, true)}</strong></td>
+                    <td className="mono"><strong>{fmtCi(ood.overall.delay_min, false, 'm')}</strong></td>
+                    <td className="mono"><strong>{fmtCi(ood.overall.rul_mae_h, false, 'h')}</strong></td>
+                    <td className="mono"><strong>{fmtCi(ood.overall.rul_coverage, true)}</strong></td>
+                    <td className="mono"><strong>{fmtCi(ood.overall.localization_accuracy, true)}</strong></td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {pubBearing?.available && (
+        <div className="card" data-testid="public-bearing-card">
+          <h2>
+            <span>Public Run-to-Failure Generalization · {pubBearing.dataset}</span>
+            <span className="badge info">Zero Retraining · {pubBearing.samples} snapshots ({pubBearing.duration_hours}h)</span>
+          </h2>
+          <div className="kpis" style={{ marginBottom: 10 }}>
+            <div className="kpi">
+              <div className="label">Warning Lead Time</div>
+              <div className="value">{pubBearing.warning_lead_time_h != null ? `${pubBearing.warning_lead_time_h} h` : '–'}</div>
+              <div className="sub">{pubBearing.first_warning_timestamp || '–'}</div>
+            </div>
+            <div className="kpi">
+              <div className="label">Overall RUL MAE [95% CI]</div>
+              <div className="value" style={{ fontSize: '0.96rem' }}>{fmtCi(pubBearing.rul_mae_h, false, ' h')}</div>
+              <div className="sub">n = {pubBearing.n_rul_predictions ?? 0} horizons</div>
+            </div>
+            <div className="kpi">
+              <div className="label">Final 24h MAE [95% CI]</div>
+              <div className="value" style={{ fontSize: '0.96rem' }}>{fmtCi(pubBearing.late_horizon_mae_h, false, ' h')}</div>
+              <div className="sub">late-stage RUL accuracy</div>
+            </div>
+            <div className="kpi">
+              <div className="label">90% Interval Coverage [95% CI]</div>
+              <div className="value" style={{ fontSize: '0.96rem' }}>{fmtCi(pubBearing.rul_coverage, true)}</div>
+              <div className="sub">{pubBearing.loader}</div>
+            </div>
+          </div>
+          {pubBearing.limitations && (
+            <div className="muted" style={{ fontSize: '0.82rem', borderTop: '1px solid var(--border)', paddingTop: 8 }} data-testid="public-bearing-limitations">
+              <strong>Limitations:</strong> {pubBearing.limitations}
+            </div>
+          )}
+        </div>
+      )}
     </main>
   );
 }

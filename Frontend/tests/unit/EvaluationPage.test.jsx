@@ -61,6 +61,45 @@ describe('Evaluation Evidence page', () => {
           S7: { description: 'Extreme extrapolation', passed: true, details: 'ok' },
         },
       },
+      ood_evaluation: {
+        total_fault_episodes: 30,
+        bootstrap_resamples: 1000,
+        honest_findings: 'Zero-shot OOD evaluation elevates healthy FAR under sensor_bias.',
+        per_regime: {
+          noise_x15: {
+            healthy_false_alarm_rate: { mean: 0.0, ci95_low: 0.0, ci95_high: 0.0, n: 5 },
+            precision: { mean: 0.99, ci95_low: 0.97, ci95_high: 1.0, n: 5 },
+            recall: { mean: 0.94, ci95_low: 0.89, ci95_high: 0.98, n: 5 },
+            delay_min: { mean: 110.0, ci95_low: 60.0, ci95_high: 165.0, n: 5 },
+            rul_mae_h: { mean: 3.1, ci95_low: 2.2, ci95_high: 4.1, n: 5 },
+            rul_coverage: { mean: 0.88, ci95_low: 0.78, ci95_high: 0.96, n: 5 },
+            localization_accuracy: { mean: 0.8, ci95_low: 0.4, ci95_high: 1.0, n: 5 },
+          },
+        },
+        overall: {
+          healthy_false_alarm_rate: { mean: 0.02, ci95_low: 0.0, ci95_high: 0.05, n: 30 },
+          precision: { mean: 0.92, ci95_low: 0.87, ci95_high: 0.97, n: 30 },
+          recall: { mean: 0.89, ci95_low: 0.84, ci95_high: 0.94, n: 30 },
+          delay_min: { mean: 120.0, ci95_low: 90.0, ci95_high: 150.0, n: 30 },
+          rul_mae_h: { mean: 4.2, ci95_low: 3.1, ci95_high: 5.4, n: 30 },
+          rul_coverage: { mean: 0.76, ci95_low: 0.65, ci95_high: 0.86, n: 30 },
+          localization_accuracy: { mean: 0.83, ci95_low: 0.7, ci95_high: 0.96, n: 30 },
+        },
+      },
+      public_bearing: {
+        available: true,
+        dataset: 'NASA IMS Bearing Run-to-Failure (Set 2, Bearing 1)',
+        loader: "load_public_dataset('nasa_ims', 'data/raw/nasa_ims_bearing_set2.csv')",
+        samples: 982,
+        duration_hours: 163.5,
+        first_warning_timestamp: '2004-02-16 14:22:39',
+        warning_lead_time_h: 63.67,
+        n_rul_predictions: 35,
+        rul_mae_h: { mean: 14.04, ci95_low: 10.2, ci95_high: 17.8, n: 35 },
+        late_horizon_mae_h: { mean: 3.8, ci95_low: 2.1, ci95_high: 5.9, n: 15 },
+        rul_coverage: { mean: 0.343, ci95_low: 0.2, ci95_high: 0.51, n: 35 },
+        limitations: 'NASA IMS records vibration-only 10-min snapshots under constant radial load with missing thermal/flow channels.',
+      },
     });
     vi.spyOn(api, 'getLiveEvaluation').mockResolvedValue({
       engine_mode: 'twinforge',
@@ -96,6 +135,9 @@ describe('Evaluation Evidence page', () => {
     expect(screen.getByTestId('confusion-matrix-card')).toHaveTextContent('TP: 20');
     expect(screen.getByTestId('stress-badge-S1')).toHaveTextContent('PASS');
     expect(screen.getByTestId('latency-histogram-card')).toHaveTextContent('Live Ingest -> WS Push');
+    expect(screen.getByTestId('ood-evaluation-card')).toHaveTextContent('noise_x15');
+    expect(screen.getByTestId('public-bearing-card')).toHaveTextContent('NASA IMS Bearing Run-to-Failure');
+    expect(screen.getByTestId('public-bearing-limitations')).toHaveTextContent('missing thermal/flow channels');
     expect(screen.queryByText(/Centrifugal Pump Scenario Verification Matrix/i)).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByTestId('export-evidence-pdf-btn'));
