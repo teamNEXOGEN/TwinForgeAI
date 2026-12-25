@@ -752,6 +752,7 @@ class TwinForgeAdapter:
                 warned=any(c["status"] != "normal" for c in state["components"]) or (state["diagnosis"] is not None and not state["diagnosis"]["sensor_fault"]),
                 has_rul=active_fault_episode and fc_degrading and (not tripped_now) and elapsed_h < eff_fail_h and truth_rul is not None,
                 twin_hours=elapsed_h,
+                risk=state["risk"],
             )
         if tripped_now:
             self._trip = trip_info(trip_fault, self._tick)

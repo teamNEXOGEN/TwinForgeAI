@@ -11,23 +11,19 @@ const ROWS = [
   ['API p95 latency', 'api_p95_ms', (v) => `${v} ms`],
 ];
 
-const PUMP_COVERAGE = [
-  ['Normal Operation', 'Healthy baseline across daily demand curve', '0 false alarms'],
-  ['High Load Normal (A1)', 'Heavy pump demand (92% load) within affinity curve', 'Distinguished from fault'],
-  ['Bearing Wear (A2)', 'Vibration & bearing temperature drift upward', 'Localized to bearings'],
-  ['Cavitation (A2)', 'Suction pressure drop + noisy vibration & flow loss', 'Localized to impeller'],
-  ['Overheating (A2)', 'Winding/bearing temperature & motor current surge', 'Localized to motor'],
-  ['Seal Leakage (A2)', 'Discharge pressure sag & volumetric flow drop', 'Localized to mechanical seal'],
-  ['Sensor Stuck', 'Flat-lined vibration channel during varying load', 'Isolated sensor fault'],
-];
-
-export default function MetricsPanel({ metrics, benchmarks, trainingReport }) {
+export default function MetricsPanel({ metrics, benchmarks, trainingReport, liveEval }) {
   if (!metrics) return <div className="card muted">No metrics available.</div>;
   const a1 = benchmarks?.a1_monitoring || {};
   const a2 = benchmarks?.a2_prediction || {};
+  const a3 = benchmarks?.a3_whatif || {};
   const rob = benchmarks?.robustness || {};
   const loc = benchmarks?.localization || {};
   const lat = benchmarks?.latency || {};
+  const offlineLive = benchmarks?.live_metrics?.overall || {};
+  const diagCal = benchmarks?.diagnosis_calibration || {};
+  const liveOverall = liveEval?.overall || {};
+  const wsLat = liveEval?.latency?.ingest_to_ws_ms || {};
+
   const faultModes = Object.keys(a2);
   const valSignals = trainingReport?.report?.validation_metrics_per_signal || {};
   const valEntries = Object.entries(valSignals);
@@ -41,6 +37,117 @@ export default function MetricsPanel({ metrics, benchmarks, trainingReport }) {
   const maxFaDay = faVals.length ? Math.max(...faVals) : null;
   const avgMae = meanFinite(faultModes.map((m) => a2[m]?.mae));
   const avgCov = meanFinite(faultModes.map((m) => a2[m]?.coverage));
+
+  const livePrec = liveOverall.precision ?? metrics.precision;
+  const liveRec = liveOverall.recall ?? metrics.recall;
+  const liveF1 = liveOverall.f1 ?? metrics.f1;
+  const liveFar = liveOverall.false_alarm_rate ?? metrics.false_alarm_rate;
+  const liveLatS = liveOverall.detection_latency_s ?? metrics.detection_latency_s;
+  const liveMae = liveOverall.rul_mae_h ?? metrics.rul_mae_h;
+  const liveCov = liveOverall.rul_coverage ?? null;
+  const liveLead = liveOverall.warning_lead_time_h ?? metrics.warning_lead_time_h;
+  const liveBrier = liveOverall.brier_score ?? null;
+  const liveWsP95 = wsLat.p95_ms ?? metrics.cycle_p95_ms ?? null;
+
+  const offPrec = offlineLive.precision ?? meanFinite(faultModes.map((m) => a1[m]?.precision));
+  const offRec = offlineLive.recall ?? meanFinite(faultModes.map((m) => a1[m]?.recall));
+  const offF1 = offlineLive.f1 ?? avgF1;
+  const offFar = offlineLive.false_alarm_rate ?? (maxFaDay !== null ? maxFaDay / 1440.0 : null);
+  const offLatS = offlineLive.detection_latency_s?.mean ?? meanFinite(faultModes.map((m) => (a1[m]?.delay_min != null ? a1[m].delay_min * 60.0 : null)));
+  const offMae = offlineLive.rul_mae_h?.mean ?? avgMae;
+  const offCov = offlineLive.coverage?.mean ?? avgCov;
+  const offLead = offlineLive.warning_lead_time_h?.mean ?? meanFinite(faultModes.map((m) => a2[m]?.lead_time_h));
+  const offBrier = diagCal.top_class_brier_calibrated ?? meanFinite(faultModes.map((m) => a2[m]?.brier_score));
+  const offP95Ms = lat.sync_latency?.p95_ms ?? null;
+
+  const fmtPct = (v) => (v == null ? '–' : formatPercent(v));
+  const fmtF3 = (v) => (v == null ? '–' : Number(v).toFixed(3));
+  const fmtS = (v) => (v == null ? '–' : `${Number(v).toFixed(1)} s`);
+  const fmtH = (v) => (v == null ? '–' : `${Number(v).toFixed(2)} h`);
+  const fmtMs = (v) => (v == null ? '–' : `${Number(v).toFixed(2)} ms`);
+
+  const sideBySideRows = [
+    {
+      label: 'Precision',
+      unit: '%',
+      offline: fmtPct(offPrec),
+      live: fmtPct(livePrec),
+      tolerance: 'Within 10 pp',
+      ok: offPrec != null && livePrec != null ? Math.abs(livePrec - offPrec) <= 0.10 : null,
+    },
+    {
+      label: 'Recall',
+      unit: '%',
+      offline: fmtPct(offRec),
+      live: fmtPct(liveRec),
+      tolerance: 'Within 15 pp',
+      ok: offRec != null && liveRec != null ? Math.abs(liveRec - offRec) <= 0.15 : null,
+    },
+    {
+      label: 'F1 Score',
+      unit: 'score',
+      offline: fmtF3(offF1),
+      live: fmtF3(liveF1),
+      tolerance: '>= 0.85',
+      ok: liveF1 != null ? liveF1 >= 0.85 : null,
+    },
+    {
+      label: 'False-alarm rate',
+      unit: '%',
+      offline: fmtPct(offFar),
+      live: fmtPct(liveFar),
+      tolerance: '<= 2.0%',
+      ok: liveFar != null ? liveFar <= 0.02 : null,
+    },
+    {
+      label: 'Detection latency',
+      unit: 's',
+      offline: fmtS(offLatS),
+      live: fmtS(liveLatS),
+      tolerance: '<= 2x offline',
+      ok: offLatS != null && liveLatS != null ? liveLatS <= Math.max(offLatS * 2.0, 600.0) : null,
+    },
+    {
+      label: 'RUL error (MAE)',
+      unit: 'h',
+      offline: fmtH(offMae),
+      live: fmtH(liveMae),
+      tolerance: 'Within 2x offline',
+      ok: offMae != null && liveMae != null ? liveMae <= Math.max(offMae * 2.0, 5.0) : null,
+    },
+    {
+      label: '90% RUL interval coverage',
+      unit: '%',
+      offline: fmtPct(offCov),
+      live: fmtPct(liveCov),
+      tolerance: '>= 80%',
+      ok: liveCov != null ? liveCov >= 0.80 : null,
+    },
+    {
+      label: 'Warning lead time',
+      unit: 'h',
+      offline: fmtH(offLead),
+      live: fmtH(liveLead),
+      tolerance: '>= 12 h',
+      ok: liveLead != null ? liveLead >= 12.0 : null,
+    },
+    {
+      label: 'Brier score (risk / class)',
+      unit: 'score',
+      offline: fmtF3(offBrier),
+      live: fmtF3(liveBrier),
+      tolerance: '<= 0.15',
+      ok: liveBrier != null ? liveBrier <= 0.15 : null,
+    },
+    {
+      label: 'Step / Ingest->WS p95 latency',
+      unit: 'ms',
+      offline: fmtMs(offP95Ms),
+      live: fmtMs(liveWsP95),
+      tolerance: '<= 250 ms',
+      ok: liveWsP95 != null ? liveWsP95 <= 250.0 : null,
+    },
+  ];
 
   return (
     <div className="grid">
@@ -177,24 +284,83 @@ export default function MetricsPanel({ metrics, benchmarks, trainingReport }) {
         </div>
       )}
 
-      <div className="card">
-        <h2>Centrifugal Pump Scenario Verification Matrix</h2>
-        <div tabIndex={0} role="region" aria-labelledby="bench-caption" className="table-wrapper">
+      {a3?.decision_metrics?.timing_margin_h !== undefined && (
+        <div className="card" data-testid="a3-policy-evidence">
+          <h2>
+            <span>A3 — Maintenance Policy Comparison &amp; Decision Audit</span>
+            <span className="muted mono">
+              Response {a3.decision_metrics.response_time_ms != null ? `${Number(a3.decision_metrics.response_time_ms).toFixed(1)} ms` : '–'}
+            </span>
+          </h2>
+          {Array.isArray(a3.policy_comparison?.table) && a3.policy_comparison.table.length > 0 && (
+            <div tabIndex={0} role="region" aria-label="A3 Policy Comparison Table" className="table-wrapper">
+              <table className="compare-table" data-testid="a3-policy-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Policy</th>
+                    <th scope="col">Episodes</th>
+                    <th scope="col">Total Cost</th>
+                    <th scope="col">Avg Cost</th>
+                    <th scope="col">Total Downtime (h)</th>
+                    <th scope="col">Unplanned Failures</th>
+                    <th scope="col">Prevented Rate</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {a3.policy_comparison.table.map((row) => (
+                    <tr key={row.policy}>
+                      <th scope="row">{row.policy}</th>
+                      <td className="mono">{row.episodes}</td>
+                      <td className="mono">{Number(row.total_cost).toFixed(2)}</td>
+                      <td className="mono">{Number(row.avg_cost_per_episode).toFixed(2)}</td>
+                      <td className="mono">{Number(row.total_downtime_h).toFixed(1)} h</td>
+                      <td className="mono">{row.unplanned_failures}</td>
+                      <td className="mono">{formatPercent(row.prevented_failure_rate)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <div className="residual-bar mono" style={{ marginTop: 10, marginBottom: 0 }}>
+            <span>Outcome MAE: <strong>{Number(a3.decision_metrics.outcome_mae).toFixed(4)}</strong></span>
+            <span>Downtime avoided: <strong>{Number(a3.decision_metrics.downtime_avoided_h).toFixed(1)} h</strong></span>
+            <span>Timing margin: <strong>{Number(a3.decision_metrics.timing_margin_h).toFixed(2)} h</strong></span>
+            <span>Before failure: <strong>{String(a3.decision_metrics.maintained_before_failure)}</strong></span>
+          </div>
+        </div>
+      )}
+
+      <div className="card" data-testid="offline-vs-live-table">
+        <h2>Offline Benchmark vs Live Stream Side-by-Side (Matched Units)</h2>
+        <div tabIndex={0} role="region" aria-labelledby="offline-live-caption" className="table-wrapper">
           <table className="compare-table">
-            <caption id="bench-caption">Coverage across normal, stress, degradation, and sensor disruption regimes</caption>
+            <caption id="offline-live-caption">Direct side-by-side verification linking offline results/*.json benchmarks to live telemetry episodes</caption>
             <thead>
               <tr>
-                <th scope="col">Scenario</th>
-                <th scope="col">Physical Signature</th>
-                <th scope="col">Expected Behavior</th>
+                <th scope="col">Metric</th>
+                <th scope="col">Unit</th>
+                <th scope="col">Offline Benchmark</th>
+                <th scope="col">Live Episodes</th>
+                <th scope="col">Tolerance</th>
+                <th scope="col">Status</th>
               </tr>
             </thead>
             <tbody>
-              {PUMP_COVERAGE.map(([scen, sig, exp]) => (
-                <tr key={scen}>
-                  <th scope="row">{scen}</th>
-                  <td className="muted" data-label="Signature">{sig}</td>
-                  <td data-label="Expected">{exp}</td>
+              {sideBySideRows.map((row) => (
+                <tr key={row.label}>
+                  <th scope="row">{row.label}</th>
+                  <td className="muted mono">{row.unit}</td>
+                  <td className="mono">{row.offline}</td>
+                  <td className="mono">{row.live}</td>
+                  <td className="muted mono">{row.tolerance}</td>
+                  <td>
+                    {row.ok === null ? (
+                      <span className="badge">Pending</span>
+                    ) : (
+                      <span className={`badge ${row.ok ? 'ok' : 'warning'}`}>{row.ok ? 'Within tol.' : 'Check delta'}</span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

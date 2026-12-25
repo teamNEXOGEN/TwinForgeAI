@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Optional
 
 from ..config import Settings
@@ -51,12 +52,14 @@ class ReplayService:
             if not self.playing:
                 continue
             try:
+                t0 = time.perf_counter()
                 state = self.engine.step()
                 state_v2 = self.engine.current_v2()
                 await self.manager.broadcast(
                     {"type": "state", "data": state},
                     {"type": "state_v2", "data": state_v2},
                 )
+                self.engine.record_ws_latency((time.perf_counter() - t0) * 1000.0)
             except Exception:  # one bad tick must not kill the live loop
                 log.exception("tick failed")
 
@@ -90,12 +93,15 @@ class ReplayService:
     async def step(self, n: int = 1) -> dict:
         """Advance n ticks manually (works while paused: used by tests and demos)."""
         state = None
+        last_step_t0 = time.perf_counter()
         for _ in range(max(1, min(n, 500))):
+            last_step_t0 = time.perf_counter()
             state = self.engine.step()
         await self.manager.broadcast(
             {"type": "state", "data": state},
             {"type": "state_v2", "data": self.engine.current_v2()},
         )
+        self.engine.record_ws_latency((time.perf_counter() - last_step_t0) * 1000.0)
         return {**self.status(), "tick": state["tick"]}
 
     async def publish_current(self) -> None:

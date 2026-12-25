@@ -38,20 +38,78 @@ def rul_vs_truth(limit: int = Query(300, ge=1, le=5000), engine: EngineService =
     return engine.rul_vs_truth(limit)
 
 
-@router.get("/benchmarks", summary="Held-out evaluation benchmarks across A1, A2, localization, robustness, and latency")
-def benchmarks():
-    root = _repo_root()
-    res = root / "results"
+def _parse_stress_report(md: str) -> dict[str, Any]:
+    """Parse results/stress_test_report.md S1-S7 rows into structured pass/fail badges."""
+    tests: dict[str, dict[str, Any]] = {}
+    for line in md.splitlines():
+        line_s = line.strip()
+        if not line_s.startswith("| S"):
+            continue
+        parts = [p.strip() for p in line_s.strip("|").split("|")]
+        if len(parts) < 4:
+            continue
+        tid, desc, passed_str, details = parts[0], parts[1], parts[2], parts[3]
+        tests[tid] = {
+            "description": desc,
+            "executed": True,
+            "passed": passed_str.lower() in ("true", "pass", "passed", "yes"),
+            "details": details,
+        }
+    passed_count = sum(1 for item in tests.values() if item["passed"])
     return {
-        "a1_monitoring": _read_json(res / "metrics_a1_monitoring.json") or {},
-        "a2_prediction": _read_json(res / "metrics_a2_prediction.json") or {},
-        "localization": _read_json(res / "fault_localization_accuracy.json") or {},
-        "latency": _read_json(res / "latency_benchmark.json") or {},
-        "robustness": _read_json(res / "metrics_robustness.json") or {},
-        "stress_report": (res / "stress_test_report.md").read_text(encoding="utf-8")
-        if (res / "stress_test_report.md").is_file()
-        else "",
+        "total_required": len(tests) or 7,
+        "executed": len(tests),
+        "passed": passed_count,
+        "all_passed": bool(tests) and passed_count == len(tests),
+        "tests": tests,
     }
+
+
+def _assemble_benchmark_payload(root: Path) -> dict[str, Any]:
+    res = root / "results"
+    stress_md = (
+        (res / "stress_test_report.md").read_text(encoding="utf-8")
+        if (res / "stress_test_report.md").is_file()
+        else ""
+    )
+    json_files = {
+        "a1_monitoring": "metrics_a1_monitoring.json",
+        "a2_prediction": "metrics_a2_prediction.json",
+        "a3_whatif": "metrics_a3_whatif.json",
+        "diagnosis_calibration": "metrics_diagnosis_calibration.json",
+        "live_metrics": "live_metrics.json",
+        "localization": "fault_localization_accuracy.json",
+        "latency": "latency_benchmark.json",
+        "robustness": "metrics_robustness.json",
+    }
+    payload: dict[str, Any] = {}
+    files_loaded: dict[str, bool] = {}
+    for key, fname in json_files.items():
+        p = res / fname
+        data = _read_json(p)
+        files_loaded[fname] = data is not None
+        payload[key] = data if data is not None else {}
+
+    payload["stress_tests"] = _parse_stress_report(stress_md) if stress_md else {"tests": {}, "total_required": 7, "passed": 0}
+    payload["stress_report"] = stress_md
+    payload["files_loaded"] = files_loaded
+    payload["ground_truth_label"] = "GROUND TRUTH (Offline Held-Out Evaluation — seeds 201..210)"
+    return payload
+
+
+@router.get("/benchmark", summary="Offline evaluation results loaded from results/*.json artifacts")
+def benchmark():
+    return _assemble_benchmark_payload(_repo_root())
+
+
+@router.get("/benchmarks", summary="Held-out evaluation benchmarks across A1, A2, A3, calibration, localization, robustness, and latency")
+def benchmarks():
+    return _assemble_benchmark_payload(_repo_root())
+
+
+@router.get("/live", summary="Live per-episode evaluation metrics, reliability calibration, confusion matrix, and ingest-to-WS latency percentiles")
+def live_evaluation(engine: EngineService = Depends(get_engine)):
+    return engine.live_evaluation()
 
 
 @router.get("/historical-replay", summary="Reconstruct historical failure telemetry and verify early-warning lead time")

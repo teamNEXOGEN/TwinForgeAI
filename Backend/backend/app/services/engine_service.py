@@ -90,6 +90,7 @@ class EngineService:
         self.settings = settings
         self.repo = repo
         self.latency = latency
+        self.ws_latency = LatencyTracker(size=2000)
         self.engine = engine or build_engine(settings)
         self._saved_forecaster: Any = None
         self.startup_degraded: bool = False
@@ -343,6 +344,158 @@ class EngineService:
         m["note"] = (f"{mode_label}; computed from {m['samples']} ticks of the current run. "
                      "Ground truth is used for evaluation only. RUL is least reliable in the first ~20 ticks of a fault, before a trend exists.")
         return m
+
+    def record_ws_latency(self, ms: float) -> None:
+        self.ws_latency.add(ms)
+
+    def live_evaluation(self) -> dict[str, Any]:
+        """Compute live per-episode evaluation, reliability curve, confusion matrix, and ingest->WS latency."""
+        truth_obj = getattr(self.engine, "truth", None)
+        rows = list(getattr(truth_obj, "rows", []))
+        episodes_meta = dict(getattr(truth_obj, "episodes", {}))
+
+        samples_per_tick = int(getattr(self.engine, "samples_per_tick", 1))
+        episode_fail_h = float(getattr(self.engine, "episode_fail_h", 720.0))
+
+        def _summarize_rows(subset: list[dict[str, Any]], ep_id: Optional[int] = None) -> dict[str, Any]:
+            tp = sum(1 for r in subset if r.get("fault_active") and r.get("detected"))
+            fp = sum(1 for r in subset if not r.get("fault_active") and r.get("detected"))
+            fn = sum(1 for r in subset if r.get("fault_active") and not r.get("detected"))
+            tn = sum(1 for r in subset if not r.get("fault_active") and not r.get("detected"))
+            prec = round(tp / (tp + fp), 4) if (tp + fp) else None
+            rec = round(tp / (tp + fn), 4) if (tp + fn) else None
+            f1 = round(2 * prec * rec / (prec + rec), 4) if (prec is not None and rec is not None and (prec + rec)) else None
+            far = round(fp / (fp + tn), 4) if (fp + tn) else None
+
+            scored = [
+                r for r in subset
+                if r.get("has_rul", True) and r.get("p50") is not None and r.get("truth_rul") is not None
+            ]
+            mae_h = round(sum(abs(r["p50"] - r["truth_rul"]) for r in scored) / len(scored), 2) if scored else None
+            cov = (
+                round(sum(1 for r in scored if r["p10"] <= r["truth_rul"] <= r["p90"]) / len(scored), 4)
+                if scored
+                else None
+            )
+
+            risk_rows = [r for r in subset if r.get("risk") is not None]
+            brier = (
+                round(
+                    sum((float(r["risk"]) - (1.0 if r.get("fault_active") else 0.0)) ** 2 for r in risk_rows)
+                    / len(risk_rows),
+                    4,
+                )
+                if risk_rows
+                else None
+            )
+
+            lat_vals, lead_vals = [], []
+            ep_items = [(ep_id, episodes_meta[ep_id])] if (ep_id is not None and ep_id in episodes_meta) else list(episodes_meta.items())
+            for _, ep in ep_items:
+                if ep.get("first_detect") is not None:
+                    if ep.get("first_detect_h") is not None and ep.get("start_h") is not None:
+                        lat_vals.append(max(0.0, (ep["first_detect_h"] - ep["start_h"]) * 3600.0))
+                    else:
+                        lat_vals.append(max(0.0, (ep["first_detect"] - ep["start"]) * samples_per_tick * 60.0))
+                if ep.get("first_warn") is not None and ep.get("first_warn_h") is not None:
+                    lead_vals.append(max(0.0, episode_fail_h - ep["first_warn_h"]))
+
+            det_lat_s = round(sum(lat_vals) / len(lat_vals), 1) if lat_vals else None
+            lead_h = round(sum(lead_vals) / len(lead_vals), 1) if lead_vals else None
+            return {
+                "samples": len(subset),
+                "scored_rul_samples": len(scored),
+                "tp": tp,
+                "fp": fp,
+                "fn": fn,
+                "tn": tn,
+                "precision": prec,
+                "recall": rec,
+                "f1": f1,
+                "false_alarm_rate": far,
+                "detection_latency_s": det_lat_s,
+                "rul_mae_h": mae_h,
+                "rul_coverage": cov,
+                "warning_lead_time_h": lead_h,
+                "brier_score": brier,
+            }
+
+        overall = _summarize_rows(rows)
+
+        # Group by episode
+        by_ep: dict[int, list[dict[str, Any]]] = {}
+        for r in rows:
+            by_ep.setdefault(int(r.get("episode", 0)), []).append(r)
+
+        per_episode = []
+        for ep_id in sorted(by_ep.keys()):
+            ep_rows = by_ep[ep_id]
+            ep_sum = _summarize_rows(ep_rows, ep_id=ep_id)
+            per_episode.append({
+                "episode": ep_id,
+                "scenario": str(ep_rows[-1].get("scenario") or "unknown"),
+                **ep_sum,
+            })
+
+        # Reliability calibration bins (5 equal bins on [0, 1])
+        edges = [(0.0, 0.2), (0.2, 0.4), (0.4, 0.6), (0.6, 0.8), (0.8, 1.0)]
+        reliability_bins = []
+        for lo, hi in edges:
+            in_bin = [
+                r for r in rows
+                if r.get("risk") is not None
+                and ((lo <= float(r["risk"]) < hi) if hi < 1.0 else (lo <= float(r["risk"]) <= 1.0))
+            ]
+            if in_bin:
+                mp = round(sum(float(r["risk"]) for r in in_bin) / len(in_bin), 4)
+                of = round(sum(1.0 if r.get("fault_active") else 0.0 for r in in_bin) / len(in_bin), 4)
+                gap = round(abs(mp - of), 4)
+            else:
+                mp = of = gap = None
+            reliability_bins.append({
+                "bin_lower": lo,
+                "bin_upper": hi,
+                "count": len(in_bin),
+                "mean_predicted_prob": mp,
+                "observed_frequency": of,
+                "abs_gap": gap,
+            })
+
+        # Binary detection confusion matrix (Normal vs Fault)
+        tp, fp, fn, tn = overall["tp"], overall["fp"], overall["fn"], overall["tn"]
+        total_cm = tp + fp + fn + tn
+        cm_acc = round((tp + tn) / total_cm, 4) if total_cm > 0 else None
+        confusion_matrix = {
+            "labels": ["Healthy", "Fault"],
+            "tp": tp,
+            "fp": fp,
+            "fn": fn,
+            "tn": tn,
+            "total": total_cm,
+            "accuracy": cm_acc,
+            "matrix": [[tn, fp], [fn, tp]],
+        }
+
+        # Latency percentiles + histograms (Ingest -> WebSocket push, API, Engine cycle)
+        cyc_tracker = LatencyTracker(size=self.settings.history_size)
+        for s in self.engine.history(self.settings.history_size):
+            if s.get("cycle_ms") is not None:
+                cyc_tracker.add(float(s["cycle_ms"]))
+
+        info = self._engine_meta()
+        return {
+            "engine_mode": info.get("engine_mode", self.settings.engine),
+            "overall": overall,
+            "per_episode": per_episode,
+            "confusion_matrix": confusion_matrix,
+            "reliability_bins": reliability_bins,
+            "latency": {
+                "ingest_to_ws_ms": self.ws_latency.detailed_summary(),
+                "api_ms": self.latency.detailed_summary(),
+                "cycle_ms": cyc_tracker.detailed_summary(),
+            },
+            "ground_truth_label": "GROUND TRUTH (Evaluation Only — never fed into twin pipeline)",
+        }
 
     def events(self, limit: int = 100) -> list[dict]:
         return [{"ts": e.ts, "level": e.level, "message": e.message} for e in self.repo.list_events(limit)]

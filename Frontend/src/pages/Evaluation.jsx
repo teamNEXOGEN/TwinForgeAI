@@ -1,14 +1,30 @@
 import { useState } from 'react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ComposedChart,
+  Legend,
+  Line,
+  ResponsiveContainer,
+  Scatter,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { api } from '../api.js';
 import { usePolling } from '../hooks/usePolling.js';
 import MetricsPanel from '../components/MetricsPanel.jsx';
 import TruthComparisonChart from '../components/TruthComparisonChart.jsx';
 import LoadingSpinner from '../components/LoadingSpinner.jsx';
+import { formatPercent } from '../utils/format.js';
+import { exportEvidencePdf } from '../utils/report.js';
 
 export default function Evaluation() {
   const { data, error } = usePolling(api.getMetrics, 10000);
   const { data: truth } = usePolling(api.getRulVsTruth, 3000);
-  const { data: benchmarks } = usePolling(api.getBenchmarks, 30000);
+  const { data: benchmark } = usePolling(api.getBenchmark, 30000);
+  const { data: liveEval } = usePolling(api.getLiveEvaluation, 5000);
   const { data: trainingReport } = usePolling(api.getTrainingReport, 60000);
   const [stressResult, setStressResult] = useState(null);
   const [stressBusy, setStressBusy] = useState(false);
@@ -29,58 +45,291 @@ export default function Evaluation() {
 
   if (error && !data) return <main className="page"><div className="alert critical" role="alert">{error.message}</div></main>;
   if (!data) return <LoadingSpinner />;
-  const stressTests = stressResult?.tests ? Object.entries(stressResult.tests) : [];
+
+  // Use live stress test results if explicitly executed, otherwise offline benchmark stress_tests
+  const effectiveStress = stressResult || (benchmark?.stress_tests?.tests && Object.keys(benchmark.stress_tests.tests).length > 0 ? { available: true, source: 'offline_benchmark', ...benchmark.stress_tests } : null);
+  const stressTests = effectiveStress?.tests ? Object.entries(effectiveStress.tests) : [];
+
+  // Build Reliability Curve dataset (perfect y=x reference + offline bins + live bins)
+  const offBins = benchmark?.diagnosis_calibration?.reliability_bins || [];
+  const liveBins = liveEval?.reliability_bins || [];
+  const reliabilityData = [0, 1, 2, 3, 4].map((idx) => {
+    const ob = offBins[idx] || {};
+    const lb = liveBins[idx] || {};
+    const mid = ob.bin_lower != null ? Number(((ob.bin_lower + ob.bin_upper) / 2).toFixed(2)) : Number((0.1 + idx * 0.2).toFixed(2));
+    return {
+      bin: `${(idx * 0.2).toFixed(1)}-${((idx + 1) * 0.2).toFixed(1)}`,
+      mid,
+      ideal: mid,
+      offline_obs: ob.observed_frequency ?? null,
+      offline_pred: ob.mean_predicted_prob ?? null,
+      offline_count: ob.count ?? 0,
+      live_obs: lb.observed_frequency ?? null,
+      live_pred: lb.mean_predicted_prob ?? null,
+      live_count: lb.count ?? 0,
+    };
+  });
+
+  const cm = liveEval?.confusion_matrix || { tp: 0, fp: 0, fn: 0, tn: 0, total: 0, accuracy: null };
+  const liveEpisodes = liveEval?.per_episode || [];
+  const wsLat = liveEval?.latency?.ingest_to_ws_ms || {};
+  const apiLat = liveEval?.latency?.api_ms || {};
+  const cycLat = liveEval?.latency?.cycle_ms || {};
+  const offLat = benchmark?.latency || {};
+  const latHistogram = wsLat.count > 0 ? (wsLat.histogram || []) : (cycLat.histogram || []);
+  const histSourceLabel = wsLat.count > 0 ? 'Ingest -> WebSocket Push (ms)' : 'Engine Cycle Step (ms)';
 
   return (
-    <main className="page">
+    <main className="page" data-testid="evidence-page">
       <div className="page-head">
         <div>
-          <h1>Evaluation &amp; Ground-Truth Audit</h1>
+          <h1>Evidence &amp; Ground-Truth Audit</h1>
           <div className="page-sub">
-            Detection accuracy, RUL calibration error, warning lead time, held-out benchmarks, and strict truth isolation audit
+            Unified offline benchmark evidence (results/*.json) vs live episode metrics, calibration curves, stress checks, and ingest-to-WS latency
           </div>
         </div>
-        <span className="pill normal" data-testid="leakage-badge">
-          <span className="dot" aria-hidden="true" />
-          No Ground-Truth Leakage Verified
-        </span>
+        <div className="btn-row" style={{ alignItems: 'center' }}>
+          <span className="badge warning" data-testid="ground-truth-only-label">
+            Ground Truth · Evaluation Only
+          </span>
+          <span className="pill normal" data-testid="leakage-badge">
+            <span className="dot" aria-hidden="true" />
+            No Ground-Truth Leakage Verified
+          </span>
+          <button
+            type="button"
+            className="btn primary"
+            data-testid="export-evidence-pdf-btn"
+            onClick={() => exportEvidencePdf({
+              liveEval,
+              metrics: data,
+              benchmark,
+              truthSummary: truth?.summary,
+              stressResult: effectiveStress,
+            })}
+          >
+            Export evidence PDF
+          </button>
+        </div>
       </div>
 
-      <MetricsPanel metrics={data} benchmarks={benchmarks} trainingReport={trainingReport} />
+      <MetricsPanel metrics={data} benchmarks={benchmark} trainingReport={trainingReport} liveEval={liveEval} />
 
-      <div className="card" data-testid="stress-test-runner">
+      <div className="card" data-testid="live-episodes-table">
         <h2>
-          <span>Automated Stress-Test Runner (S1–S7 Verification)</span>
-          <button type="button" className="btn primary" disabled={stressBusy} onClick={runStress}>
-            {stressBusy ? 'Running S1–S7…' : 'Run Live Stress Tests (S1–S7)'}
-          </button>
+          <span>Live Per-Episode Evaluation (Ground Truth Isolated)</span>
+          <span className="muted mono">{liveEpisodes.length} episode(s)</span>
         </h2>
-        <div className="muted" style={{ marginBottom: 8 }}>
-          Executes the 7 mandatory resilience scenarios against the live AI/ML twin engine: sudden fault, gradual RUL decay, sensor dropout, high-load healthy, stuck/OOR, out-of-order rejection, and extreme extrapolation.
-        </div>
-        {stressError && <div className="alert critical" role="alert">{stressError}</div>}
-        {stressResult && !stressResult.available && (
-          <div className="alert warning">{stressResult.reason || 'Stress tests unavailable'}</div>
-        )}
-        {stressTests.length > 0 && (
-          <div style={{ display: 'grid', gap: 6, marginTop: 8 }}>
-            <div className="muted mono">
-              Passed: <strong>{stressResult.passed}/{stressResult.total_required}</strong>
-            </div>
-            {stressTests.map(([tid, info]) => (
-              <div key={tid} className="wo-row">
-                <span><strong>{tid}</strong> · {info.description}</span>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span className="muted mono" style={{ fontSize: '0.75rem' }}>{info.details}</span>
-                  <span className={`badge ${info.passed ? 'ok' : 'critical'}`}>{info.passed ? 'PASS' : 'FAIL'}</span>
-                </div>
-              </div>
-            ))}
+        {liveEpisodes.length === 0 ? (
+          <div className="muted">No completed telemetry samples scored yet. Advance replay or inject a scenario to populate live per-episode metrics.</div>
+        ) : (
+          <div tabIndex={0} role="region" aria-label="Live per-episode evaluation metrics" className="table-wrapper">
+            <table className="compare-table">
+              <thead>
+                <tr>
+                  <th scope="col">Episode</th>
+                  <th scope="col">Scenario</th>
+                  <th scope="col">Ticks</th>
+                  <th scope="col">TP / FP / FN / TN</th>
+                  <th scope="col">Precision</th>
+                  <th scope="col">Recall</th>
+                  <th scope="col">F1</th>
+                  <th scope="col">RUL MAE</th>
+                  <th scope="col">Coverage</th>
+                  <th scope="col">Lead Time</th>
+                </tr>
+              </thead>
+              <tbody>
+                {liveEpisodes.map((ep) => (
+                  <tr key={`${ep.episode}-${ep.scenario}`}>
+                    <th scope="row" className="mono">#{ep.episode}</th>
+                    <td>{ep.scenario}</td>
+                    <td className="mono">{ep.samples}</td>
+                    <td className="mono">{ep.tp} / {ep.fp} / {ep.fn} / {ep.tn}</td>
+                    <td className="mono">{ep.precision != null ? formatPercent(ep.precision) : '–'}</td>
+                    <td className="mono">{ep.recall != null ? formatPercent(ep.recall) : '–'}</td>
+                    <td className="mono">{ep.f1 != null ? ep.f1.toFixed(3) : '–'}</td>
+                    <td className="mono">{ep.rul_mae_h != null ? `${ep.rul_mae_h.toFixed(2)} h` : '–'}</td>
+                    <td className="mono">{ep.rul_coverage != null ? formatPercent(ep.rul_coverage) : '–'}</td>
+                    <td className="mono">{ep.warning_lead_time_h != null ? `${ep.warning_lead_time_h.toFixed(1)} h` : '–'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </div>
 
       <TruthComparisonChart series={truth?.series} summary={truth?.summary} />
+
+      <div className="grid cols-2">
+        <figure className="card" style={{ margin: 0 }} data-testid="reliability-curve-card">
+          <h2>
+            <span>Reliability Calibration Curve</span>
+            <span className="muted mono">
+              Offline ECE {benchmark?.diagnosis_calibration?.ece != null ? Number(benchmark.diagnosis_calibration.ece).toFixed(4) : '–'} ·
+              Live Brier {liveEval?.overall?.brier_score != null ? Number(liveEval.overall.brier_score).toFixed(3) : '–'}
+            </span>
+          </h2>
+          <ResponsiveContainer width="100%" height={240}>
+            <ComposedChart data={reliabilityData} margin={{ top: 8, right: 16, left: -12, bottom: 0 }}>
+              <CartesianGrid stroke="#263041" strokeDasharray="3 3" />
+              <XAxis dataKey="mid" type="number" domain={[0, 1]} stroke="#8a94a6" tick={{ fontSize: 11 }} tickFormatter={(v) => `${Math.round(v * 100)}%`} />
+              <YAxis domain={[0, 1]} stroke="#8a94a6" tick={{ fontSize: 11 }} tickFormatter={(v) => `${Math.round(v * 100)}%`} />
+              <Tooltip
+                contentStyle={{ background: '#151b24', border: '1px solid #263041' }}
+                formatter={(val, name) => (val == null ? ['–', name] : [`${(Number(val) * 100).toFixed(1)}%`, name])}
+              />
+              <Legend />
+              <Line dataKey="ideal" name="Perfect calibration (y=x)" stroke="#8a94a6" strokeDasharray="4 4" dot={false} isAnimationActive={false} />
+              <Line dataKey="offline_obs" name="Offline diagnosis cal." stroke="#22e5a8" strokeWidth={2} connectNulls isAnimationActive={false} />
+              <Scatter dataKey="live_obs" name="Live episode risk cal." fill="#38bdf8" isAnimationActive={false} />
+            </ComposedChart>
+          </ResponsiveContainer>
+          <figcaption className="muted" style={{ fontSize: '0.76rem', marginTop: 6 }}>
+            Predicted risk / confidence probability vs observed ground-truth fault rate across 5 equal probability bins.
+          </figcaption>
+        </figure>
+
+        <div className="card" data-testid="confusion-matrix-card">
+          <h2>
+            <span>Fault Detection Confusion Matrix (Ground Truth vs Predicted)</span>
+            <span className="muted mono">
+              Accuracy {cm.accuracy != null ? formatPercent(cm.accuracy) : '–'} ({cm.total} samples)
+            </span>
+          </h2>
+          <div tabIndex={0} role="region" aria-label="Binary fault detection confusion matrix" className="table-wrapper">
+            <table className="compare-table">
+              <thead>
+                <tr>
+                  <th scope="col">Actual \ Predicted</th>
+                  <th scope="col">Predicted Healthy</th>
+                  <th scope="col">Predicted Fault</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Actual Healthy (Ground Truth)</th>
+                  <td className="mono" style={{ color: 'var(--ok)' }}>TN: {cm.tn}</td>
+                  <td className="mono" style={{ color: cm.fp > 0 ? 'var(--warn)' : 'var(--text-dim)' }}>FP: {cm.fp}</td>
+                </tr>
+                <tr>
+                  <th scope="row">Actual Fault (Ground Truth)</th>
+                  <td className="mono" style={{ color: cm.fn > 0 ? 'var(--crit)' : 'var(--text-dim)' }}>FN: {cm.fn}</td>
+                  <td className="mono" style={{ color: 'var(--ok)' }}>TP: {cm.tp}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          {benchmark?.live_metrics?.overall && (
+            <div className="residual-bar mono" style={{ marginTop: 10, marginBottom: 0 }}>
+              <span>Offline 10-seed harness: Precision {formatPercent(benchmark.live_metrics.overall.precision)}</span>
+              <span>Recall {formatPercent(benchmark.live_metrics.overall.recall)}</span>
+              <span>Pre-onset FP {benchmark.live_metrics.overall.preonset_false_positives}</span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="grid cols-2">
+        <div className="card" data-testid="stress-test-runner">
+          <h2>
+            <span>Resilience Stress Tests (S1–S7 Pass/Fail)</span>
+            <button type="button" className="btn primary" disabled={stressBusy} onClick={runStress}>
+              {stressBusy ? 'Running S1–S7…' : 'Run Live Stress Tests (S1–S7)'}
+            </button>
+          </h2>
+          <div className="muted" style={{ marginBottom: 8 }}>
+            Source: {stressResult ? 'Live on-demand run against AI/ML Engine' : 'Verified offline report (results/stress_test_report.md)'}
+            {effectiveStress?.passed != null && (
+              <span> · Passed <strong>{effectiveStress.passed}/{effectiveStress.total_required}</strong></span>
+            )}
+          </div>
+          {stressError && <div className="alert critical" role="alert">{stressError}</div>}
+          {stressResult && !stressResult.available && (
+            <div className="alert warning">{stressResult.reason || 'Stress tests unavailable'}</div>
+          )}
+          {stressTests.length > 0 && (
+            <div style={{ display: 'grid', gap: 6, marginTop: 8 }}>
+              {stressTests.map(([tid, info]) => (
+                <div key={tid} className="wo-row" data-testid={`stress-badge-${tid}`}>
+                  <span><strong>{tid}</strong> · {info.description}</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span className="muted mono" style={{ fontSize: '0.75rem' }}>{info.details}</span>
+                    <span className={`badge ${info.passed ? 'ok' : 'critical'}`}>{info.passed ? 'PASS' : 'FAIL'}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <figure className="card" style={{ margin: 0 }} data-testid="latency-histogram-card">
+          <h2>
+            <span>Latency Histogram &amp; Percentiles</span>
+            <span className="muted mono">{histSourceLabel}</span>
+          </h2>
+          <ResponsiveContainer width="100%" height={200}>
+            <BarChart data={latHistogram} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+              <CartesianGrid stroke="#263041" strokeDasharray="3 3" />
+              <XAxis dataKey="bin" stroke="#8a94a6" tick={{ fontSize: 10 }} />
+              <YAxis stroke="#8a94a6" tick={{ fontSize: 11 }} allowDecimals={false} />
+              <Tooltip contentStyle={{ background: '#151b24', border: '1px solid #263041' }} />
+              <Bar dataKey="count" name="Samples" fill="#38bdf8" isAnimationActive={false} />
+            </BarChart>
+          </ResponsiveContainer>
+          <div tabIndex={0} role="region" aria-label="Latency percentiles summary" className="table-wrapper" style={{ marginTop: 8 }}>
+            <table className="compare-table">
+              <thead>
+                <tr>
+                  <th scope="col">Pipeline Path</th>
+                  <th scope="col">Count</th>
+                  <th scope="col">p50 (ms)</th>
+                  <th scope="col">p95 (ms)</th>
+                  <th scope="col">p99 (ms)</th>
+                  <th scope="col">Max (ms)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Live Ingest -&gt; WS Push</th>
+                  <td className="mono">{wsLat.count ?? 0}</td>
+                  <td className="mono">{wsLat.p50_ms != null ? wsLat.p50_ms.toFixed(2) : '–'}</td>
+                  <td className="mono">{wsLat.p95_ms != null ? wsLat.p95_ms.toFixed(2) : '–'}</td>
+                  <td className="mono">{wsLat.p99_ms != null ? wsLat.p99_ms.toFixed(2) : '–'}</td>
+                  <td className="mono">{wsLat.max_ms != null ? wsLat.max_ms.toFixed(2) : '–'}</td>
+                </tr>
+                <tr>
+                  <th scope="row">Live Engine Cycle</th>
+                  <td className="mono">{cycLat.count ?? 0}</td>
+                  <td className="mono">{cycLat.p50_ms != null ? cycLat.p50_ms.toFixed(2) : '–'}</td>
+                  <td className="mono">{cycLat.p95_ms != null ? cycLat.p95_ms.toFixed(2) : '–'}</td>
+                  <td className="mono">{cycLat.p99_ms != null ? cycLat.p99_ms.toFixed(2) : '–'}</td>
+                  <td className="mono">{cycLat.max_ms != null ? cycLat.max_ms.toFixed(2) : '–'}</td>
+                </tr>
+                <tr>
+                  <th scope="row">Live API Requests</th>
+                  <td className="mono">{apiLat.count ?? 0}</td>
+                  <td className="mono">{apiLat.p50_ms != null ? apiLat.p50_ms.toFixed(2) : '–'}</td>
+                  <td className="mono">{apiLat.p95_ms != null ? apiLat.p95_ms.toFixed(2) : '–'}</td>
+                  <td className="mono">{apiLat.p99_ms != null ? apiLat.p99_ms.toFixed(2) : '–'}</td>
+                  <td className="mono">{apiLat.max_ms != null ? apiLat.max_ms.toFixed(2) : '–'}</td>
+                </tr>
+                {offLat.sync_latency && (
+                  <tr>
+                    <th scope="row">Offline Benchmark (30-sample batch)</th>
+                    <td className="mono">{offLat.sync_latency.count}</td>
+                    <td className="mono">{offLat.sync_latency.median_ms.toFixed(2)}</td>
+                    <td className="mono">{offLat.sync_latency.p95_ms.toFixed(2)}</td>
+                    <td className="mono">–</td>
+                    <td className="mono">{offLat.sync_latency.worst_ms.toFixed(2)}</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </figure>
+      </div>
     </main>
   );
 }

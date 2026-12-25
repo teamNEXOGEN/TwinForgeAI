@@ -174,6 +174,7 @@ class TruthLog:
         warned,
         has_rul: bool = True,
         twin_hours: Optional[float] = None,
+        risk: Optional[float] = None,
     ):
         self.rows.append({
             "tick": tick,
@@ -189,6 +190,7 @@ class TruthLog:
             "warned": warned,
             "has_rul": has_rul,
             "twin_hours": twin_hours,
+            "risk": risk,
         })
         ep = self.episodes.get(episode)
         if ep is None and fault_active:
@@ -446,7 +448,7 @@ class SimulatedEngine:
         progress_seen = truth["progress"] >= 0.15
         has_rul = bool(fault := FAULTS.get(self.sim.scenario)) and pred.get("p50") is not None and truth["rul"] is not None
         self.truth.add(tick=state["tick"], episode=self.sim.episode, scenario=self.sim.scenario, truth_rul=truth["rul"], progress=truth["progress"],
-                       fault_active=progress_seen, pred=pred, detected=detected, warned=state["status"] != "normal", has_rul=has_rul)
+                       fault_active=progress_seen, pred=pred, detected=detected, warned=state["status"] != "normal", has_rul=has_rul, risk=state["risk"])
         if should_trip(self.sim.scenario, truth["progress"], components=state["components"]):
             self._trip = trip_info(self.sim.scenario, self.sim.tick)
             state = stopped_state(state, tick=self.sim.tick, scenario=self.sim.scenario, trip=self._trip)
