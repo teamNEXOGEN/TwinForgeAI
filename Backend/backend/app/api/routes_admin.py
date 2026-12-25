@@ -64,15 +64,18 @@ def health(
     return payload
 
 
-@router.get("/admin/stats", summary="Storage, sessions, latency, and AI/ML agent status (requires judge token)")
+@router.get(
+    "/admin/stats",
+    summary="Storage, sessions, latency, and AI/ML agent status (requires judge token)",
+    dependencies=[Depends(require_judge)],
+)
 def stats(
-    request: Request,
     engine: EngineService = Depends(get_engine),
     repo: Repository = Depends(get_repo),
-    _role: str = Depends(require_judge),
+    request: Request = None,
 ):
     agent_svc = getattr(engine.engine, "agent_service", None)
-    sessions = getattr(request.app.state, "sessions", None)
+    sessions = getattr(request.app.state, "sessions", None) if request is not None else None
     return {
         "stored_states": repo.count_states(),
         "db_wal_queue": repo.db.stats(),
