@@ -58,6 +58,9 @@ export default defineConfig({
   customLogger,
   server: {
     port: 5173,
+    watch: {
+      ignored: ['**/*.crdownload', '**/*.tmp', '**/~$*'],
+    },
     proxy: {
       '/api': {
         target,
