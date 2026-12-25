@@ -258,8 +258,6 @@ class TwinForgeAdapter:
         self._last_target_aiml = "bearing"
         self._last_fc_aiml: dict[str, Any] = {}
         self._current_v2: dict[str, Any] = {}
-        self._scheduled_repairs: list[dict[str, Any]] = []
-        self._executed_repairs: list[dict[str, Any]] = []
         self._rng = random.Random(self.seed)
         self._np_rng = np.random.default_rng(self.seed)
         self.reset()
@@ -511,8 +509,6 @@ class TwinForgeAdapter:
         self._fault_scale = np.ones(4, dtype=float)
         self._last_target_aiml = "bearing"
         self._last_fc_aiml = {}
-        self._scheduled_repairs = []
-        self._executed_repairs = []
         self._rng = random.Random(self.seed)
         self._np_rng = np.random.default_rng(self.seed)
         self.aiml.reset()
@@ -554,8 +550,6 @@ class TwinForgeAdapter:
         self._scenario_elapsed_min = 0
         self._last_target_aiml = str(self._scenario_catalog[name].get("expected_component") or "bearing")
         self._last_fc_aiml = {}
-        self._scheduled_repairs = []
-        self._executed_repairs = []
         if self._inject_seed is not None:
             self._rng = random.Random(self._inject_seed)
             self._np_rng = np.random.default_rng(self._inject_seed)
@@ -577,11 +571,6 @@ class TwinForgeAdapter:
         if self._trip is not None:
             self._ts_cursor += timedelta(seconds=60 * self.samples_per_tick)
             self._scenario_elapsed_min += self.samples_per_tick
-            cur_h = self._scenario_elapsed_min / 60.0
-            due = [r for r in self._scheduled_repairs if cur_h >= float(r["execute_at_h"])]
-            if due:
-                self._scheduled_repairs = [r for r in self._scheduled_repairs if cur_h < float(r["execute_at_h"])]
-                return self._apply_component_repair(due[-1])
             # Pump has tripped: nothing runs any more, only temperatures decay.
             stopped = stopped_state(self._current, tick=self._tick, scenario=self._scenario, trip=self._trip)
             stopped["twin_clock"] = self._ts_cursor.isoformat()
@@ -594,96 +583,6 @@ class TwinForgeAdapter:
             return self._current
         self._current = self._run_sim_step(record_truth=True)
         return self._current
-
-    def get_component_health(self, component: Optional[str] = None) -> float:
-        cur = self._current or {}
-        if component:
-            for c in cur.get("components", []):
-                if c.get("id") == component:
-                    return float(c.get("health", cur.get("health_score", 1.0)))
-        return float(cur.get("health_score", 1.0))
-
-    def schedule_repair(
-        self,
-        component: str,
-        action: str,
-        delay_hours: float,
-        work_order_id: int,
-    ) -> dict[str, Any]:
-        cur_h = self._scenario_elapsed_min / 60.0
-        exec_h = cur_h + max(0.0, float(delay_hours))
-        before_h = self.get_component_health(component)
-        item = {
-            "work_order_id": int(work_order_id),
-            "component": component,
-            "action": action,
-            "scheduled_at_h": round(cur_h, 3),
-            "execute_at_h": exec_h,
-            "before_health": before_h,
-        }
-        if delay_hours <= 0.0:
-            repaired_state = self._apply_component_repair(item, advance_tick=False)
-            after_h = float(repaired_state.get("health_score", 1.0))
-            for c in repaired_state.get("components", []):
-                if c.get("id") == component:
-                    after_h = float(c.get("health", after_h))
-                    break
-            return {
-                "executed_immediately": True,
-                "scheduled_for_h": round(cur_h, 3),
-                "before_health": before_h,
-                "after_health": after_h,
-                "tick": self._tick,
-                "twin_hour": round(cur_h, 3),
-            }
-        self._scheduled_repairs.append(item)
-        return {
-            "executed_immediately": False,
-            "scheduled_for_h": round(exec_h, 3),
-            "before_health": before_h,
-            "after_health": None,
-        }
-
-    def drain_repair_executions(self) -> list[dict[str, Any]]:
-        out = list(self._executed_repairs)
-        self._executed_repairs.clear()
-        return out
-
-    def _apply_component_repair(self, item: dict[str, Any], *, advance_tick: bool = True) -> dict[str, Any]:
-        if not advance_tick:
-            self._tick += 1
-        before_h = self.get_component_health(item.get("component"))
-        self._scenario = "normal_operation"
-        self._cum_load_damage = 0.0
-        self._inject_severity = 0.0
-        self._trip = None
-        self._held_stuck = None
-        self._last_fc_aiml = {}
-        self.aiml.reset()
-        self._ingest_warmup_batch()
-        cur_h = self._scenario_elapsed_min / 60.0
-        repaired = self._run_sim_step(record_truth=False, check_repairs=False)
-        after_h = float(repaired.get("health_score", 1.0))
-        for c in repaired.get("components", []):
-            if c.get("id") == item.get("component"):
-                after_h = float(c.get("health", after_h))
-                break
-        ev = {
-            "work_order_id": item["work_order_id"],
-            "episode": self._episode,
-            "component": item.get("component"),
-            "action": item.get("action"),
-            "before_health": round(before_h, 4),
-            "after_health": round(after_h, 4),
-            "twin_hour": round(cur_h, 3),
-            "tick": self._tick,
-        }
-        repaired["repair_event"] = ev
-        self._current = repaired
-        if self._history:
-            self._history[-1] = repaired
-        self._executed_repairs.append(ev)
-        return repaired
 
     def ingest(self, reading: dict[str, Any]) -> dict[str, Any]:
         """Ingest external telemetry reading via real `twinforge.Engine` (zero truth)."""
@@ -715,7 +614,7 @@ class TwinForgeAdapter:
         self._ts_cursor += timedelta(seconds=60)
         return self._ts_cursor.isoformat()
 
-    def _run_sim_step(self, *, record_truth: bool, check_repairs: bool = True) -> dict[str, Any]:
+    def _run_sim_step(self, *, record_truth: bool) -> dict[str, Any]:
         sc = self._scenario
         spec = self._scenario_catalog.get(sc, {})
         n = self.samples_per_tick
@@ -772,7 +671,7 @@ class TwinForgeAdapter:
             scale_rng = _EpisodeScaleRng(self._np_rng, self._fault_scale)
             for fm in active_faults:
                 signals = self._apply_fault(signals, fm, dmg, scale_rng)
-                if fm in EXTENDED_FAULTS:
+                if fm in CASCADE_EFFECTS:
                     effects = CASCADE_EFFECTS.get(fm)
                     if effects:
                         c_arr = np.array([
@@ -853,7 +752,6 @@ class TwinForgeAdapter:
                 warned=any(c["status"] != "normal" for c in state["components"]) or (state["diagnosis"] is not None and not state["diagnosis"]["sensor_fault"]),
                 has_rul=active_fault_episode and fc_degrading and (not tripped_now) and elapsed_h < eff_fail_h and truth_rul is not None,
                 twin_hours=elapsed_h,
-                risk=state["risk"],
             )
         if tripped_now:
             self._trip = trip_info(trip_fault, self._tick)
@@ -865,12 +763,6 @@ class TwinForgeAdapter:
             self._current_v2 = self._trip_v2_state(self._current_v2, tick=self._tick, scenario=sc, trip=state["trip"])
             if self._history:
                 self._history[-1] = state  # replace this tick's running snapshot
-        if check_repairs and self._scheduled_repairs:
-            cur_h = self._scenario_elapsed_min / 60.0
-            due = [r for r in self._scheduled_repairs if cur_h >= float(r["execute_at_h"])]
-            if due:
-                self._scheduled_repairs = [r for r in self._scheduled_repairs if cur_h < float(r["execute_at_h"])]
-                return self._apply_component_repair(due[-1], advance_tick=False)
         return state
 
     def _trip_v2_state(
@@ -1389,35 +1281,8 @@ class TwinForgeAdapter:
             if dx and s["status"] != "normal"
             else ["All signals track physics-informed RidgeCV baseline expectation."]
         )
-        top_factors = [
-            {
-                "name": sig.replace("_", " "),
-                "value": round(abs(float(val.get("z", 0.0) or 0.0)), 2),
-                "unit": "z",
-            }
-            for sig, val in sorted(
-                (self._current_v2.get("signals") or []),
-                key=lambda item: abs(float(item.get("z", 0.0) or 0.0)),
-                reverse=True,
-            )[:3]
-            if isinstance(val, dict) or hasattr(val, "get")
-        ] if False else [
-            {
-                "name": str(sig.get("id", "")).replace("_", " "),
-                "value": round(abs(float(sig.get("z", 0.0) or 0.0)), 2),
-                "unit": "σ",
-            }
-            for sig in sorted(
-                list(self._current_v2.get("signals") or []),
-                key=lambda item: abs(float(item.get("z", 0.0) or 0.0)),
-                reverse=True,
-            )[:3]
-        ]
-        rul_p10 = s["rul_hours"].get("p10")
-        act_by = float(opt_h) if opt_h is not None else (float(rul_p10) if rul_p10 is not None else None)
         return {
             "action": action,
-            "ai_action": action,
             "urgency": s["status"],
             "component": comp,
             "confidence": dx["confidence"] if dx else 0.92,
@@ -1426,8 +1291,6 @@ class TwinForgeAdapter:
             "optimal_repair_at_h": opt_h,
             "expected_cost_usd": exp_cost,
             "downtime_avoided_h": dt_avoided,
-            "act_by_hours": act_by,
-            "top_factors": top_factors,
             "optimizer_assumptions": list(opt.get("assumptions", [])),
         }
 
@@ -1504,7 +1367,6 @@ class TwinForgeAdapter:
             "factors": sim["factors"],
             "trajectory": sim["trajectory"],
             "sensitivity_band": sim["sensitivity_band"],
-            "optimizer_curve": sim["optimizer_curve"],
             "extrapolating": sim["extrapolating"],
             "assumptions": sim["assumptions"],
             "compute_ms": round((time.perf_counter() - t0) * 1000.0, 3),

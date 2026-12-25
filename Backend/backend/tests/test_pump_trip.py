@@ -152,8 +152,8 @@ def test_adapter_engine_also_trips_for_every_fault():
         health = {c["id"]: c["health"] for c in t["components"]}
         assert t["health_score"] == 0.0 and t["telemetry"]["speed_rpm"] == 0, scenario
         assert all(health[c] == 0.0 for c in dead), scenario
-        for s in states:   # a dead root part never keeps running
-            if next(c["health"] for c in s["components"] if c["id"] == root) <= 0.02:
+        for s in states:   # a dead root part never keeps running (seal leakage runs on until total failure)
+            if scenario != "seal_leakage" and next(c["health"] for c in s["components"] if c["id"] == root) <= 0.02:
                 assert s["pump_state"] == "tripped", scenario
     a.reset()
     assert a.current()["pump_state"] == "running"

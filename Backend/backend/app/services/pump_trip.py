@@ -132,8 +132,8 @@ CASCADE_EFFECTS: dict[str, dict[str, dict[str, float]]] = {
                              "motor_current": 4.0, "motor_temp": 38.0, "rpm": -40.0}},
     "overheating": {"add": {"motor_current": 3.0, "bearing_temp": 6.0, "rpm": -25.0}},
     "suction_blockage": {"add": {"vibration": 2.0, "bearing_temp": 4.0, "seal_leakage": 5.0, "rpm": 15.0, "motor_current": -1.0}},
-    "shaft_misalignment": {"add": {"vibration": 3.0, "bearing_temp": 22.0, "motor_current": 2.0, "seal_leakage": 6.0, "rpm": -30.0}},
-    "coupling_looseness": {"add": {"vibration": 2.5, "rpm": -25.0}, "erratic": {"flow_rate": 7.0, "motor_current": 1.8, "vibration": 1.2}},
+    "shaft_misalignment": {"add": {"vibration": 6.0, "bearing_temp": 30.0, "motor_current": 2.0, "seal_leakage": 6.0, "rpm": -30.0}},
+    "coupling_looseness": {"add": {"vibration": 5.0, "rpm": -25.0}, "erratic": {"flow_rate": 7.0, "motor_current": 1.8, "vibration": 1.2}},
     "volute_erosion": {"add": {"flow_rate": -6.0, "discharge_pressure": -1.0, "vibration": 1.0}},
     "wear_ring_clearance": {"add": {"motor_current": 2.0, "bearing_temp": 3.0, "flow_rate": -5.0, "discharge_pressure": -0.8, "vibration": 0.8}},
 }
