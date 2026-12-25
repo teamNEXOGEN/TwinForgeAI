@@ -7,6 +7,7 @@ from .faults import (
     inject_sensor_disruption,
 )
 from .generator import DEMO_FAULTS, generate, generate_pump
+from .ood_generator import OOD_REGIMES, ShiftedPumpParameters, generate_pump_ood
 from .pump_model import (
     PumpParameters,
     affinity_discharge_pressure,
@@ -18,9 +19,11 @@ from .scenarios import SCENARIO_DEFINITIONS, list_scenarios, run_scenario
 
 __all__ = [
     "DEMO_FAULTS",
+    "OOD_REGIMES",
     "PUMP_FAULT_MODES",
     "PumpParameters",
     "SCENARIO_DEFINITIONS",
+    "ShiftedPumpParameters",
     "affinity_discharge_pressure",
     "affinity_flow",
     "affinity_hydraulic_power_kw",
@@ -28,6 +31,7 @@ __all__ = [
     "degradation_curve",
     "generate",
     "generate_pump",
+    "generate_pump_ood",
     "inject_sensor_disruption",
     "list_scenarios",
     "run_scenario",
