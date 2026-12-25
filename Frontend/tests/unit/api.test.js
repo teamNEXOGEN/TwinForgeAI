@@ -21,4 +21,9 @@ describe('api client', () => {
     await expect(api.injectScenario('x')).rejects.toMatchObject({ message: 'unknown scenario', status: 400 });
     await expect(api.injectScenario('x')).rejects.toBeInstanceOf(ApiError);
   });
+
+  it('explains how to get a token when the server answers 401 and none is set', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: false, status: 401, statusText: 'Unauthorized', json: async () => ({ error: 'Authentication required' }) });
+    await expect(api.replay('speed', { speed: 7 })).rejects.toMatchObject({ status: 401, message: expect.stringContaining('VITE_API_TOKEN') });
+  });
 });

@@ -52,6 +52,9 @@ async function request(path, options = {}) {
     } catch {
       /* ignore */
     }
+    if (res.status === 401 && !getAuthToken()) {
+      detail = 'Operator token needed. Add VITE_API_TOKEN=<operator token> to Frontend/.env.local and restart the frontend, or unlock with the token in the Judge Console.';
+    }
     throw new ApiError(detail, res.status);
   }
   return res.json();
