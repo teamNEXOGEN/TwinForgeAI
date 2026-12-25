@@ -667,3 +667,178 @@ label.field input[type='range'] { inline-size: 100%; accent-color: var(--accent)
 .signals-heatmap-table tbody tr:hover {
   background: rgba(56, 189, 248, 0.12) !important;
 }
+
+/* Native <dialog> Judge Console Drawer (Key J) */
+.judge-dialog {
+  --drawer-width: min(520px, 94dvw);
+  inset: 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  overscroll-behavior: contain;
+}
+.judge-dialog::backdrop {
+  background: rgba(3, 8, 18, 0.72);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.judge-dialog[open] {
+  display: flex;
+  justify-content: flex-end;
+}
+.judge-drawer-sheet {
+  inline-size: var(--drawer-width);
+  block-size: 100svh;
+  overflow-y: auto;
+  background: var(--bg-elev);
+  border-inline-start: 1px solid var(--border-strong);
+  box-shadow: -16px 0 42px rgba(0, 0, 0, 0.65);
+  padding: 16px;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+.judge-drawer-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.judge-drawer-body {
+  display: grid;
+  gap: 10px;
+}
+.judge-sliders-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+
+/* Native range sliders with visible focus ring */
+input[type="range"] {
+  accent-color: var(--accent, #38bdf8);
+  cursor: pointer;
+  inline-size: 100%;
+  min-block-size: 28px;
+}
+input[type="range"]:focus-visible {
+  outline: 2px solid var(--accent, #38bdf8);
+  outline-offset: 3px;
+}
+
+/* Guided 3-Minute PS 4.5 Tour Dock & Spotlight */
+.guided-tour-dock {
+  margin: 8px auto 0;
+  max-inline-size: 1890px;
+  inline-size: calc(100% - 24px);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  border-radius: 12px;
+  padding: 10px 14px;
+  background: rgba(11, 27, 50, 0.94);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  display: grid;
+  gap: 8px;
+  z-index: 35;
+}
+.guided-tour-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.guided-tour-progress {
+  block-size: 4px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+}
+.guided-tour-progress > span {
+  display: block;
+  block-size: 100%;
+  background: linear-gradient(90deg, #38bdf8, #22e5a8);
+  transition: width 220ms ease;
+}
+.guided-tour-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.guided-tour-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tour-spotlight {
+  outline: 2px solid #38bdf8 !important;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.24), 0 0 24px rgba(34, 229, 168, 0.28) !important;
+  border-radius: 10px;
+}
+
+.shortcuts-popover {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 60;
+  inline-size: min(400px, 92vw);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.72);
+}
+.shortcuts-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 0.8rem;
+}
+.shortcuts-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.shortcuts-list kbd {
+  min-inline-size: 54px;
+  text-align: center;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elev-2);
+  font-family: ui-monospace, monospace;
+  font-size: 0.75rem;
+}
+
+/* Presentation Mode (Key P): larger fonts, hides dev controls */
+:root.presentation-mode {
+  font-size: 18px;
+}
+:root.presentation-mode body {
+  font-size: 18px;
+}
+:root.presentation-mode .dev-only {
+  display: none !important;
+}
+:root.presentation-mode .page-head h1 {
+  font-size: 1.45rem;
+}
+:root.presentation-mode .cockpit-hud .kpi .value {
+  font-size: 1.38rem;
+}
+:root.presentation-mode .cockpit-hud .kpi .label,
+:root.presentation-mode .cockpit-hud .kpi .sub,
+:root.presentation-mode .badge,
+:root.presentation-mode .pill {
+  font-size: 0.9rem;
+}
+

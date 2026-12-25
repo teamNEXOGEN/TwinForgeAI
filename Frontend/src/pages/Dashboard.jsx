@@ -55,7 +55,7 @@ function mapComponentsToSchematic(v2Components = []) {
   return Object.values(buckets);
 }
 
-export function Dashboard() {
+export function Dashboard({ presentationMode = false } = {}) {
   const {
     state,
     stateV2,
@@ -131,7 +131,7 @@ export function Dashboard() {
         <div className="page-head">
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
             <h1>Centrifugal Water Pump Operations Twin</h1>
-            <span className="muted" style={{ fontSize: '0.78rem' }}>
+            <span className="muted dev-only" style={{ fontSize: '0.78rem' }} data-testid="api-v2-dev-tag">
               API v2 · {componentsV2.length} components · {signalsV2.length || 9} signals
             </span>
           </div>
@@ -142,7 +142,7 @@ export function Dashboard() {
                 High load nominal
               </span>
             )}
-            <button type="button" className="btn" onClick={() => setWoDrawerOpen((v) => !v)} data-testid="toggle-wo-drawer">
+            <button type="button" className="btn dev-only" onClick={() => setWoDrawerOpen((v) => !v)} data-testid="toggle-wo-drawer">
               {woDrawerOpen ? 'Hide Work Orders' : 'Work Orders'}
             </button>
             <ExportReportButton state={state} recommendation={recommendation} />
@@ -299,7 +299,8 @@ export function Dashboard() {
               }}
             />
 
-            <div className="card tf-compact-card cockpit-tools-card" data-testid="cockpit-tools-card">
+            {!presentationMode && (
+              <div className="card tf-compact-card cockpit-tools-card dev-only" data-testid="cockpit-tools-card">
               <h2>
                 <span>Control &amp; Diagnostics</span>
                 <div className="btn-row" role="tablist" aria-label="Control and diagnostics tabs">
@@ -342,7 +343,8 @@ export function Dashboard() {
                   <EventLog />
                 </div>
               )}
-            </div>
+              </div>
+            )}
           </div>
         </div>
       </main>

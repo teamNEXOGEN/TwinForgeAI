@@ -7,7 +7,9 @@ export class ApiError extends Error {
   }
 }
 
-function getAuthHeader() {
+let memoryAuthToken = null;
+
+export function getAuthToken() {
   const envToken = typeof import.meta !== 'undefined' ? import.meta.env?.VITE_API_TOKEN : null;
   let storedToken = null;
   try {
@@ -15,7 +17,24 @@ function getAuthHeader() {
   } catch {
     storedToken = null;
   }
-  const token = envToken || storedToken;
+  return memoryAuthToken || envToken || storedToken || '';
+}
+
+export function setAuthToken(token) {
+  const clean = typeof token === 'string' ? token.trim() : '';
+  memoryAuthToken = clean || null;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      if (clean) localStorage.setItem('twinforge_token', clean);
+      else localStorage.removeItem('twinforge_token');
+    }
+  } catch {
+    /* ignore storage limits */
+  }
+}
+
+function getAuthHeader() {
+  const token = getAuthToken();
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
@@ -60,14 +79,22 @@ export const api = {
   getHistoricalReplay: () => request('/api/evaluation/historical-replay'),
   getRulVsTruth: () => request('/api/evaluation/rul-vs-truth'),
   getGraph: () => request('/api/graph'),
-  getScenarios: (includeExtended = false) => request(`/api/scenarios${includeExtended ? '?include_extended=true' : ''}`),
+  getScenarios: (includeExtended = true) => request(`/api/scenarios${includeExtended ? '?include_extended=true' : ''}`),
+  getScenarioMetadata: (includeExtended = true) => request(`/api/scenarios/metadata${includeExtended ? '?include_extended=true' : ''}`),
   getAgents: () => request('/api/agents'),
+  getAdminStats: () => request('/api/admin/stats'),
   getMaintenance: () => request('/api/maintenance'),
   getMaintenanceHistory: () => request('/api/maintenance/history'),
   updateWorkOrder: (id, body) => request(`/api/maintenance/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   createWorkOrderFromRecommendation: () => post('/api/maintenance/from-recommendation', {}),
   runWhatIf: (params, options) => post('/api/whatif', params, options),
-  injectScenario: (scenario) => post('/api/scenarios/inject', { scenario }),
+  injectScenario: (scenario, params = {}) => {
+    const body = { scenario };
+    if (params.severity !== undefined && params.severity !== null) body.severity = Number(params.severity);
+    if (params.onset_offset_h !== undefined && params.onset_offset_h !== null) body.onset_offset_h = Number(params.onset_offset_h);
+    if (params.seed !== undefined && params.seed !== null && params.seed !== '') body.seed = Number(params.seed);
+    return post('/api/scenarios/inject', body);
+  },
   replay: (action, body) => post(`/api/replay/${action}`, body),
   submitApproval: (decision, note = '', extra = {}) =>
     post('/api/approval', {

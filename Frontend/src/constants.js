@@ -42,9 +42,43 @@ export const EXTENDED_SCENARIOS = [
   'wear_ring_clearance',
 ];
 
+export const SPECIAL_SCENARIOS = [
+  'sudden_fault',
+  'multi_fault',
+  'extreme_weather',
+  'historical_failure_replay',
+];
+
+export const SENSOR_FAULT_SCENARIOS = [
+  'sensor_stuck',
+  'sensor_dropout',
+  'sensor_drift',
+];
+
+export const ALL_SCENARIOS = [
+  'normal_operation',
+  'high_load_normal',
+  'extreme_weather',
+  'historical_failure_replay',
+  'bearing_wear',
+  'cavitation',
+  'overheating',
+  'seal_leakage',
+  'suction_blockage',
+  'shaft_misalignment',
+  'coupling_looseness',
+  'volute_erosion',
+  'wear_ring_clearance',
+  'sudden_fault',
+  'multi_fault',
+  ...SENSOR_FAULT_SCENARIOS,
+];
+
 export const SCENARIO_LABELS = {
   normal_operation: 'Normal operation',
   high_load_normal: 'High load (normal)',
+  extreme_weather: 'Extreme weather (+14 °C)',
+  historical_failure_replay: 'Historical failure replay',
   bearing_wear: 'Bearing wear',
   cavitation: 'Cavitation',
   overheating: 'Overheating',
@@ -57,6 +91,8 @@ export const SCENARIO_LABELS = {
   coupling_looseness: 'Coupling looseness',
   volute_erosion: 'Volute erosion',
   wear_ring_clearance: 'Wear ring clearance',
+  sudden_fault: 'Sudden fault (step)',
+  multi_fault: 'Multi-fault (bearing + overheat)',
 };
 
 export const STATUS_LABELS = { normal: 'Healthy', warning: 'Warning', critical: 'Critical' };

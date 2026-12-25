@@ -56,7 +56,12 @@ function StatusIcon({ kind }) {
   );
 }
 
-export function Header() {
+export function Header({
+  presentationMode = false,
+  onTogglePresentation,
+  onStartTour,
+  tourActive = false,
+} = {}) {
   const { state, healthMeta: ctxHealth, wsStatus, stale, ageMs } = useTwin();
   const [utcTime, setUtcTime] = useState(() => `${new Date().toISOString().slice(11, 19)} UTC`);
   const [localHealth, setLocalHealth] = useState(null);
@@ -184,7 +189,7 @@ export function Header() {
           {state && (
             <span className="muted" style={{ fontSize: '0.82rem' }}>Scenario: {scenarioText}</span>
           )}
-          <div className="injector-wrap">
+          <div className="injector-wrap dev-only">
             <button
               type="button"
               className="btn"
@@ -197,13 +202,36 @@ export function Header() {
             </button>
             {drawerOpen && (
               <div className="injector-popover" role="dialog" aria-label="Judge scenario injector">
-                <ScenarioInjector current={state?.scenario} onInjected={() => setDrawerOpen(false)} />
+                <ScenarioInjector current={state?.scenario} showParams onInjected={() => setDrawerOpen(false)} />
               </div>
             )}
           </div>
+          {onStartTour && (
+            <button
+              type="button"
+              className={`btn ${tourActive ? 'active' : ''}`}
+              style={{ minBlockSize: 28, padding: '3px 10px', fontSize: '0.78rem' }}
+              onClick={onStartTour}
+              data-testid="header-tour-trigger"
+            >
+              Guided Tour (T)
+            </button>
+          )}
+          {onTogglePresentation && (
+            <button
+              type="button"
+              className={`btn ${presentationMode ? 'active' : ''}`}
+              style={{ minBlockSize: 28, padding: '3px 10px', fontSize: '0.78rem' }}
+              onClick={onTogglePresentation}
+              aria-pressed={presentationMode}
+              data-testid="presentation-toggle"
+            >
+              {presentationMode ? 'Exit Presentation (P)' : 'Presentation (P)'}
+            </button>
+          )}
           <button
             type="button"
-            className={`btn ${projector ? 'active' : ''}`}
+            className={`btn dev-only ${projector ? 'active' : ''}`}
             style={{ minBlockSize: 28, padding: '3px 10px', fontSize: '0.78rem' }}
             onClick={toggleProjector}
             aria-pressed={projector}
@@ -242,7 +270,7 @@ export function Header() {
         )}
 
         {modelEntries.length > 0 && (
-          <span className="muted mono" style={{ fontSize: '14px' }} data-testid="model-versions-badge" title={modelHoverTitle || undefined}>
+          <span className="muted mono dev-only" style={{ fontSize: '14px' }} data-testid="model-versions-badge" title={modelHoverTitle || undefined}>
             {modelEntries.map(([k, v]) => `${k}:${v}`).join(' · ')}
           </span>
         )}
@@ -271,7 +299,7 @@ export function Header() {
         )}
 
         {state && state.cycle_ms !== undefined && state.cycle_ms !== null && (
-          <span className="muted mono" style={{ fontSize: '14px' }} title="Backend inference cycle time">
+          <span className="muted mono dev-only" style={{ fontSize: '14px' }} title="Backend inference cycle time">
             {Number(state.cycle_ms).toFixed(1)} ms
           </span>
         )}

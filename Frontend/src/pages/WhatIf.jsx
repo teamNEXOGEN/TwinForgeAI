@@ -11,6 +11,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { api } from '../api.js';
 import { useWhatIf } from '../hooks/useWhatIf.js';
 import WhatIfPanel from '../components/WhatIfPanel.jsx';
 import WhatIfChart from '../components/WhatIfChart.jsx';
@@ -29,6 +30,26 @@ export default function WhatIf() {
   // Run baseline counterfactual on mount so sensitivity & assumptions are visible without clicking.
   useEffect(() => {
     run({ load_delta_pct: 0, ambient_delta_c: 0, delay_maintenance_days: 0 });
+  }, [run]);
+
+  // Execute and pin three PS 4.5 counterfactual futures when triggered from Guided Tour
+  useEffect(() => {
+    const handler = async () => {
+      const futures = [
+        { load_delta_pct: 30, ambient_delta_c: 0, delay_maintenance_days: 0 },
+        { load_delta_pct: 25, ambient_delta_c: 12, component: 'bearings', extra_damage_pct: 25, delay_maintenance_days: 0 },
+        { load_delta_pct: 0, ambient_delta_c: 0, delay_maintenance_days: 0, repair_at_h: 24 },
+      ];
+      try {
+        const resList = await Promise.all(futures.map((p) => api.runWhatIf(p)));
+        setPinned(resList.map((res, idx) => ({ ...res, id: `tour-whatif-${Date.now()}-${idx}` })).slice(-4));
+        await run(futures[2]);
+      } catch {
+        /* surface errors via normal panel flow */
+      }
+    };
+    window.addEventListener('twinforge:run-three-whatifs', handler);
+    return () => window.removeEventListener('twinforge:run-three-whatifs', handler);
   }, [run]);
 
   const pin = () => {
@@ -149,7 +170,7 @@ export default function WhatIf() {
 
               <div style={{ marginTop: 12 }}><strong>Recommendation:</strong> {result.recommendation}</div>
               <div className="muted" style={{ marginTop: 8 }}>
-                Main factors: {result.factors.map((f) => `${f.name} (${f.weight >= 0 ? '+' : ''}${f.weight})`).join(' · ')}
+                Main factors: {(result.factors || []).map((f) => `${f.name} (${f.weight >= 0 ? '+' : ''}${f.weight})`).join(' · ')}
               </div>
 
               {result.sensitivity_band && (
