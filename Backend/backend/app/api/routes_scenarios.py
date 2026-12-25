@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query
 
-from ..dependencies import get_scenarios
+from ..dependencies import get_scenarios, require_operator
 from ..schemas.scenario import InjectRequest, InjectResponse, ScenarioMetadata
 from ..services.scenario_service import ScenarioService
 
@@ -25,8 +25,12 @@ def list_scenario_metadata(
     return svc.metadata(include_extended=include_extended)
 
 
-@router.post("/inject", response_model=InjectResponse, summary="Inject a scenario with severity, onset offset, and optional seed")
-async def inject(body: InjectRequest, svc: ScenarioService = Depends(get_scenarios)):
+@router.post("/inject", response_model=InjectResponse, summary="Inject a scenario (requires operator or judge bearer token)")
+async def inject(
+    body: InjectRequest,
+    svc: ScenarioService = Depends(get_scenarios),
+    _role: str = Depends(require_operator),
+):
     return await svc.inject(
         body.scenario,
         severity=body.severity,

@@ -7,10 +7,24 @@ export class ApiError extends Error {
   }
 }
 
+function getAuthHeader() {
+  const envToken = typeof import.meta !== 'undefined' ? import.meta.env?.VITE_API_TOKEN : null;
+  let storedToken = null;
+  try {
+    storedToken = typeof localStorage !== 'undefined' ? localStorage.getItem('twinforge_token') : null;
+  } catch {
+    storedToken = null;
+  }
+  const token = envToken || storedToken;
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 async function request(path, options = {}) {
+  const { headers: extraHeaders, ...rest } = options;
   const res = await fetch(`${API_URL}${path}`, {
-    headers: { 'Content-Type': 'application/json' },
-    ...options,
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeader(), ...extraHeaders },
+    ...rest,
   });
   if (!res.ok) {
     let detail = res.statusText;

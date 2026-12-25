@@ -17,11 +17,9 @@ from .config import Settings, load_settings
 from .core.errors import register_error_handlers
 from .core.logging import get_logger, setup_logging
 from .core.middleware import LatencyTracker, TimingMiddleware
-from .services.approval_service import ApprovalService
 from .services.broadcast import ConnectionManager
 from .services.engine_service import EngineService
-from .services.replay_service import ReplayService
-from .services.scenario_service import ScenarioService
+from .services.session_manager import SessionManager
 from .storage.db import Database
 from .storage.repository import Repository
 
@@ -37,7 +35,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        db = Database(settings.db_file)
+        db = Database(
+            settings.db_file,
+            batch_size=settings.db_batch_size,
+            flush_interval_s=settings.db_flush_interval_s,
+        )
         repo = Repository(db)
         latency = app.state.latency
         manager = ConnectionManager()
@@ -56,15 +58,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             log.error("Model self-test failed (%s); continuing in degraded mode (ALLOW_DEGRADED=1)", err_msg)
             engine.repo.add_event("warning", f"Started in degraded mode: {err_msg}")
         engine.repo.add_event("info", f"Backend started (engine: {settings.engine}, seed {settings.seed})")
-        replay = ReplayService(engine, manager, settings)
-        app.state.repo, app.state.manager, app.state.engine, app.state.replay = repo, manager, engine, replay
-        app.state.scenarios, app.state.approvals = ScenarioService(engine, replay), ApprovalService(engine)
-        replay.start()  # the loop idles while paused; autostart only sets the initial playing flag
+
+        sessions = SessionManager(settings, repo, manager, latency, default_engine=engine)
+        default_sess = sessions.get_sync("default")
+        app.state.repo = repo
+        app.state.manager = manager
+        app.state.sessions = sessions
+        app.state.engine = default_sess.engine
+        app.state.replay = default_sess.replay
+        app.state.scenarios = default_sess.scenarios
+        app.state.approvals = default_sess.approvals
+
+        sessions.start()  # spawns per-session loop & idle session reaper
         log.info("TwinForgeAI backend ready (autostart=%s, db=%s)", settings.autostart, db.path)
         try:
             yield
         finally:
-            await replay.stop()
+            await sessions.stop()
             db.close()
 
     app = FastAPI(title=settings.app_name, version=__version__, lifespan=lifespan,
@@ -73,7 +83,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.latency = LatencyTracker()
     app.add_middleware(TimingMiddleware, tracker=app.state.latency)
     if settings.cors_origins:
-        app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"], allow_headers=["*"])
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.cors_origins,
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+            expose_headers=["X-Session-Id", "X-Process-Time-ms"],
+        )
     register_error_handlers(app)
     for module in API_ROUTERS:
         app.include_router(module.router, prefix="/api")

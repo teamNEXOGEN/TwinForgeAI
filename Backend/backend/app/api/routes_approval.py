@@ -7,16 +7,20 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import PlainTextResponse
 
-from ..dependencies import get_approvals
+from ..dependencies import get_approvals, require_operator
 from ..schemas.approval import ApprovalRecord, ApprovalRequest
 from ..services.approval_service import ApprovalService
 
 router = APIRouter(prefix="/approval", tags=["approval"])
 
 
-@router.post("", response_model=ApprovalRecord, summary="Engineer approves, rejects or modifies the recommendation")
-def submit(body: ApprovalRequest, svc: ApprovalService = Depends(get_approvals)):
-    return svc.submit(
+@router.post("", response_model=ApprovalRecord, summary="Engineer approves, rejects or modifies recommendation (requires operator or judge token)")
+async def submit(
+    body: ApprovalRequest,
+    svc: ApprovalService = Depends(get_approvals),
+    _role: str = Depends(require_operator),
+):
+    return await svc.submit_async(
         body.decision,
         body.note,
         user=body.user,

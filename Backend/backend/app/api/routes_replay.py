@@ -5,7 +5,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends
 
 from ..core.errors import ValidationFailure
-from ..dependencies import get_replay
+from ..dependencies import get_replay, require_operator
 from ..schemas.scenario import ReplayStatus, SpeedRequest
 from ..services.replay_service import ReplayService
 
@@ -17,8 +17,13 @@ def status(replay: ReplayService = Depends(get_replay)):
     return replay.status()
 
 
-@router.post("/{action}", summary="Playback control: play, pause, speed, reset, step")
-async def control(action: Literal["play", "pause", "speed", "reset", "step"], body: Optional[SpeedRequest] = None, replay: ReplayService = Depends(get_replay)):
+@router.post("/{action}", summary="Playback control: play, pause, speed, reset, step (requires operator or judge token)")
+async def control(
+    action: Literal["play", "pause", "speed", "reset", "step"],
+    body: Optional[SpeedRequest] = None,
+    replay: ReplayService = Depends(get_replay),
+    _role: str = Depends(require_operator),
+):
     if action == "play":
         return await replay.play()
     if action == "pause":

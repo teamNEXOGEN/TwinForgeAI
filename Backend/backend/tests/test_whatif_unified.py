@@ -35,20 +35,21 @@ class TestWhatIfUnified(unittest.TestCase):
                 svc.step()
 
             # 1. Zero-change preserves baseline exactly
-            noop = whatif_route(WhatIfRequest(), svc)
+            noop = asyncio.run(whatif_route(WhatIfRequest(), svc, asyncio.Lock()))
             WhatIfResponse(**noop)
             self.assertEqual(noop["result"], noop["baseline"])
             self.assertTrue(all(p["baseline_risk"] == p["scenario_risk"] for p in noop["trajectory"]))
 
             # 2. Load + ambient sensitivity band spans load_exponent {2,3,4} x ambient {0.01,0.02,0.03}
-            res = whatif_route(
+            res = asyncio.run(whatif_route(
                 WhatIfRequest(
                     load_delta_pct=25,
                     ambient_delta_c=10,
                     extra_damage_pct=15,
                 ),
                 svc,
-            )
+                asyncio.Lock(),
+            ))
             WhatIfResponse(**res)
             self.assertLess(res["compute_ms"], 100.0)
             self.assertGreater(res["result"]["risk"], res["baseline"]["risk"])
@@ -68,14 +69,15 @@ class TestWhatIfUnified(unittest.TestCase):
             self.assertGreaterEqual(len(res["optimizer_curve"]["points"]), 10)
 
             # 3. Repair at horizon reduces risk vs unrepaired counterfactual and places chosen point on optimizer curve
-            rep = whatif_route(
+            rep = asyncio.run(whatif_route(
                 WhatIfRequest(
                     load_delta_pct=25,
                     ambient_delta_c=10,
                     repair_at_h=12,
                 ),
                 svc,
-            )
+                asyncio.Lock(),
+            ))
             WhatIfResponse(**rep)
             self.assertLess(rep["result"]["risk"], res["result"]["risk"])
             self.assertEqual(rep["inputs"]["repair_at_h"], 12.0)
@@ -85,7 +87,7 @@ class TestWhatIfUnified(unittest.TestCase):
             # 4. Delaying maintenance past RUL raises risk above 0.9 with critical guidance
             for _ in range(30):
                 svc.step()
-            delayed = whatif_route(WhatIfRequest(delay_maintenance_days=30), svc)
+            delayed = asyncio.run(whatif_route(WhatIfRequest(delay_maintenance_days=30), svc, asyncio.Lock()))
             WhatIfResponse(**delayed)
             self.assertGreater(delayed["result"]["risk"], 0.9)
             self.assertIn("replacement immediately", delayed["recommendation"])
@@ -95,7 +97,7 @@ class TestWhatIfUnified(unittest.TestCase):
     def test_fallback_engine_matches_whatif_contract(self) -> None:
         svc, db = self._make_svc("fallback")
         try:
-            res = whatif_route(WhatIfRequest(load_delta_pct=20, ambient_delta_c=8), svc)
+            res = asyncio.run(whatif_route(WhatIfRequest(load_delta_pct=20, ambient_delta_c=8), svc, asyncio.Lock()))
             WhatIfResponse(**res)
             self.assertIsNotNone(res["sensitivity_band"])
             self.assertEqual(len(res["sensitivity_band"]["cases"]), 9)

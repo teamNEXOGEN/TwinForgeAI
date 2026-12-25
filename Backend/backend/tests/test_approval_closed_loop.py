@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 import sys
 import unittest
@@ -38,23 +39,23 @@ class TestApprovalClosedLoop(unittest.TestCase):
 
             # Reject without reason -> 422 ValidationFailure
             with self.assertRaises(ValidationFailure):
-                submit_approval(ApprovalRequest(decision="reject", note="   "), app_svc)
+                asyncio.run(submit_approval(ApprovalRequest(decision="reject", note="   "), app_svc))
 
             # Modify without reason -> 422 ValidationFailure
             with self.assertRaises(ValidationFailure):
-                submit_approval(ApprovalRequest(decision="modify", note="", new_action="INSPECT"), app_svc)
+                asyncio.run(submit_approval(ApprovalRequest(decision="modify", note="", new_action="INSPECT"), app_svc))
 
             # Reject with valid reason logs decision without altering twin state or scheduling repair
-            rej = submit_approval(
+            rej = asyncio.run(submit_approval(
                 ApprovalRequest(decision="reject", reason="False spike during flush", user="eng_alice"),
                 app_svc,
-            )
+            ))
             self.assertEqual(rej["decision"], "reject")
             self.assertEqual(rej["user"], "eng_alice")
             self.assertIsNone(rej["work_order_id"])
 
             # Modify with reason & new_action updates recommended action immediately
-            mod = submit_approval(
+            mod = asyncio.run(submit_approval(
                 ApprovalRequest(
                     decision="modify",
                     reason="Verify bearing housing before tear-down",
@@ -63,7 +64,7 @@ class TestApprovalClosedLoop(unittest.TestCase):
                     repair_in_hours=2.0,
                 ),
                 app_svc,
-            )
+            ))
             self.assertEqual(mod["decision"], "modify")
             self.assertEqual(mod["after_action"], "INSPECT")
             self.assertIsNotNone(mod["work_order_id"])
@@ -111,7 +112,7 @@ class TestApprovalClosedLoop(unittest.TestCase):
             before_h = st["health_score"]
             self.assertLess(before_h, 0.90)
 
-            res = submit_approval(
+            res = asyncio.run(submit_approval(
                 ApprovalRequest(
                     decision="approve",
                     reason="Approved immediate overhaul flush",
@@ -119,7 +120,7 @@ class TestApprovalClosedLoop(unittest.TestCase):
                     repair_in_hours=0.0,
                 ),
                 app_svc,
-            )
+            ))
             self.assertIsNotNone(res["work_order_id"])
             self.assertIsNotNone(res["after_health"])
             self.assertGreater(res["after_health"], res["before_health"])

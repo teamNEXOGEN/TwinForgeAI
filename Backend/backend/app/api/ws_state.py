@@ -8,15 +8,15 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 
-from ..dependencies import ws_engine, ws_manager
+from ..dependencies import ws_session
 
 router = APIRouter()
 
 
 async def _serve_ws(ws: WebSocket, ver: str) -> None:
-    manager, engine = ws_manager(ws), ws_engine(ws)
+    sid, engine, manager = await ws_session(ws)
     is_v2 = str(ver).lstrip("v") == "2"
-    await manager.connect(ws, version="2" if is_v2 else "1")
+    await manager.connect(ws, version="2" if is_v2 else "1", session_id=sid)
     try:
         if is_v2:
             await ws.send_json({"type": "state_v2", "data": engine.current_v2()})

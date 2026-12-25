@@ -39,6 +39,16 @@ class ValidationFailure(AppError):
     code = "validation_error"
 
 
+class UnauthorizedError(AppError):
+    status_code = 401
+    code = "unauthorized"
+
+
+class ForbiddenError(AppError):
+    status_code = 403
+    code = "forbidden"
+
+
 def _body(message: str, code: str, detail=None) -> dict:
     body = {"error": message, "code": code}
     if detail is not None:
@@ -63,7 +73,7 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(StarletteHTTPException)
     async def _http(_: Request, exc: StarletteHTTPException):
-        code = {404: "not_found", 405: "method_not_allowed"}.get(exc.status_code, "http_error")
+        code = {401: "unauthorized", 403: "forbidden", 404: "not_found", 405: "method_not_allowed"}.get(exc.status_code, "http_error")
         return JSONResponse(_body(str(exc.detail), code), status_code=exc.status_code)
 
     @app.exception_handler(Exception)

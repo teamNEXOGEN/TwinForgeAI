@@ -52,7 +52,15 @@ class Settings(BaseModel):
     history_size: int = Field(600, ge=10)
     db_path: str = "data/twinforge.db"
     persist_every_tick: bool = True
+    db_batch_size: int = Field(32, ge=1)
+    db_flush_interval_s: float = Field(0.05, gt=0)
     cors_origins: list[str] = Field(default_factory=list)
+    lan_host: str = ""
+    viewer_token: str = ""
+    operator_token: str = "twinforge-operator-dev"
+    judge_token: str = "twinforge-judge-dev"
+    session_idle_timeout_s: float = Field(900.0, gt=0)
+    max_sessions: int = Field(32, ge=1)
     stale_after_ms: int = Field(5000, ge=100)
     thresholds: Thresholds = Thresholds()
     costs: Costs = Costs()
@@ -101,7 +109,39 @@ def load_settings(path: str | os.PathLike | None = None, env: dict[str, str] | N
             data[name] = _coerce(env[key], getattr(base, name))
     if "ALLOW_DEGRADED" in env and "TWINFORGE_ALLOW_DEGRADED" not in env:
         data["allow_degraded"] = _coerce(env["ALLOW_DEGRADED"], False)
-    return Settings(**data)
+    if "CORS_ORIGINS" in env and "TWINFORGE_CORS_ORIGINS" not in env:
+        data["cors_origins"] = _coerce(env["CORS_ORIGINS"], base.cors_origins)
+    if "LAN_HOST" in env and "TWINFORGE_LAN_HOST" not in env:
+        data["lan_host"] = env["LAN_HOST"].strip()
+    for role_key, field_name in (
+        ("VIEWER_TOKEN", "viewer_token"),
+        ("OPERATOR_TOKEN", "operator_token"),
+        ("JUDGE_TOKEN", "judge_token"),
+    ):
+        if role_key in env and f"TWINFORGE_{role_key}" not in env:
+            data[field_name] = env[role_key].strip()
+    if "TWINFORGE_TOKENS" in env:
+        for pair in env["TWINFORGE_TOKENS"].split(","):
+            if "=" in pair:
+                r_k, t_v = pair.split("=", 1)
+                r_clean = r_k.strip().lower()
+                if r_clean in ("viewer", "operator", "judge"):
+                    data[f"{r_clean}_token"] = t_v.strip()
+
+    settings = Settings(**data)
+    if settings.lan_host:
+        lan = settings.lan_host.strip().rstrip("/")
+        origins = list(settings.cors_origins)
+        candidates = (
+            [lan]
+            if lan.startswith(("http://", "https://"))
+            else [f"http://{lan}:5173", f"https://{lan}:5173", f"http://{lan}:3000", f"http://{lan}:8000", f"http://{lan}"]
+        )
+        for origin in candidates:
+            if origin not in origins:
+                origins.append(origin)
+        settings = settings.model_copy(update={"cors_origins": origins})
+    return settings
 
 
 @lru_cache

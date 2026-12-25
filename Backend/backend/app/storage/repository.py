@@ -22,16 +22,16 @@ class Repository:
         row = db.query_one("SELECT MAX(ts) AS m FROM events")
         self._last_event_ts = (row["m"] or 0) if row else 0
 
-    # ---- twin states -------------------------------------------------
+    # ---- twin states (queued to background WAL writer) ----------------
     def add_state(self, state: dict[str, Any]) -> None:
-        self.db.execute(
+        self.db.enqueue(
             "INSERT INTO twin_states (tick, ts, scenario, status, risk, payload) VALUES (?,?,?,?,?,?)",
             (state["tick"], state["ts"], state["scenario"], state["status"], state["risk"], json.dumps(state)),
         )
         self._since_prune += 1
         if self._since_prune >= 500:
             self._since_prune = 0
-            self.db.execute(
+            self.db.enqueue(
                 "DELETE FROM twin_states WHERE id <= (SELECT MAX(id) FROM twin_states) - ?", (KEEP_STATES,)
             )
 
@@ -206,4 +206,4 @@ class Repository:
 
     # ---- what-if log --------------------------------------------------
     def add_whatif_run(self, inputs: dict, result: dict) -> None:
-        self.db.execute("INSERT INTO whatif_runs (ts, inputs, result) VALUES (?,?,?)", (_now_ms(), json.dumps(inputs), json.dumps(result)))
+        self.db.enqueue("INSERT INTO whatif_runs (ts, inputs, result) VALUES (?,?,?)", (_now_ms(), json.dumps(inputs), json.dumps(result)))

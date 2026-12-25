@@ -17,7 +17,12 @@ from app.services.scenario_catalog import load_scenario_catalog
 
 async def _run_asgi(app, method: str, path: str, body: dict | None = None) -> tuple[int, dict | list]:
     raw = json.dumps(body).encode("utf-8") if body is not None else b""
-    headers = [(b"content-type", b"application/json"), (b"content-length", str(len(raw)).encode())]
+    headers = [
+        (b"content-type", b"application/json"),
+        (b"content-length", str(len(raw)).encode()),
+        (b"authorization", b"Bearer twinforge-operator-dev"),
+        (b"x-session-id", b"scenario_test_session"),
+    ]
     scope = {
         "type": "http",
         "asgi": {"version": "3.0"},

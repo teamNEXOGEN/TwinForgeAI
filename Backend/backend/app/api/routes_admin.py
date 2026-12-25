@@ -1,13 +1,22 @@
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
 from ..config import Settings
-from ..dependencies import get_engine, get_manager, get_replay, get_repo, get_settings
+from ..dependencies import (
+    get_engine,
+    get_manager,
+    get_replay,
+    get_repo,
+    get_session_lock,
+    get_settings,
+    require_judge,
+)
 from ..services.broadcast import ConnectionManager
 from ..services.engine_service import EngineService
 from ..services.replay_service import ReplayService
@@ -55,15 +64,23 @@ def health(
     return payload
 
 
-@router.get("/admin/stats", summary="Storage, latency, and AI/ML agent status statistics")
-def stats(engine: EngineService = Depends(get_engine), repo: Repository = Depends(get_repo)):
+@router.get("/admin/stats", summary="Storage, sessions, latency, and AI/ML agent status (requires judge token)")
+def stats(
+    request: Request,
+    engine: EngineService = Depends(get_engine),
+    repo: Repository = Depends(get_repo),
+    _role: str = Depends(require_judge),
+):
     agent_svc = getattr(engine.engine, "agent_service", None)
+    sessions = getattr(request.app.state, "sessions", None)
     return {
         "stored_states": repo.count_states(),
+        "db_wal_queue": repo.db.stats(),
         "api_latency": engine.latency.summary(),
         "episode": engine.engine.episode,
         "agents_available": bool(getattr(agent_svc, "available", False)),
         "last_agent_run": getattr(agent_svc, "last_run", None),
+        "active_sessions": sessions.summary() if sessions is not None else [],
     }
 
 
@@ -71,13 +88,16 @@ class EngineSwitchRequest(BaseModel):
     mode: Literal["twinforge", "fallback"]
 
 
-@router.post("/admin/engine", summary="Switch active engine mode ('twinforge' or 'fallback') immediately")
+@router.post("/admin/engine", summary="Switch active engine mode ('twinforge' or 'fallback') immediately (requires judge token)")
 async def switch_engine(
     body: EngineSwitchRequest,
     engine: EngineService = Depends(get_engine),
     replay: ReplayService = Depends(get_replay),
+    lock: asyncio.Lock = Depends(get_session_lock),
+    _role: str = Depends(require_judge),
 ):
-    state = engine.switch_engine(body.mode)
+    async with lock:
+        state = await asyncio.to_thread(engine.switch_engine, body.mode)
     await replay.publish_current()
     return {
         "ok": True,
