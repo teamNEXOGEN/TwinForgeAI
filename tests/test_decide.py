@@ -16,6 +16,7 @@ from twinforge.decide import (
     ACTION_REDUCE_LOAD_AND_REPAIR_NOW,
     ACTION_SCHEDULE_REPAIR,
     compare_maintenance_policies,
+    evaluate_action_rules,
     optimize_maintenance_timing,
     recommend,
 )
@@ -141,6 +142,43 @@ class TestDecide(unittest.TestCase):
         self.assertEqual(cmp["winner_downtime"], "predictive")
         self.assertGreater(cmp["savings_vs_run_to_failure"]["cost_saved"], 0.0)
         self.assertGreater(cmp["savings_vs_fixed_interval"]["cost_saved"], 0.0)
+
+    def test_p20_decision_rul_used_for_action_and_optimizer(self) -> None:
+        profile = load_profile()
+        comp_state = {
+            "health": 62.0,
+            "index": 0.38,
+            "anomaly_score": 4.8,
+            "alert": True,
+            "data_quality": "ok",
+        }
+        state = {"timestamp": "2027-01-02T00:00:00", "components": {"bearing": comp_state}}
+        # P50 is 16h (> 12h lead time) and rul_low is 7h, while P20 is 10.5h (<= 12h lead time)
+        fc_p20_urgent = {
+            "status": "degrading",
+            "reason": "degrading",
+            "rul_h": 16.0,
+            "rul_p20_h": 10.5,
+            "rul_low_h": 7.0,
+            "rul_high_h": 24.0,
+            "risk_in_horizon": 0.85,
+            "rate_per_h": 0.03,
+        }
+        self.assertEqual(
+            evaluate_action_rules(comp_state, fc_p20_urgent, profile["maintenance"]),
+            ACTION_REDUCE_LOAD_AND_REPAIR_NOW,
+        )
+        # If P20 > lead_time even though rul_low <= lead_time, P20 controls the urgent repair rule
+        fc_p20_safe = {**fc_p20_urgent, "rul_p20_h": 14.0}
+        self.assertEqual(
+            evaluate_action_rules(comp_state, fc_p20_safe, profile["maintenance"]),
+            ACTION_SCHEDULE_REPAIR,
+        )
+        rec = recommend("bearing", state, fc_p20_urgent, profile, failure_mode="bearing_wear")
+        self.assertEqual(rec["decision_rul_quantile"], "p20")
+        self.assertEqual(rec["decision_rul_h"], 10.5)
+        self.assertEqual(rec["optimal_schedule"]["decision_rul_quantile"], "p20")
+        self.assertEqual(rec["optimal_schedule"]["decision_rul_h"], 10.5)
 
 
 if __name__ == "__main__":

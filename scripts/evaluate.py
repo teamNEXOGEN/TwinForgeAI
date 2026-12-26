@@ -73,7 +73,7 @@ def main() -> None:
             part = df.iloc[i : i + args.chunk]
             snap = engine.ingest(part.to_dict("records"))
             alarm_seq.extend([snap["components"][comp]["alert"]] * len(part))
-            if fault is not None and i % 180 == 0:
+            if fault is not None and i % 60 == 0:
                 fc = engine.forecast(comp)
                 now_h = (i + len(part) - 1) / 60.0
                 if fc["status"] == "degrading" and now_h < fail_h:

@@ -20,10 +20,10 @@
     "index_min_periods": 10,
     "min_trend_samples": 60,
     "cqr_confidence": 0.92,
-    "cqr_scale": 0.174,
+    "cqr_scale": 0.2315,
     "point_quantile": 0.38,
     "decision_rul_quantile": "p20",
-    "ensemble_kf_weight": 0.05,
+    "ensemble_kf_weight": 0.1,
     "risk_calibration": "conformal"
   },
   "whatif": {

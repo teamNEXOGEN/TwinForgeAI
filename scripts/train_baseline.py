@@ -107,7 +107,7 @@ def _build_rul_dataset(
         kf_filter = KalmanDegradationFilter()
         kf_series = kf_filter.filter_series(series, sample_seconds=sp_s)
 
-        for pos in range(120, min(len(df), fail_idx + 120), 20):
+        for pos in range(120, min(len(df), fail_idx), 20):
             prefix = series[: pos + 1]
             valid = prefix[~np.isnan(prefix)]
             if len(valid) < 60 or float(valid[-1]) < min_idx:
@@ -195,7 +195,7 @@ def main() -> None:
     val_rul_specs: list[tuple[int, str, float, float, str]] = []
     val_cursor = 130 + offset
     val_durations = ((72.0, 66.0), (54.0, 48.0), (60.0, 54.0), (48.0, 42.0), (68.0, 62.0))
-    val_shapes = ("power", "load_driven", "linear", "power", "load_driven")
+    val_shapes = ("power", "power", "power", "power", "load_driven")
     for mode in PUMP_FAULT_MODES:
         for rep in range(5):
             hrs, fh = val_durations[rep]

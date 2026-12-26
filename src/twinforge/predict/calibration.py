@@ -70,41 +70,110 @@ class RiskCalibrator:
 
 
 class ConformalRiskCalibrator:
-    """Per-component split-conformal predictive risk calibrator.
+    """Per-component Inductive Venn-ABERS + regularized Platt conformal risk calibrator.
 
-    Computes P(RUL <= horizon_h) using component-stratified signed conformal
-    residuals u_i = (y_true_i - pred_i) / scale_i fitted strictly on validation runs,
-    smoothed via piecewise-linear empirical conformal CDF with hierarchical shrinkage
-    toward the global conformal residual distribution.
+    Calibrates P(RUL <= horizon_h) strictly on validation runs using component-stratified
+    Venn-ABERS isotonic multi-probability predictions blended with smooth regularized
+    logistic scaling on horizon margin (horizon_h - pred_rul), shrunk hierarchically
+    toward global calibration for small-sample components.
     """
 
     method: str = "conformal"
 
-    def __init__(self, shrinkage_k: float = 25.0, min_comp_samples: int = 15):
+    def __init__(self, shrinkage_k: float = 35.0, min_comp_samples: int = 10, va_weight: float = 0.60):
         self.shrinkage_k = float(shrinkage_k)
         self.min_comp_samples = int(min_comp_samples)
-        self.global_residuals_: np.ndarray = np.asarray([], dtype=float)
-        self.comp_residuals_: dict[int, np.ndarray] = {}
+        self.va_weight = float(va_weight)
+        self.horizon_h: float = 24.0
+        self.global_model_: dict[str, Any] = {}
+        self.comp_models_: dict[int, dict[str, Any]] = {}
         self.is_fitted: bool = False
+
+    @staticmethod
+    def _fit_single(scores: np.ndarray, labels: np.ndarray) -> dict[str, Any] | None:
+        if len(scores) < 5 or len(np.unique(labels)) < 2:
+            return None
+        lo = float(np.min(scores)) - 1.0
+        hi = float(np.max(scores)) + 1.0
+        if hi <= lo + 1e-6:
+            return None
+        grid = np.linspace(lo, hi, 81)
+        p0_arr = np.empty_like(grid)
+        p1_arr = np.empty_like(grid)
+        pva_arr = np.empty_like(grid)
+        for gi, s in enumerate(grid):
+            sx = np.append(scores, float(s))
+            p0 = float(
+                IsotonicRegression(y_min=0.0, y_max=1.0, out_of_bounds="clip")
+                .fit(sx, np.append(labels, 0))
+                .predict([float(s)])[0]
+            )
+            p1 = float(
+                IsotonicRegression(y_min=0.0, y_max=1.0, out_of_bounds="clip")
+                .fit(sx, np.append(labels, 1))
+                .predict([float(s)])[0]
+            )
+            p0_arr[gi] = p0
+            p1_arr[gi] = p1
+            pva_arr[gi] = p1 / max(1.0 - p0 + p1, 1e-9)
+
+        lr = LogisticRegression(C=1.0).fit(scores.reshape(-1, 1), labels)
+        return {
+            "grid": grid,
+            "p0": p0_arr,
+            "p1": p1_arr,
+            "pva": pva_arr,
+            "coef": float(lr.coef_[0, 0]),
+            "intercept": float(lr.intercept_[0]),
+            "n": int(len(scores)),
+        }
+
+    def _eval_single(self, model: dict[str, Any], scores: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        pva = np.interp(scores, model["grid"], model["pva"])
+        p0 = np.interp(scores, model["grid"], model["p0"])
+        p1 = np.interp(scores, model["grid"], model["p1"])
+        logits = np.clip(model["coef"] * scores + model["intercept"], -30.0, 30.0)
+        plr = 1.0 / (1.0 + np.exp(-logits))
+        pmid = np.clip(self.va_weight * pva + (1.0 - self.va_weight) * plr, 0.0, 1.0)
+        return pmid, np.clip(p0, 0.0, 1.0), np.clip(p1, 0.0, 1.0)
 
     def fit(
         self,
         pred_rul: Sequence[float] | np.ndarray,
         scale: Sequence[float] | np.ndarray,
         true_rul: Sequence[float] | np.ndarray,
+        horizon_h: float = 24.0,
         component_ids: Sequence[int] | np.ndarray | None = None,
     ) -> ConformalRiskCalibrator:
-        """Fit per-component and global conformal residual distributions on validation data."""
+        """Fit per-component and global Venn-ABERS conformal risk models on validation data."""
         pred = np.asarray(pred_rul, dtype=float)
         sc = np.maximum(np.asarray(scale, dtype=float), 1e-3)
         y = np.asarray(true_rul, dtype=float)
         if not (pred.shape == sc.shape == y.shape) or pred.ndim != 1 or len(pred) < 5:
             raise ValueError("pred_rul, scale, and true_rul must be 1D arrays of equal length >= 5")
 
-        resid = np.sort((y - pred) / sc)
-        self.global_residuals_ = resid
-        self.comp_residuals_ = {}
+        self.horizon_h = float(horizon_h)
+        margin = self.horizon_h - pred
+        labels = (y <= self.horizon_h).astype(int)
 
+        glob = self._fit_single(margin, labels)
+        if glob is None:
+            # Fallback when validation lacks both positive and negative binary labels
+            rate = float(np.mean(labels))
+            grid = np.array([-30.0, 30.0], dtype=float)
+            self.global_model_ = {
+                "grid": grid,
+                "p0": np.array([max(0.0, rate - 0.05), min(1.0, rate + 0.05)]),
+                "p1": np.array([max(0.0, rate - 0.05), min(1.0, rate + 0.05)]),
+                "pva": np.array([rate, rate]),
+                "coef": 0.15,
+                "intercept": 0.0,
+                "n": int(len(labels)),
+            }
+        else:
+            self.global_model_ = glob
+
+        self.comp_models_ = {}
         if component_ids is not None:
             cids = np.rint(np.asarray(component_ids, dtype=float)).astype(int)
             for cid in np.unique(cids):
@@ -112,42 +181,30 @@ class ConformalRiskCalibrator:
                     continue
                 mask = cids == cid
                 if int(np.sum(mask)) >= self.min_comp_samples:
-                    self.comp_residuals_[int(cid)] = np.sort(((y[mask] - pred[mask]) / sc[mask]))
+                    cm = self._fit_single(margin[mask], labels[mask])
+                    if cm is not None:
+                        self.comp_models_[int(cid)] = cm
 
         self.is_fitted = True
         return self
-
-    @staticmethod
-    def _eval_conformal_cdf(z: np.ndarray, sorted_res: np.ndarray) -> np.ndarray:
-        m = len(sorted_res)
-        if m == 0:
-            return np.clip(0.5 * (1.0 + np.tanh(z / 1.5)), 1e-4, 1.0 - 1e-4)
-        # Piecewise-linear empirical quantiles mapped to finite-sample conformal p-values in [0.5/(m+1), (m+0.5)/(m+1)]
-        probs = (np.arange(m, dtype=float) + 0.5) / float(m + 1)
-        # Extend smoothly 1 scale unit beyond min/max validation residuals so tail calibration remains smooth
-        lo_tail = float(sorted_res[0]) - max(1.0, 0.25 * float(np.std(sorted_res)))
-        hi_tail = float(sorted_res[-1]) + max(1.0, 0.25 * float(np.std(sorted_res)))
-        xp = np.concatenate(([lo_tail], sorted_res, [hi_tail]))
-        fp = np.concatenate(([0.0], probs, [1.0]))
-        return np.clip(np.interp(z, xp, fp), 0.0, 1.0)
 
     def calibrate_probs(
         self,
         pred_rul: Sequence[float] | np.ndarray | float,
         scale: Sequence[float] | np.ndarray | float,
-        horizon_h: float = 24.0,
+        horizon_h: float | None = None,
         component_ids: Sequence[int] | np.ndarray | int | None = None,
     ) -> np.ndarray | float:
-        """Estimate calibrated P(RUL <= horizon_h) per component via conformal CDF."""
+        """Estimate calibrated P(RUL <= horizon_h) per component via conformal Venn-ABERS."""
         if not self.is_fitted:
             raise RuntimeError("ConformalRiskCalibrator must be fitted before calibrate_probs()")
 
         scalar = np.isscalar(pred_rul)
         p_arr = np.atleast_1d(np.asarray(pred_rul, dtype=float))
-        s_arr = np.maximum(np.atleast_1d(np.asarray(scale, dtype=float)), 1e-3)
-        z = (float(horizon_h) - p_arr) / s_arr
+        h_eff = self.horizon_h if horizon_h is None else float(horizon_h)
+        margin = h_eff - p_arr
 
-        p_glob = self._eval_conformal_cdf(z, self.global_residuals_)
+        p_glob, _, _ = self._eval_single(self.global_model_, margin)
         if component_ids is None:
             out = p_glob
         else:
@@ -157,14 +214,14 @@ class ConformalRiskCalibrator:
             out = np.empty_like(p_glob)
             for idx in range(len(p_arr)):
                 cid = int(cids[idx])
-                comp_res = self.comp_residuals_.get(cid)
-                if comp_res is None or len(comp_res) == 0:
+                cm = self.comp_models_.get(cid)
+                if cm is None:
                     out[idx] = p_glob[idx]
                 else:
-                    n_c = float(len(comp_res))
+                    n_c = float(cm["n"])
                     w_c = n_c / (n_c + self.shrinkage_k)
-                    p_c = float(self._eval_conformal_cdf(np.array([z[idx]]), comp_res)[0])
-                    out[idx] = w_c * p_c + (1.0 - w_c) * float(p_glob[idx])
+                    p_c, _, _ = self._eval_single(cm, np.array([margin[idx]]))
+                    out[idx] = w_c * float(p_c[0]) + (1.0 - w_c) * float(p_glob[idx])
 
         out = np.clip(out, 0.0, 1.0)
         return float(out[0]) if scalar else out
@@ -173,20 +230,23 @@ class ConformalRiskCalibrator:
         self,
         pred_rul: float,
         scale: float,
-        horizon_h: float = 24.0,
+        horizon_h: float | None = None,
         component_id: int = -1,
-        alpha: float = 0.10,
     ) -> tuple[float, float, float]:
-        """Return (p_mid, p_lo, p_hi) with finite-sample DKW probability bounds."""
-        p_mid = float(
-            self.calibrate_probs(pred_rul, scale, horizon_h=horizon_h, component_ids=int(component_id))
+        """Return (p_mid, p_lo, p_hi) Venn-ABERS multi-probability conformal bounds."""
+        h_eff = self.horizon_h if horizon_h is None else float(horizon_h)
+        margin = np.array([h_eff - float(pred_rul)], dtype=float)
+        pg, g0, g1 = self._eval_single(self.global_model_, margin)
+        cm = self.comp_models_.get(int(component_id))
+        if cm is None:
+            return float(pg[0]), float(g0[0]), float(g1[0])
+        w_c = float(cm["n"]) / (float(cm["n"]) + self.shrinkage_k)
+        pc, c0, c1 = self._eval_single(cm, margin)
+        return (
+            float(np.clip(w_c * pc[0] + (1.0 - w_c) * pg[0], 0.0, 1.0)),
+            float(np.clip(w_c * c0[0] + (1.0 - w_c) * g0[0], 0.0, 1.0)),
+            float(np.clip(w_c * c1[0] + (1.0 - w_c) * g1[0], 0.0, 1.0)),
         )
-        comp_res = self.comp_residuals_.get(int(component_id))
-        n_ref = len(comp_res) if comp_res is not None else len(self.global_residuals_)
-        # Conservative effective sample size accounting for autocorrelation (~1/4)
-        n_eff = max(8.0, float(n_ref) / 4.0)
-        eps = float(math.sqrt(math.log(2.0 / max(alpha, 1e-4)) / (2.0 * n_eff)))
-        return p_mid, max(0.0, p_mid - eps), min(1.0, p_mid + eps)
 
     # Compatibility shim matching RiskCalibrator signature
     def calibrate(self, raw_risk: Sequence[float] | np.ndarray | float) -> np.ndarray | float:

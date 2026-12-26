@@ -11,10 +11,14 @@ if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
 from twinforge.evaluate import (
+    alpha_lambda_accuracy,
     brier,
     classification_metrics,
     detection,
+    evaluate_rul,
     fault_localization_accuracy,
+    prognostic_horizon,
+    relative_accuracy,
     state_estimation_mae,
     whatif_decision_metrics,
 )
@@ -61,6 +65,19 @@ class TestMetrics(unittest.TestCase):
         self.assertTrue(wi_late["failure_occurred"])
         self.assertEqual(wi_late["downtime_avoided_h"], 0.0)
         self.assertLessEqual(wi_late["cost_saved_vs_run_to_failure"], 0.0)
+
+    def test_prognostic_horizon_alpha_lambda_and_relative_accuracy(self) -> None:
+        true_rul = [30.0, 24.0, 18.0, 12.0, 6.0, 2.0]
+        pred_rul = [40.0, 25.0, 17.0, 11.5, 6.2, 2.1]
+        ph = prognostic_horizon(pred_rul, true_rul, alpha=0.15)
+        self.assertEqual(ph["prognostic_horizon_h"], 24.0)
+        al = alpha_lambda_accuracy(pred_rul, true_rul, alpha=0.25)
+        self.assertAlmostEqual(al["alpha_lambda_accuracy"], 5.0 / 6.0, places=4)
+        cra = relative_accuracy(pred_rul, true_rul)
+        self.assertGreater(cra, 0.85)
+        summary = evaluate_rul(pred_rul, true_rul)
+        self.assertEqual(summary["prognostic_horizon_h"], 24.0)
+        self.assertAlmostEqual(summary["relative_accuracy"], cra, places=6)
 
 
 if __name__ == "__main__":

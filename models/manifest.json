@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "asset_id": "centrifugal_pump_01",
-  "generated_at_utc": "2026-12-26T04:40:49.096003+00:00",
+  "generated_at_utc": "2026-12-26T04:52:32.646438+00:00",
   "seed": {
     "global": 100,
     "classifier": 42,
@@ -34,16 +34,16 @@
     "validation_rows": 2880,
     "classifier_train_samples": 1960,
     "classifier_val_samples": 1945,
-    "rul_train_samples": 7482,
-    "rul_val_samples": 3443
+    "rul_train_samples": 6930,
+    "rul_val_samples": 3456
   },
   "metrics": {
     "classifier_val_accuracy": 0.9897,
     "classifier_top_class_brier": 0.00908,
     "classifier_multiclass_brier": 0.01823,
     "classifier_temperature": 1.9336,
-    "rul_val_mae_h": 2.68,
-    "rul_val_cqr_coverage": 0.9164,
+    "rul_val_mae_h": 2.6333,
+    "rul_val_cqr_coverage": 0.8929,
     "signal_mean_val_r2": 0.8725,
     "signal_mean_val_mae": 0.5788
   },
@@ -60,12 +60,12 @@
       "format": "joblib"
     },
     "rul_forecaster.joblib": {
-      "sha256": "a5b6ffe823199e17c53a054b25b750e352c6c2033b3de274ee84b32a8b1d918e",
-      "size_bytes": 3448866,
+      "sha256": "f52c3ed09bb8e065b4511b35f521a84092876c30346e6859b3ae4ea7ab04a7f7",
+      "size_bytes": 3515639,
       "format": "joblib"
     },
     "baseline_meta.json": {
-      "sha256": "23200b1e6a3adbaf54ca547513958ea0cda0425f9a2e9ca975c2097009cbf583",
+      "sha256": "d7532d0fbc3932819fd9ac98a07c3e7354159e94337ebd0d63a4cc86dbd54bcb",
       "size_bytes": 749,
       "format": "json"
     },
@@ -75,13 +75,13 @@
       "format": "json"
     },
     "forecast_params.json": {
-      "sha256": "684be36d065a536889296b465ba902013e6b5213cf95e9891fc74084273e0e9e",
+      "sha256": "826144ed9aee20fee03f4096c5486eb9bef498070a794c8f9c1ddb375c62f05a",
       "size_bytes": 850,
       "format": "json"
     },
     "training_report.json": {
-      "sha256": "4fee0308c37f229b5fd3e4db69c0347af719178e3d1eac71cb7093c14a1f807e",
-      "size_bytes": 2282,
+      "sha256": "239a62ac1f468afaa34de8f55d4082ca11301c4bad9fdbc80dbf997d274f0af9",
+      "size_bytes": 2284,
       "format": "json"
     }
   }

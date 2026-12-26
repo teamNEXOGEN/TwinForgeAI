@@ -14,6 +14,7 @@ if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
 from twinforge.predict import (
+    KalmanDegradationFilter,
     degradation_index,
     forecast,
     health_from_index,
@@ -104,6 +105,32 @@ class TestPredict(unittest.TestCase):
             flat_pred = loaded.predict(np.full(120, 0.28), sample_seconds=60.0, component="bearing")
             self.assertEqual(flat_pred["reason"], "no_trend")
             self.assertIsNone(flat_pred["rul_h"])
+            self.assertIsNotNone(loaded.conformal_risk_calibrator)
+            self.assertLessEqual(p2["rul_low_h"], p2["rul_p20_h"])
+            self.assertLessEqual(p2["rul_p20_h"], p2["rul_h"])
+
+    def test_kalman_degradation_filter_causality_and_rul(self) -> None:
+        rng = np.random.default_rng(77)
+        t_h = np.arange(300) / 60.0
+        y = np.concatenate([np.zeros(90), np.linspace(0.0, 0.65, 210)]) + rng.normal(0.0, 0.008, 300)
+        kf = KalmanDegradationFilter()
+        full = kf.filter_series(y, sample_seconds=60.0)
+        for pos in (95, 180, 299):
+            prefix_state = kf.filter_last(y[: pos + 1], sample_seconds=60.0)
+            self.assertAlmostEqual(prefix_state["level"], float(full["level"][pos]), places=12)
+            self.assertAlmostEqual(prefix_state["rate_per_h"], float(full["rate_per_h"][pos]), places=12)
+
+        rul = kf.predict_rul(y, sample_seconds=60.0, horizon_h=24.0)
+        self.assertEqual(rul["reason"], "degrading")
+        self.assertLessEqual(rul["rul_low_h"], rul["rul_p20_h"])
+        self.assertLessEqual(rul["rul_p20_h"], rul["rul_h"])
+        self.assertLessEqual(rul["rul_h"], rul["rul_high_h"])
+        self.assertGreaterEqual(rul["risk_in_horizon"], 0.0)
+        self.assertLessEqual(rul["risk_in_horizon"], 1.0)
+
+        healthy_rul = kf.predict_rul(np.full(120, 0.03), sample_seconds=60.0)
+        self.assertEqual(healthy_rul["reason"], "healthy")
+        self.assertIsNone(healthy_rul["rul_h"])
 
 
 if __name__ == "__main__":

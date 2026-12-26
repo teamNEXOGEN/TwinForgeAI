@@ -78,7 +78,7 @@ def _build_dataset(
         true_fail_h = fail_idx / 60.0
         kf_series = kf_filter.filter_series(series, sample_seconds=sp_s)
 
-        for pos in range(120, min(len(df), fail_idx + 120), 20):
+        for pos in range(120, min(len(df), fail_idx), 20):
             prefix = series[: pos + 1]
             valid = prefix[~np.isnan(prefix)]
             if len(valid) < 60 or float(valid[-1]) < min_idx:
@@ -124,7 +124,7 @@ def _eval_predictor(
         ep_pred, ep_true = [], []
         first_action_h: float | None = None
 
-        for pos in range(180, len(series), 90):
+        for pos in range(180, len(series), 60):
             now_h = pos / 60.0
             if now_h >= fail_h:
                 break
@@ -259,7 +259,7 @@ def main() -> None:
     val_specs: list[tuple[int, str, float, float, str]] = []
     vc = 130
     val_durations = ((72.0, 66.0), (54.0, 48.0), (60.0, 54.0), (48.0, 42.0), (68.0, 62.0))
-    val_shapes = ("power", "load_driven", "linear", "power", "load_driven")
+    val_shapes = ("power", "power", "power", "power", "load_driven")
     for mode in PUMP_FAULT_MODES:
         for rep in range(5):
             hrs, fh = val_durations[rep]
@@ -270,7 +270,11 @@ def main() -> None:
     X_tr, y_tr = _build_dataset(baseline, profile, train_specs)
     X_val, y_val = _build_dataset(baseline, profile, val_specs)
 
-    print("Generating held-out test episodes (seeds 202..246)...")
+    # Non-Kalman 22-column feature matrix for Stage 0 baseline isolation
+    X_tr_no_kf = np.column_stack([X_tr[:, :21], X_tr[:, -1:]])
+    X_val_no_kf = np.column_stack([X_val[:, :21], X_val[:, -1:]])
+
+    print("Generating held-out test episodes (seeds 202..237)...")
     episodes: list[tuple[int, str, str, Any, np.ndarray, float]] = []
     seed_cursor = 202
     for rep in range(args.seeds_per_fault):
@@ -291,7 +295,7 @@ def main() -> None:
             fail_idx = int(np.argmax(fail_arr)) if fail_arr.any() else int(66.0 * 60)
             episodes.append((seed_cursor - 1, mode, comp, idx_df, fail_arr, fail_idx / 60.0))
 
-    # Stage 0: Baseline GBDT CQR (p50, no Kalman ensemble, no bias correction, global isotonic risk)
+    # Stage 0: Baseline GBDT CQR (22 non-Kalman features, p50, global isotonic risk)
     m_base = RULForecaster(
         confidence=0.92,
         horizon_h=24.0,
@@ -300,7 +304,29 @@ def main() -> None:
         use_kalman_ensemble=False,
         use_bias_correction=False,
         use_conformal_risk=False,
-    ).fit(X_tr, y_tr, X_val=X_val, y_rul_val=y_val)
+    ).fit(X_tr_no_kf, y_tr, X_val=X_val_no_kf, y_rul_val=y_val)
+
+    def _predict_base(arr: np.ndarray, ss: float, comp_name: str) -> dict[str, Any]:
+        if len(arr) < 60 or float(arr[-1]) < float(profile["predict"]["min_index"]):
+            return {"rul_h": None}
+        f_full = extract_rul_features(arr, ss, comp_name)
+        f_22 = np.concatenate([f_full[:21], f_full[-1:]]).reshape(1, -1)
+        q_med = float(max(0.0, m_base.model_med.predict(f_22)[0]))
+        q_lo = float(max(0.0, min(q_med, m_base.model_low.predict(f_22)[0])))
+        q_hi = float(max(q_med, m_base.model_high.predict(f_22)[0]))
+        sc_den = max(q_hi - q_lo, 0.15 * q_med, 2.5)
+        from twinforge.predict.forecaster import PUMP_COMPONENT_INDEX
+        cid = PUMP_COMPONENT_INDEX.get(comp_name, -1)
+        pad = float(m_base.cqr_scale_by_comp.get(cid, m_base.cqr_scale)) * sc_den
+        raw_r = float(m_base._raw_horizon_prob(np.array([q_med]), np.array([q_lo]), np.array([q_hi]))[0])
+        risk = float(np.clip(m_base.risk_calibrator.calibrate(raw_r), 0.0, 1.0))
+        return {
+            "rul_h": q_med,
+            "rul_p20_h": q_med,
+            "rul_low_h": max(0.0, q_lo - pad),
+            "rul_high_h": max(q_med, q_hi + pad),
+            "risk_in_horizon": risk,
+        }
 
     # Stage 1: Kalman State-Space Filter alone
     kf_only = KalmanDegradationFilter()
@@ -341,7 +367,7 @@ def main() -> None:
         ).fit(X_tr, y_tr, X_val=X_val, y_rul_val=y_val)
 
     rows = [
-        _eval_predictor("0_baseline_gbdt_p50_isotonic", episodes, profile, lambda arr, ss, c: m_base.predict(arr, ss, c), decision_quantile="p50"),
+        _eval_predictor("0_baseline_gbdt_p50_isotonic", episodes, profile, _predict_base, decision_quantile="p50"),
         _eval_predictor("1_kalman_state_space_only", episodes, profile, lambda arr, ss, c: kf_only.predict_rul(arr, ss, horizon_h=24.0), decision_quantile="p50"),
         _eval_predictor("2_ensemble_gbdt_plus_kalman", episodes, profile, lambda arr, ss, c: m_ens.predict(arr, ss, c), decision_quantile="p50"),
         _eval_predictor("3_plus_asymmetric_loss_bias", episodes, profile, lambda arr, ss, c: m_asym.predict(arr, ss, c), decision_quantile="p50"),

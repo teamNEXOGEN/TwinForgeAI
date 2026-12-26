@@ -351,13 +351,22 @@ class RULForecaster:
                 comp_q = float(max(0.0, np.quantile(nc_c, lvl_c)))
                 self.cqr_scale_by_comp[int(cid)] = max(self.cqr_scale, comp_q)
 
-        # 4. Per-component Conformal Risk Calibration (primary) + legacy global fallback calibrator
+        # 4. Per-component Venn-ABERS Conformal Risk Calibration (primary) + legacy global fallback calibrator
+        cal_mask = y_cal > 0.0
+        if int(np.sum(cal_mask)) < 10:
+            cal_mask = np.ones(len(y_cal), dtype=bool)
         scale_eff = np.maximum.reduce(
             [(q_hi - q_lo) / 3.29, 0.10 * ens_corr, np.full_like(ens_corr, 1.5)]
         )
         self.conformal_risk_calibrator = ConformalRiskCalibrator(
-            shrinkage_k=25.0, min_comp_samples=10
-        ).fit(ens_corr, scale_eff, y_cal, component_ids=comp_ids)
+            shrinkage_k=35.0, min_comp_samples=10
+        ).fit(
+            ens_corr[cal_mask],
+            scale_eff[cal_mask],
+            y_cal[cal_mask],
+            horizon_h=self.horizon_h,
+            component_ids=comp_ids[cal_mask],
+        )
 
         if self.use_conformal_risk:
             self.risk_calibrator = self.conformal_risk_calibrator
