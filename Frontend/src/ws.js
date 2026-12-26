@@ -1,10 +1,13 @@
 import { WS_URL } from './constants.js';
+import { getClientSessionId } from './api.js';
 
 function resolveUrl(version = '1') {
-  if (WS_URL) return WS_URL;
-  const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
-  const suffix = String(version).replace(/^v/i, '') === '2' ? '/ws/v2/state' : '/ws/state';
-  return `${proto}://${window.location.host}${suffix}`;
+  const base = WS_URL
+    ? WS_URL
+    : `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}${String(version).replace(/^v/i, '') === '2' ? '/ws/v2/state' : '/ws/state'}`;
+  const sid = getClientSessionId();
+  const sep = base.includes('?') ? '&' : '?';
+  return `${base}${sep}session_id=${encodeURIComponent(sid)}`;
 }
 
 /**

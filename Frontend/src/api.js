@@ -8,6 +8,29 @@ export class ApiError extends Error {
 }
 
 let memoryAuthToken = null;
+let fallbackSessionId = null;
+
+export function getClientSessionId() {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      let sid = sessionStorage.getItem('twinforge_session_id');
+      if (!sid) {
+        sid =
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID().replace(/-/g, '').slice(0, 16)
+            : `sess_${Math.random().toString(36).slice(2, 12)}`;
+        sessionStorage.setItem('twinforge_session_id', sid);
+      }
+      return sid;
+    }
+  } catch {
+    /* ignore storage limits */
+  }
+  if (!fallbackSessionId) {
+    fallbackSessionId = `sess_${Math.random().toString(36).slice(2, 12)}`;
+  }
+  return fallbackSessionId;
+}
 
 export function getAuthToken() {
   const envToken = typeof import.meta !== 'undefined' ? import.meta.env?.VITE_API_TOKEN : null;
@@ -42,7 +65,12 @@ async function request(path, options = {}) {
   const { headers: extraHeaders, ...rest } = options;
   const res = await fetch(`${API_URL}${path}`, {
     credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', ...getAuthHeader(), ...extraHeaders },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Session-Id': getClientSessionId(),
+      ...getAuthHeader(),
+      ...extraHeaders,
+    },
     ...rest,
   });
   if (!res.ok) {

@@ -94,6 +94,10 @@ class DiagnosisHysteresis:
                 out["likely_failure_mode"] = self.locked_mode
                 out["likely_source"] = self.locked_source
                 out["hysteresis_held"] = True
+                if not out.get("failure_candidates") and self.locked_candidate is not None:
+                    cand = dict(self.locked_candidate)
+                    out["failure_candidates"] = [cand]
+                    out["top3_candidates"] = [cand]
                 return out
             if self.clear_streak >= 3:
                 self.reset()

@@ -258,6 +258,8 @@ class TwinForgeAdapter:
         self._last_target_aiml = "bearing"
         self._last_fc_aiml: dict[str, Any] = {}
         self._current_v2: dict[str, Any] = {}
+        self._scheduled_repairs: list[dict[str, Any]] = []
+        self._executed_repairs: list[dict[str, Any]] = []
         self._rng = random.Random(self.seed)
         self._np_rng = np.random.default_rng(self.seed)
         self.reset()
@@ -504,6 +506,8 @@ class TwinForgeAdapter:
         self._last_telemetry = {}
         self._history.clear()
         self.truth.clear()
+        self._scheduled_repairs.clear()
+        self._executed_repairs.clear()
         self._ts_cursor = datetime(2027, 1, 1, tzinfo=timezone.utc)
         self._scenario_elapsed_min = 0
         self._fault_scale = np.ones(4, dtype=float)
@@ -547,6 +551,7 @@ class TwinForgeAdapter:
         self._cum_load_damage = 0.0
         self._start_tick = self._tick
         self._trip = None
+        self._scheduled_repairs.clear()
         self._scenario_elapsed_min = 0
         self._last_target_aiml = str(self._scenario_catalog[name].get("expected_component") or "bearing")
         self._last_fc_aiml = {}
@@ -566,8 +571,98 @@ class TwinForgeAdapter:
         self._current = self._run_sim_step(record_truth=True)
         return self._current
 
+    def get_component_health(self, component: Optional[str] = None) -> float:
+        cur = getattr(self, "_current", None) or {}
+        if component:
+            target = _AIML_TO_BACKEND_COMP.get(component, component)
+            for c in cur.get("components", []):
+                if c.get("id") in (component, target):
+                    return float(c.get("health", cur.get("health_score", 1.0)))
+        return float(cur.get("health_score", 1.0))
+
+    def schedule_repair(
+        self,
+        component: str,
+        action: str,
+        delay_hours: float,
+        work_order_id: int,
+    ) -> dict[str, Any]:
+        cur_h = round(float(self._scenario_elapsed_min) / 60.0, 3)
+        exec_h = cur_h + max(0.0, float(delay_hours))
+        before_h = self.get_component_health(component)
+        item = {
+            "work_order_id": int(work_order_id),
+            "component": component,
+            "action": action,
+            "execute_at_h": exec_h,
+            "before_health": before_h,
+        }
+        if delay_hours <= 0.0:
+            repaired = self._apply_component_repair(item, advance_tick=False)
+            after_h = float(repaired.get("health_score", 1.0))
+            return {
+                "executed_immediately": True,
+                "scheduled_for_h": cur_h,
+                "before_health": before_h,
+                "after_health": after_h,
+                "tick": self._tick,
+                "twin_hour": cur_h,
+            }
+        self._scheduled_repairs.append(item)
+        return {
+            "executed_immediately": False,
+            "scheduled_for_h": round(exec_h, 3),
+            "before_health": before_h,
+            "after_health": None,
+        }
+
+    def drain_repair_executions(self) -> list[dict[str, Any]]:
+        out = list(self._executed_repairs)
+        self._executed_repairs.clear()
+        return out
+
+    def _apply_component_repair(self, item: dict[str, Any], *, advance_tick: bool = True) -> dict[str, Any]:
+        before_h = self.get_component_health(item.get("component"))
+        self._scenario = "normal_operation"
+        self._held_stuck = None
+        self._trip = None
+        self._inject_severity = 1.0
+        self._inject_onset_offset_h = 0.0
+        self._cum_load_damage = 0.0
+        self._scenario_elapsed_min = 0
+        self._last_target_aiml = "bearing"
+        self._last_fc_aiml = {}
+        self.aiml.reset()
+        self._ingest_warmup_batch()
+        if not advance_tick:
+            self._tick += 1
+        state = self._run_sim_step(record_truth=False)
+        after_h = float(state.get("health_score", 1.0))
+        cur_h = round(float(self._scenario_elapsed_min) / 60.0, 3)
+        ev = {
+            "work_order_id": item["work_order_id"],
+            "episode": self._episode,
+            "component": item.get("component"),
+            "action": item.get("action"),
+            "before_health": round(before_h, 4),
+            "after_health": round(after_h, 4),
+            "twin_hour": cur_h,
+            "tick": self._tick,
+        }
+        state["repair_event"] = ev
+        self._current = state
+        if self._history:
+            self._history[-1] = state
+        self._executed_repairs.append(ev)
+        return state
+
     def step(self) -> dict[str, Any]:
         self._tick += 1
+        cur_h = (float(self._scenario_elapsed_min) + float(self.samples_per_tick)) / 60.0
+        due = [r for r in self._scheduled_repairs if cur_h >= float(r["execute_at_h"])]
+        if due:
+            self._scheduled_repairs = [r for r in self._scheduled_repairs if cur_h < float(r["execute_at_h"])]
+            return self._apply_component_repair(due[-1], advance_tick=True)
         if self._trip is not None:
             self._ts_cursor += timedelta(seconds=60 * self.samples_per_tick)
             self._scenario_elapsed_min += self.samples_per_tick
@@ -899,11 +994,11 @@ class TwinForgeAdapter:
                 "sensor_fault": True,
                 "evidence": list(dx_v2.get("reasons", []))[:4],
             }
-        elif dx_v2 and verdict == "asset" and any_asset_alert:
+        elif dx_v2 and verdict == "asset" and (any_asset_alert or bool(dx_v2.get("top3"))):
             top1 = (dx_v2.get("top3") or [None])[0]
             src_aiml = (top1["component"] if top1 and top1.get("component") else None) or target_aiml
             b_comp = _AIML_TO_BACKEND_COMP.get(str(src_aiml), "bearings")
-            fm_mode = str(top1["mode"]) if top1 else "degradation"
+            fm_mode = str(top1["mode"]) if (top1 and top1.get("mode")) else "degradation"
             if top1 and top1.get("probability") is not None:
                 conf = float(top1["probability"])
             else:
@@ -972,11 +1067,16 @@ class TwinForgeAdapter:
         load_pct_v1 = round(float(ctx["load"]) * 100.0, 1) if ctx.get("load") is not None else None
         amb_v1 = round(float(ctx["ambient"]), 1) if ctx.get("ambient") is not None else None
         rpm_v1 = round(float(sig_map["rpm"]["measured"]), 1) if sig_map.get("rpm", {}).get("measured") is not None else None
+        info = self.engine_info()
         return {
             "ts": now_ms,
             "tick": v2["tick"],
             "twin_clock": v2["twin_time"]["iso"],
             "twin_time": v2["twin_time"],
+            "engine_mode": info["engine_mode"],
+            "is_fallback": info["is_fallback"],
+            "forecaster_loaded": info["forecaster_loaded"],
+            "model_versions": info["model_versions"],
             "scenario": v2["scenario"],
             "status": status,
             "status_reason": status_reason,
@@ -1113,7 +1213,7 @@ class TwinForgeAdapter:
         dx_status = dx_raw.get("status", "normal")
         any_comp_alert = any(c["alert"] for c in components_v2)
         diagnosis_v2: Optional[dict[str, Any]] = None
-        if dx_status == "sensor_fault" or (dx_status == "alert" and any_comp_alert):
+        if dx_status == "sensor_fault" or (dx_status == "alert" and (any_comp_alert or bool(dx_raw.get("hysteresis_held")))):
             chains = dx_raw.get("propagation_chains") or []
             if chains:
                 causal_path = list(chains[0])
@@ -1131,6 +1231,14 @@ class TwinForgeAdapter:
                 }
                 for c in (dx_raw.get("failure_candidates") or [])[:3]
             ]
+            if not top3 and dx_status == "alert" and dx_raw.get("likely_failure_mode"):
+                top3 = [
+                    {
+                        "mode": str(dx_raw["likely_failure_mode"]),
+                        "component": dx_raw.get("likely_source"),
+                        "probability": dx_raw.get("confidence"),
+                    }
+                ]
             diagnosis_v2 = {
                 "top3": top3,
                 "verdict": "sensor" if dx_status == "sensor_fault" else "asset",
