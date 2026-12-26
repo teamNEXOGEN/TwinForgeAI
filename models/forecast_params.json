@@ -2,9 +2,14 @@
   "asset_id": "centrifugal_pump_01",
   "sample_seconds": 60,
   "anomaly": {
+    "method": "mahalanobis",
     "z_alert": 4.0,
     "persist": 4,
     "smooth": 10,
+    "target_false_alarm_rate": 3e-05,
+    "ewma_alpha": 0.15,
+    "cusum_k": 0.75,
+    "arl_target": 10000,
     "stuck_count": 8
   },
   "predict": {
@@ -15,8 +20,11 @@
     "index_min_periods": 10,
     "min_trend_samples": 60,
     "cqr_confidence": 0.92,
-    "cqr_scale": 0.1924,
-    "risk_calibration": "isotonic"
+    "cqr_scale": 0.174,
+    "point_quantile": 0.38,
+    "decision_rul_quantile": "p20",
+    "ensemble_kf_weight": 0.05,
+    "risk_calibration": "conformal"
   },
   "whatif": {
     "load_exponent": 3.0,

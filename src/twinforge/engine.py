@@ -342,6 +342,7 @@ class Engine:
                 "status": "no_trend",
                 "reason": "no_trend",
                 "rul_h": None,
+                "rul_p20_h": None,
                 "rul_p25_h": None,
                 "rul_low_h": None,
                 "rul_high_h": None,

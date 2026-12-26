@@ -39,8 +39,11 @@ from .robustness import (
     robustness_score,
 )
 from .rul_error import (
+    alpha_lambda_accuracy,
     evaluate_rul,
     missed_failure_rate,
+    prognostic_horizon,
+    relative_accuracy,
     rul_coverage,
     rul_early_late_mae,
     rul_mae,
@@ -50,6 +53,7 @@ from .rul_error import (
 
 __all__ = [
     "REQUIRED_STRESS_TESTS",
+    "alpha_lambda_accuracy",
     "brier",
     "brier_score",
     "build_evaluation_report",
@@ -71,6 +75,8 @@ __all__ = [
     "latency_summary",
     "measure_latency",
     "missed_failure_rate",
+    "prognostic_horizon",
+    "relative_accuracy",
     "reliability_bins",
     "robustness_score",
     "rul_coverage",

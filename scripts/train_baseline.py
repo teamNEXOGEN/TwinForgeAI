@@ -22,7 +22,12 @@ from twinforge.anomaly.classifier import (
     extract_fault_features,
     trailing_z_std,
 )
-from twinforge.predict import RULForecaster, clear_forecaster_cache, degradation_index
+from twinforge.predict import (
+    KalmanDegradationFilter,
+    RULForecaster,
+    clear_forecaster_cache,
+    degradation_index,
+)
 from twinforge.predict.forecaster import extract_rul_features
 from twinforge.preprocess import validate
 from twinforge.profile import load_profile
@@ -99,6 +104,8 @@ def _build_rul_dataset(
 
         fail_idx = int(np.argmax(truth["failed"].to_numpy())) if truth["failed"].any() else int(fail_h * 60)
         true_fail_h = fail_idx / 60.0
+        kf_filter = KalmanDegradationFilter()
+        kf_series = kf_filter.filter_series(series, sample_seconds=sp_s)
 
         for pos in range(120, min(len(df), fail_idx + 120), 20):
             prefix = series[: pos + 1]
@@ -107,7 +114,19 @@ def _build_rul_dataset(
                 continue
             now_h = pos / 60.0
             rem_h = max(0.0, true_fail_h - now_h)
-            X_list.append(extract_rul_features(valid[-1500:], sample_seconds=sp_s, component=comp))
+            # Slice causal filter arrays strictly up to `pos` (only last 1500 valid window matching live engine buffer)
+            tail_kf = {
+                "level": float(kf_series["level"][pos]),
+                "rate_per_h": float(kf_series["rate_per_h"][pos]),
+                "level_std": float(kf_series["level_std"][pos]),
+                "rate_std_per_h": float(kf_series["rate_std_per_h"][pos]),
+                "kf_rul_est": float(kf_series["kf_rul_est"][pos]),
+            }
+            X_list.append(
+                extract_rul_features(
+                    valid[-1500:], sample_seconds=sp_s, component=comp, kf_state=tail_kf
+                )
+            )
             y_list.append(rem_h)
 
     return np.vstack(X_list), np.asarray(y_list, dtype=float)
@@ -229,7 +248,10 @@ def main() -> None:
             "min_trend_samples": 60,
             "cqr_confidence": 0.92,
             "cqr_scale": round(forecaster.cqr_scale, 4),
-            "risk_calibration": "isotonic",
+            "point_quantile": forecaster.point_quantile,
+            "decision_rul_quantile": "p20",
+            "ensemble_kf_weight": round(forecaster.ensemble_kf_weight, 4),
+            "risk_calibration": "conformal",
         },
         "whatif": profile["whatif"],
         "maintenance": profile["maintenance"],

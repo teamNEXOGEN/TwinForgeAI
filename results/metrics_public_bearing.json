@@ -1,0 +1,109 @@
+{
+  "available": true,
+  "dataset": "NASA IMS Bearing Run-to-Failure (Set 2, Bearing 1)",
+  "loader": "load_public_dataset('nasa_ims', 'data/raw/nasa_ims_bearing_set2.csv')",
+  "retrained": false,
+  "samples": 982,
+  "sample_interval_min": 10,
+  "duration_hours": 163.5,
+  "first_warning_timestamp": "2004-02-16 14:22:39",
+  "warning_lead_time_h": 63.67,
+  "actionable": true,
+  "n_rul_predictions": 35,
+  "rul_mae_h": {
+    "mean": 14.0427,
+    "std": 11.6941,
+    "ci95_low": 10.2911,
+    "ci95_high": 17.6843,
+    "n": 35
+  },
+  "late_horizon_mae_h": {
+    "mean": 5.6771,
+    "std": 5.6421,
+    "ci95_low": 3.4563,
+    "ci95_high": 8.0976,
+    "n": 18
+  },
+  "rul_coverage": {
+    "mean": 0.3429,
+    "std": 0.4816,
+    "ci95_low": 0.2,
+    "ci95_high": 0.5143,
+    "n": 35
+  },
+  "sample_predictions": [
+    {
+      "timestamp": "2004-02-18 22:22:39",
+      "true_rul_h": 7.67,
+      "pred_p50_h": 8.43,
+      "pred_low_h": 3.41,
+      "pred_high_h": 13.53,
+      "abs_error_h": 0.77,
+      "covered": true
+    },
+    {
+      "timestamp": "2004-02-18 23:22:39",
+      "true_rul_h": 6.67,
+      "pred_p50_h": 10.19,
+      "pred_low_h": 6.48,
+      "pred_high_h": 16.66,
+      "abs_error_h": 3.52,
+      "covered": true
+    },
+    {
+      "timestamp": "2004-02-19 00:22:39",
+      "true_rul_h": 5.67,
+      "pred_p50_h": 8.73,
+      "pred_low_h": 7.38,
+      "pred_high_h": 17.06,
+      "abs_error_h": 3.06,
+      "covered": false
+    },
+    {
+      "timestamp": "2004-02-19 01:22:39",
+      "true_rul_h": 4.67,
+      "pred_p50_h": 8.92,
+      "pred_low_h": 6.47,
+      "pred_high_h": 15.95,
+      "abs_error_h": 4.25,
+      "covered": false
+    },
+    {
+      "timestamp": "2004-02-19 02:22:39",
+      "true_rul_h": 3.67,
+      "pred_p50_h": 7.14,
+      "pred_low_h": 0.87,
+      "pred_high_h": 11.03,
+      "abs_error_h": 3.48,
+      "covered": true
+    },
+    {
+      "timestamp": "2004-02-19 03:22:39",
+      "true_rul_h": 2.67,
+      "pred_p50_h": 2.57,
+      "pred_low_h": 0.81,
+      "pred_high_h": 7.22,
+      "abs_error_h": 0.09,
+      "covered": true
+    },
+    {
+      "timestamp": "2004-02-19 04:22:39",
+      "true_rul_h": 1.67,
+      "pred_p50_h": 0.0,
+      "pred_low_h": 0.0,
+      "pred_high_h": 1.8,
+      "abs_error_h": 1.67,
+      "covered": true
+    },
+    {
+      "timestamp": "2004-02-19 05:22:39",
+      "true_rul_h": 0.67,
+      "pred_p50_h": 0.0,
+      "pred_low_h": 0.0,
+      "pred_high_h": 0.48,
+      "abs_error_h": 0.67,
+      "covered": false
+    }
+  ],
+  "limitations": "NASA IMS Set 2 logs 10-minute vibration snapshots on a constant-load (6,000 lbs, 2,000 rpm) shaft bearing rig and lacks temperature, pressure, flow, and current sensors; unobserved channels remain missing ('reduced' quality) and stationary context uses minimal micro-jitter (0.002 pu / 0.02 C) to satisfy continuous context checks. Without retraining on 164-hour industrial trajectories, CQR uncertainty bounds calibrated on shorter 72h synthetic pumps undercover long-horizon (>24h) true RUL early in wear (34.3% coverage overall, 14.04h MAE) while tightening to 5.68h MAE in the final 24h."
+}

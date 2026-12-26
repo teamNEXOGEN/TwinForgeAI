@@ -212,9 +212,10 @@ def _run_ood_suite(seeds_per_regime: int = 5, chunk: int = 30) -> dict[str, Any]
         "per_regime": per_regime,
         "episodes": all_episodes,
         "honest_findings": (
-            "Evaluated zero-shot with no retraining or OOD tuning. Uncalibrated sensor bias and load excursions "
-            "above the [0.2, 1.45] training envelope elevate healthy false-alarm rates (especially under sensor_bias) "
-            "and degrade CQR interval coverage under non-stationary severity ramps and mixed concurrent faults."
+            "Evaluated zero-shot with no retraining or asset adaptation (adapt_to_asset omitted). "
+            "Shifted pump curve parameters (rated RPM/flow/head) combined with sensor_bias, noise scaling, "
+            "and load > 1.45 pu trigger persistent baseline mismatch false alarms (overall precision 58.6%), "
+            "while load_ood_high drops recall to 62.9% and mixed/ramped degradation reduces 90% CQR coverage to 46.4%–74.0%."
         ),
     }
 
@@ -293,7 +294,7 @@ def _run_public_nasa_ims() -> dict[str, Any]:
             "and lacks temperature, pressure, flow, and current sensors; unobserved channels remain missing ('reduced' quality) "
             "and stationary context uses minimal micro-jitter (0.002 pu / 0.02 °C) to satisfy continuous context checks. "
             "Without retraining on 164-hour industrial trajectories, CQR uncertainty bounds calibrated on shorter 72h synthetic pumps "
-            "undercover long-horizon (>24h) true RUL early in wear while tightening accurately (<3h MAE) in the final 24h."
+            "undercover long-horizon (>24h) true RUL early in wear (34.3% coverage overall, 14.04h MAE) while tightening to 5.68h MAE in the final 24h."
         ),
     }
 

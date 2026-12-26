@@ -22,7 +22,15 @@ def recommend(
     """Generate an explainable maintenance recommendation awaiting engineer review."""
     m = profile["maintenance"]
     c = state["components"][component]
-    forecast_data = fc or {"status": "no_trend", "reason": "no_trend", "rul_h": None, "rul_low_h": None, "rul_high_h": None, "risk_in_horizon": None}
+    forecast_data = fc or {
+        "status": "no_trend",
+        "reason": "no_trend",
+        "rul_h": None,
+        "rul_p20_h": None,
+        "rul_low_h": None,
+        "rul_high_h": None,
+        "risk_in_horizon": None,
+    }
 
     reasons = build_reasons(component, state, forecast_data, profile, history=history)
     action = evaluate_action_rules(c, forecast_data, m)
@@ -33,15 +41,23 @@ def recommend(
         maintenance_cfg=m,
         horizon_h=int(profile.get("predict", {}).get("horizon_h", 48)),
         rul_h=forecast_data.get("rul_h"),
+        rul_p20_h=forecast_data.get("rul_p20_h"),
         rul_low_h=forecast_data.get("rul_low_h"),
         rul_high_h=forecast_data.get("rul_high_h"),
         risk_in_horizon=forecast_data.get("risk_in_horizon"),
         rul_reason=forecast_data.get("reason"),
     )
 
+    decision_rul = (
+        forecast_data.get("rul_p20_h")
+        if forecast_data.get("rul_p20_h") is not None
+        else forecast_data.get("rul_h")
+    )
     result: dict[str, Any] = {
         "component": component,
         "action": action,
+        "decision_rul_h": decision_rul,
+        "decision_rul_quantile": "p20" if forecast_data.get("rul_p20_h") is not None else "p50",
         "reasons": reasons,
         "status": "pending_engineer_review",
         "optimal_schedule": {k: v for k, v in opt.items() if k != "candidates"},

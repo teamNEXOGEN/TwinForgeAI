@@ -1,7 +1,7 @@
 {
   "asset_id": "centrifugal_pump_01",
   "model_type": "Physics-Informed RidgeCV + LedoitWolf + HistGB 9-Mode Classifier + CQR RULForecaster",
-  "generated_at_utc": "2026-12-24T05:23:19.342327+00:00",
+  "generated_at_utc": "2026-12-26T04:40:49.086405+00:00",
   "data_split": {
     "train_seeds": [
       1,
@@ -26,8 +26,8 @@
     },
     "rul_train_samples": 7482,
     "rul_val_samples": 3443,
-    "rul_val_mae_h": 2.6029,
-    "rul_val_cqr_coverage": 0.9201,
+    "rul_val_mae_h": 2.68,
+    "rul_val_cqr_coverage": 0.9164,
     "heldout_test_used": false,
     "truth_used_in_training": false
   },

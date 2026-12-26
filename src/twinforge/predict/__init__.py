@@ -1,9 +1,10 @@
 """Degradation indexing, RUL forecasting, risk scoring, uncertainty bands, and calibration."""
 
-from .calibration import RiskCalibrator
+from .calibration import ConformalRiskCalibrator, RiskCalibrator
 from .forecaster import RULForecaster, extract_rul_features
 from .risk import failure_risk_in_horizon, risk_level_label
 from .rul import estimate_rul, fit_theilsen_trend, health_from_index
+from .state_space import KalmanDegradationFilter
 from .trend import clear_forecaster_cache, degradation_index, forecast, get_default_forecaster
 from .uncertainty import (
     rul_confidence_interval,
@@ -12,6 +13,8 @@ from .uncertainty import (
 )
 
 __all__ = [
+    "ConformalRiskCalibrator",
+    "KalmanDegradationFilter",
     "RULForecaster",
     "RiskCalibrator",
     "clear_forecaster_cache",

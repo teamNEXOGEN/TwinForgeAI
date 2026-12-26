@@ -1,0 +1,916 @@
+{
+  "retrained": false,
+  "seeds_per_regime": 5,
+  "total_fault_episodes": 30,
+  "bootstrap_resamples": 1000,
+  "overall": {
+    "precision": {
+      "mean": 0.5857,
+      "std": 0.0475,
+      "ci95_low": 0.5706,
+      "ci95_high": 0.6021,
+      "n": 30
+    },
+    "recall": {
+      "mean": 0.9381,
+      "std": 0.1407,
+      "ci95_low": 0.888,
+      "ci95_high": 0.9876,
+      "n": 30
+    },
+    "f1": {
+      "mean": 0.7119,
+      "std": 0.0356,
+      "ci95_low": 0.6981,
+      "ci95_high": 0.7241,
+      "n": 30
+    },
+    "healthy_false_alarm_rate": {
+      "mean": 0.9306,
+      "std": 0.158,
+      "ci95_low": 0.8736,
+      "ci95_high": 0.9732,
+      "n": 30
+    },
+    "delay_min": {
+      "mean": 39.6667,
+      "std": 90.3512,
+      "ci95_low": 8.7083,
+      "ci95_high": 70.6,
+      "n": 30
+    },
+    "rul_mae_h": {
+      "mean": 6.4673,
+      "std": 3.792,
+      "ci95_low": 5.1662,
+      "ci95_high": 7.995,
+      "n": 27
+    },
+    "rul_coverage": {
+      "mean": 0.6491,
+      "std": 0.259,
+      "ci95_low": 0.5582,
+      "ci95_high": 0.7399,
+      "n": 27
+    },
+    "brier_score": {
+      "mean": 0.1453,
+      "std": 0.0769,
+      "ci95_low": 0.1189,
+      "ci95_high": 0.1733,
+      "n": 27
+    },
+    "localization_accuracy": {
+      "mean": 0.9333,
+      "std": 0.2537,
+      "ci95_low": 0.8333,
+      "ci95_high": 1.0,
+      "n": 30
+    }
+  },
+  "per_regime": {
+    "noise_x15": {
+      "precision": {
+        "mean": 0.5818,
+        "std": 0.0336,
+        "ci95_low": 0.557,
+        "ci95_high": 0.6061,
+        "n": 5
+      },
+      "recall": {
+        "mean": 1.0,
+        "std": 0.0,
+        "ci95_low": 1.0,
+        "ci95_high": 1.0,
+        "n": 5
+      },
+      "f1": {
+        "mean": 0.7351,
+        "std": 0.027,
+        "ci95_low": 0.7109,
+        "ci95_high": 0.756,
+        "n": 5
+      },
+      "healthy_false_alarm_rate": {
+        "mean": 1.0,
+        "std": 0.0,
+        "ci95_low": 1.0,
+        "ci95_high": 1.0,
+        "n": 5
+      },
+      "delay_min": {
+        "mean": 0.0,
+        "std": 0.0,
+        "ci95_low": 0.0,
+        "ci95_high": 0.0,
+        "n": 5
+      },
+      "rul_mae_h": {
+        "mean": 5.9524,
+        "std": 3.7583,
+        "ci95_low": 2.8527,
+        "ci95_high": 8.8034,
+        "n": 5
+      },
+      "rul_coverage": {
+        "mean": 0.6997,
+        "std": 0.2933,
+        "ci95_low": 0.4895,
+        "ci95_high": 0.9231,
+        "n": 5
+      },
+      "brier_score": {
+        "mean": 0.1634,
+        "std": 0.0984,
+        "ci95_low": 0.0985,
+        "ci95_high": 0.2526,
+        "n": 5
+      },
+      "localization_accuracy": {
+        "mean": 0.8,
+        "std": 0.4472,
+        "ci95_low": 0.4,
+        "ci95_high": 1.0,
+        "n": 5
+      }
+    },
+    "noise_x20": {
+      "precision": {
+        "mean": 0.555,
+        "std": 0.027,
+        "ci95_low": 0.538,
+        "ci95_high": 0.5801,
+        "n": 5
+      },
+      "recall": {
+        "mean": 1.0,
+        "std": 0.0,
+        "ci95_low": 1.0,
+        "ci95_high": 1.0,
+        "n": 5
+      },
+      "f1": {
+        "mean": 0.7135,
+        "std": 0.022,
+        "ci95_low": 0.6997,
+        "ci95_high": 0.7339,
+        "n": 5
+      },
+      "healthy_false_alarm_rate": {
+        "mean": 1.0,
+        "std": 0.0,
+        "ci95_low": 1.0,
+        "ci95_high": 1.0,
+        "n": 5
+      },
+      "delay_min": {
+        "mean": 0.0,
+        "std": 0.0,
+        "ci95_low": 0.0,
+        "ci95_high": 0.0,
+        "n": 5
+      },
+      "rul_mae_h": {
+        "mean": 7.1955,
+        "std": 4.4789,
+        "ci95_low": 3.6608,
+        "ci95_high": 10.7302,
+        "n": 5
+      },
+      "rul_coverage": {
+        "mean": 0.6837,
+        "std": 0.2784,
+        "ci95_low": 0.4842,
+        "ci95_high": 0.8977,
+        "n": 5
+      },
+      "brier_score": {
+        "mean": 0.1246,
+        "std": 0.0468,
+        "ci95_low": 0.0889,
+        "ci95_high": 0.163,
+        "n": 5
+      },
+      "localization_accuracy": {
+        "mean": 1.0,
+        "std": 0.0,
+        "ci95_low": 1.0,
+        "ci95_high": 1.0,
+        "n": 5
+      }
+    },
+    "sensor_bias": {
+      "precision": {
+        "mean": 0.5933,
+        "std": 0.036,
+        "ci95_low": 0.5604,
+        "ci95_high": 0.6153,
+        "n": 5
+      },
+      "recall": {
+        "mean": 1.0,
+        "std": 0.0,
+        "ci95_low": 1.0,
+        "ci95_high": 1.0,
+        "n": 5
+      },
+      "f1": {
+        "mean": 0.7442,
+        "std": 0.0291,
+        "ci95_low": 0.718,
+        "ci95_high": 0.7614,
+        "n": 5
+      },
+      "healthy_false_alarm_rate": {
+        "mean": 1.0,
+        "std": 0.0,
+        "ci95_low": 1.0,
+        "ci95_high": 1.0,
+        "n": 5
+      },
+      "delay_min": {
+        "mean": 0.0,
+        "std": 0.0,
+        "ci95_low": 0.0,
+        "ci95_high": 0.0,
+        "n": 5
+      },
+      "rul_mae_h": {
+        "mean": 7.2647,
+        "std": 4.2755,
+        "ci95_low": 4.028,
+        "ci95_high": 10.5303,
+        "n": 5
+      },
+      "rul_coverage": {
+        "mean": 0.649,
+        "std": 0.2441,
+        "ci95_low": 0.4614,
+        "ci95_high": 0.8486,
+        "n": 5
+      },
+      "brier_score": {
+        "mean": 0.1937,
+        "std": 0.0608,
+        "ci95_low": 0.1464,
+        "ci95_high": 0.2373,
+        "n": 5
+      },
+      "localization_accuracy": {
+        "mean": 0.8,
+        "std": 0.4472,
+        "ci95_low": 0.4,
+        "ci95_high": 1.0,
+        "n": 5
+      }
+    },
+    "load_ood_high": {
+      "precision": {
+        "mean": 0.6719,
+        "std": 0.0042,
+        "ci95_low": 0.6689,
+        "ci95_high": 0.6756,
+        "n": 5
+      },
+      "recall": {
+        "mean": 0.6288,
+        "std": 0.0087,
+        "ci95_low": 0.6205,
+        "ci95_high": 0.6351,
+        "n": 5
+      },
+      "f1": {
+        "mean": 0.6496,
+        "std": 0.0058,
+        "ci95_low": 0.6445,
+        "ci95_high": 0.654,
+        "n": 5
+      },
+      "healthy_false_alarm_rate": {
+        "mean": 0.5833,
+        "std": 0.0104,
+        "ci95_low": 0.575,
+        "ci95_high": 0.5917,
+        "n": 5
+      },
+      "delay_min": {
+        "mean": 238.0,
+        "std": 13.4164,
+        "ci95_low": 232.0,
+        "ci95_high": 250.0,
+        "n": 5
+      },
+      "rul_mae_h": {
+        "mean": 13.2647,
+        "std": 1.118,
+        "ci95_low": 12.4742,
+        "ci95_high": 14.0552,
+        "n": 2
+      },
+      "rul_coverage": {
+        "mean": 0.4643,
+        "std": 0.0505,
+        "ci95_low": 0.4286,
+        "ci95_high": 0.5,
+        "n": 2
+      },
+      "brier_score": {
+        "mean": 0.2126,
+        "std": 0.0063,
+        "ci95_low": 0.2081,
+        "ci95_high": 0.217,
+        "n": 2
+      },
+      "localization_accuracy": {
+        "mean": 1.0,
+        "std": 0.0,
+        "ci95_low": 1.0,
+        "ci95_high": 1.0,
+        "n": 5
+      }
+    },
+    "severity_ramp": {
+      "precision": {
+        "mean": 0.5546,
+        "std": 0.0,
+        "ci95_low": 0.5546,
+        "ci95_high": 0.5546,
+        "n": 5
+      },
+      "recall": {
+        "mean": 1.0,
+        "std": 0.0,
+        "ci95_low": 1.0,
+        "ci95_high": 1.0,
+        "n": 5
+      },
+      "f1": {
+        "mean": 0.7135,
+        "std": 0.0,
+        "ci95_low": 0.7135,
+        "ci95_high": 0.7135,
+        "n": 5
+      },
+      "healthy_false_alarm_rate": {
+        "mean": 1.0,
+        "std": 0.0,
+        "ci95_low": 1.0,
+        "ci95_high": 1.0,
+        "n": 5
+      },
+      "delay_min": {
+        "mean": 0.0,
+        "std": 0.0,
+        "ci95_low": 0.0,
+        "ci95_high": 0.0,
+        "n": 5
+      },
+      "rul_mae_h": {
+        "mean": 4.5285,
+        "std": 2.0172,
+        "ci95_low": 2.9673,
+        "ci95_high": 5.9388,
+        "n": 5
+      },
+      "rul_coverage": {
+        "mean": 0.74,
+        "std": 0.2293,
+        "ci95_low": 0.5333,
+        "ci95_high": 0.9233,
+        "n": 5
+      },
+      "brier_score": {
+        "mean": 0.1346,
+        "std": 0.1061,
+        "ci95_low": 0.0535,
+        "ci95_high": 0.2169,
+        "n": 5
+      },
+      "localization_accuracy": {
+        "mean": 1.0,
+        "std": 0.0,
+        "ci95_low": 1.0,
+        "ci95_high": 1.0,
+        "n": 5
+      }
+    },
+    "mixed_faults": {
+      "precision": {
+        "mean": 0.5574,
+        "std": 0.0198,
+        "ci95_low": 0.5429,
+        "ci95_high": 0.5754,
+        "n": 5
+      },
+      "recall": {
+        "mean": 1.0,
+        "std": 0.0,
+        "ci95_low": 1.0,
+        "ci95_high": 1.0,
+        "n": 5
+      },
+      "f1": {
+        "mean": 0.7156,
+        "std": 0.0162,
+        "ci95_low": 0.7037,
+        "ci95_high": 0.7304,
+        "n": 5
+      },
+      "healthy_false_alarm_rate": {
+        "mean": 1.0,
+        "std": 0.0,
+        "ci95_low": 1.0,
+        "ci95_high": 1.0,
+        "n": 5
+      },
+      "delay_min": {
+        "mean": 0.0,
+        "std": 0.0,
+        "ci95_low": 0.0,
+        "ci95_high": 0.0,
+        "n": 5
+      },
+      "rul_mae_h": {
+        "mean": 4.6765,
+        "std": 1.7383,
+        "ci95_low": 3.329,
+        "ci95_high": 6.0657,
+        "n": 5
+      },
+      "rul_coverage": {
+        "mean": 0.547,
+        "std": 0.3383,
+        "ci95_low": 0.2656,
+        "ci95_high": 0.7708,
+        "n": 5
+      },
+      "brier_score": {
+        "mean": 0.0832,
+        "std": 0.0232,
+        "ci95_low": 0.0634,
+        "ci95_high": 0.0997,
+        "n": 5
+      },
+      "localization_accuracy": {
+        "mean": 1.0,
+        "std": 0.0,
+        "ci95_low": 1.0,
+        "ci95_high": 1.0,
+        "n": 5
+      }
+    }
+  },
+  "episodes": [
+    {
+      "regime": "noise_x15",
+      "seed": 300,
+      "fault": "bearing_wear",
+      "primary_component": "bearing",
+      "healthy_ood_far": 1.0,
+      "precision": 0.5703703703703704,
+      "recall": 1.0,
+      "f1": 0.7264150943396226,
+      "delay_min": 0.0,
+      "rul_mae_h": 1.192115555555556,
+      "rul_coverage": 1.0,
+      "brier_score": 0.07179187466666671,
+      "localized": true
+    },
+    {
+      "regime": "noise_x15",
+      "seed": 301,
+      "fault": "cavitation",
+      "primary_component": "impeller",
+      "healthy_ood_far": 1.0,
+      "precision": 0.6041666666666666,
+      "recall": 1.0,
+      "f1": 0.7532467532467533,
+      "delay_min": 0.0,
+      "rul_mae_h": 2.6718156862745097,
+      "rul_coverage": 1.0,
+      "brier_score": 0.11463481882352942,
+      "localized": true
+    },
+    {
+      "regime": "noise_x15",
+      "seed": 302,
+      "fault": "overheating",
+      "primary_component": "motor",
+      "healthy_ood_far": 1.0,
+      "precision": 0.5780092592592593,
+      "recall": 1.0,
+      "f1": 0.7325803139210797,
+      "delay_min": 0.0,
+      "rul_mae_h": 8.015324999999999,
+      "rul_coverage": 0.55,
+      "brier_score": 0.16342678250000003,
+      "localized": true
+    },
+    {
+      "regime": "noise_x15",
+      "seed": 303,
+      "fault": "volute_erosion",
+      "primary_component": "volute_casing",
+      "healthy_ood_far": 1.0,
+      "precision": 0.6219907407407408,
+      "recall": 1.0,
+      "f1": 0.7669473383759098,
+      "delay_min": 0.0,
+      "rul_mae_h": 8.251366666666666,
+      "rul_coverage": 0.6153846153846154,
+      "brier_score": 0.32872348692307685,
+      "localized": true
+    },
+    {
+      "regime": "noise_x15",
+      "seed": 304,
+      "fault": "wear_ring_clearance",
+      "primary_component": "wear_rings",
+      "healthy_ood_far": 1.0,
+      "precision": 0.5342592592592592,
+      "recall": 1.0,
+      "f1": 0.6964393482196741,
+      "delay_min": 0.0,
+      "rul_mae_h": 9.631408333333335,
+      "rul_coverage": 0.3333333333333333,
+      "brier_score": 0.1385368566666667,
+      "localized": false
+    },
+    {
+      "regime": "noise_x20",
+      "seed": 320,
+      "fault": "bearing_wear",
+      "primary_component": "bearing",
+      "healthy_ood_far": 1.0,
+      "precision": 0.5430555555555555,
+      "recall": 1.0,
+      "f1": 0.7038703870387039,
+      "delay_min": 0.0,
+      "rul_mae_h": 2.4577285714285724,
+      "rul_coverage": 0.8571428571428571,
+      "brier_score": 0.07075982071428569,
+      "localized": true
+    },
+    {
+      "regime": "noise_x20",
+      "seed": 321,
+      "fault": "cavitation",
+      "primary_component": "impeller",
+      "healthy_ood_far": 1.0,
+      "precision": 0.600925925925926,
+      "recall": 1.0,
+      "f1": 0.7507229612492771,
+      "delay_min": 0.0,
+      "rul_mae_h": 2.763280392156863,
+      "rul_coverage": 1.0,
+      "brier_score": 0.12613702941176472,
+      "localized": true
+    },
+    {
+      "regime": "noise_x20",
+      "seed": 322,
+      "fault": "overheating",
+      "primary_component": "motor",
+      "healthy_ood_far": 1.0,
+      "precision": 0.530787037037037,
+      "recall": 1.0,
+      "f1": 0.6934825344019356,
+      "delay_min": 0.0,
+      "rul_mae_h": 10.566177192982456,
+      "rul_coverage": 0.631578947368421,
+      "brier_score": 0.09489033736842108,
+      "localized": true
+    },
+    {
+      "regime": "noise_x20",
+      "seed": 323,
+      "fault": "volute_erosion",
+      "primary_component": "volute_casing",
+      "healthy_ood_far": 1.0,
+      "precision": 0.5546296296296296,
+      "recall": 1.0,
+      "f1": 0.7135199523525908,
+      "delay_min": 0.0,
+      "rul_mae_h": 7.862155555555556,
+      "rul_coverage": 0.6666666666666666,
+      "brier_score": 0.13709620555555554,
+      "localized": true
+    },
+    {
+      "regime": "noise_x20",
+      "seed": 324,
+      "fault": "wear_ring_clearance",
+      "primary_component": "wear_rings",
+      "healthy_ood_far": 1.0,
+      "precision": 0.5456018518518518,
+      "recall": 1.0,
+      "f1": 0.7060056911786731,
+      "delay_min": 0.0,
+      "rul_mae_h": 12.328145614035089,
+      "rul_coverage": 0.2631578947368421,
+      "brier_score": 0.1940433557894737,
+      "localized": true
+    },
+    {
+      "regime": "sensor_bias",
+      "seed": 340,
+      "fault": "bearing_wear",
+      "primary_component": "bearing",
+      "healthy_ood_far": 1.0,
+      "precision": 0.6150462962962963,
+      "recall": 1.0,
+      "f1": 0.761645406335101,
+      "delay_min": 0.0,
+      "rul_mae_h": 3.671542105263158,
+      "rul_coverage": 0.7368421052631579,
+      "brier_score": 0.19777123789473686,
+      "localized": true
+    },
+    {
+      "regime": "sensor_bias",
+      "seed": 341,
+      "fault": "cavitation",
+      "primary_component": "impeller",
+      "healthy_ood_far": 1.0,
+      "precision": 0.6212962962962963,
+      "recall": 1.0,
+      "f1": 0.7664191890348372,
+      "delay_min": 0.0,
+      "rul_mae_h": 3.8162283333333336,
+      "rul_coverage": 0.8,
+      "brier_score": 0.12461649500000002,
+      "localized": true
+    },
+    {
+      "regime": "sensor_bias",
+      "seed": 342,
+      "fault": "overheating",
+      "primary_component": "motor",
+      "healthy_ood_far": 1.0,
+      "precision": 0.6037037037037037,
+      "recall": 1.0,
+      "f1": 0.7528868360277137,
+      "delay_min": 0.0,
+      "rul_mae_h": 11.62455,
+      "rul_coverage": 0.4166666666666667,
+      "brier_score": 0.19761127374999998,
+      "localized": true
+    },
+    {
+      "regime": "sensor_bias",
+      "seed": 343,
+      "fault": "volute_erosion",
+      "primary_component": "volute_casing",
+      "healthy_ood_far": 1.0,
+      "precision": 0.5951388888888889,
+      "recall": 1.0,
+      "f1": 0.7461906835002177,
+      "delay_min": 0.0,
+      "rul_mae_h": 5.019912820512821,
+      "rul_coverage": 0.9230769230769231,
+      "brier_score": 0.2880084553846154,
+      "localized": true
+    },
+    {
+      "regime": "sensor_bias",
+      "seed": 344,
+      "fault": "wear_ring_clearance",
+      "primary_component": "wear_rings",
+      "healthy_ood_far": 1.0,
+      "precision": 0.5314814814814814,
+      "recall": 1.0,
+      "f1": 0.694074969770254,
+      "delay_min": 0.0,
+      "rul_mae_h": 12.191198245614036,
+      "rul_coverage": 0.3684210526315789,
+      "brier_score": 0.16045269736842108,
+      "localized": false
+    },
+    {
+      "regime": "load_ood_high",
+      "seed": 360,
+      "fault": "bearing_wear",
+      "primary_component": "bearing",
+      "healthy_ood_far": 0.5729,
+      "precision": 0.6777777777777778,
+      "recall": 0.6371866295264624,
+      "f1": 0.6568557071069634,
+      "delay_min": 232.0,
+      "rul_mae_h": null,
+      "rul_coverage": null,
+      "brier_score": null,
+      "localized": true
+    },
+    {
+      "regime": "load_ood_high",
+      "seed": 361,
+      "fault": "cavitation",
+      "primary_component": "impeller",
+      "healthy_ood_far": 0.5938,
+      "precision": 0.6666666666666666,
+      "recall": 0.6267409470752089,
+      "f1": 0.6460875807609476,
+      "delay_min": 232.0,
+      "rul_mae_h": null,
+      "rul_coverage": null,
+      "brier_score": null,
+      "localized": true
+    },
+    {
+      "regime": "load_ood_high",
+      "seed": 362,
+      "fault": "overheating",
+      "primary_component": "motor",
+      "healthy_ood_far": 0.5729,
+      "precision": 0.6703296703296703,
+      "recall": 0.6371866295264624,
+      "f1": 0.6533380935380221,
+      "delay_min": 232.0,
+      "rul_mae_h": 12.47417619047619,
+      "rul_coverage": 0.42857142857142855,
+      "brier_score": 0.20813421571428575,
+      "localized": true
+    },
+    {
+      "regime": "load_ood_high",
+      "seed": 363,
+      "fault": "volute_erosion",
+      "primary_component": "volute_casing",
+      "healthy_ood_far": 0.5938,
+      "precision": 0.6704545454545454,
+      "recall": 0.6162952646239555,
+      "f1": 0.6422351233671988,
+      "delay_min": 232.0,
+      "rul_mae_h": null,
+      "rul_coverage": null,
+      "brier_score": null,
+      "localized": true
+    },
+    {
+      "regime": "load_ood_high",
+      "seed": 364,
+      "fault": "wear_ring_clearance",
+      "primary_component": "wear_rings",
+      "healthy_ood_far": 0.5833,
+      "precision": 0.6741573033707865,
+      "recall": 0.6267409470752089,
+      "f1": 0.6495849873691808,
+      "delay_min": 262.0,
+      "rul_mae_h": 14.055233333333332,
+      "rul_coverage": 0.5,
+      "brier_score": 0.21697916666666664,
+      "localized": true
+    },
+    {
+      "regime": "severity_ramp",
+      "seed": 380,
+      "fault": "bearing_wear",
+      "primary_component": "bearing",
+      "healthy_ood_far": 1.0,
+      "precision": 0.5546296296296296,
+      "recall": 1.0,
+      "f1": 0.7135199523525908,
+      "delay_min": 0.0,
+      "rul_mae_h": 4.557300000000001,
+      "rul_coverage": 0.4166666666666667,
+      "brier_score": 0.1130662816666667,
+      "localized": true
+    },
+    {
+      "regime": "severity_ramp",
+      "seed": 381,
+      "fault": "cavitation",
+      "primary_component": "impeller",
+      "healthy_ood_far": 1.0,
+      "precision": 0.5546296296296296,
+      "recall": 1.0,
+      "f1": 0.7135199523525908,
+      "delay_min": 0.0,
+      "rul_mae_h": 1.9551809523809527,
+      "rul_coverage": 1.0,
+      "brier_score": 0.07175964642857145,
+      "localized": true
+    },
+    {
+      "regime": "severity_ramp",
+      "seed": 382,
+      "fault": "overheating",
+      "primary_component": "motor",
+      "healthy_ood_far": 1.0,
+      "precision": 0.5546296296296296,
+      "recall": 1.0,
+      "f1": 0.7135199523525908,
+      "delay_min": 0.0,
+      "rul_mae_h": 3.184452777777778,
+      "rul_coverage": 0.9166666666666666,
+      "brier_score": 0.00537339333333333,
+      "localized": true
+    },
+    {
+      "regime": "severity_ramp",
+      "seed": 383,
+      "fault": "volute_erosion",
+      "primary_component": "volute_casing",
+      "healthy_ood_far": 1.0,
+      "precision": 0.5546296296296296,
+      "recall": 1.0,
+      "f1": 0.7135199523525908,
+      "delay_min": 0.0,
+      "rul_mae_h": 6.851673333333335,
+      "rul_coverage": 0.7,
+      "brier_score": 0.26493314900000003,
+      "localized": true
+    },
+    {
+      "regime": "severity_ramp",
+      "seed": 384,
+      "fault": "wear_ring_clearance",
+      "primary_component": "wear_rings",
+      "healthy_ood_far": 1.0,
+      "precision": 0.5546296296296296,
+      "recall": 1.0,
+      "f1": 0.7135199523525908,
+      "delay_min": 0.0,
+      "rul_mae_h": 6.0938444444444455,
+      "rul_coverage": 0.6666666666666666,
+      "brier_score": 0.21776586666666664,
+      "localized": true
+    },
+    {
+      "regime": "mixed_faults",
+      "seed": 400,
+      "fault": "bearing_wear",
+      "primary_component": "bearing",
+      "healthy_ood_far": 1.0,
+      "precision": 0.5342592592592592,
+      "recall": 1.0,
+      "f1": 0.6964393482196741,
+      "delay_min": 0.0,
+      "rul_mae_h": 2.8576717948717962,
+      "rul_coverage": 0.6923076923076923,
+      "brier_score": 0.10442375461538464,
+      "localized": true
+    },
+    {
+      "regime": "mixed_faults",
+      "seed": 401,
+      "fault": "cavitation",
+      "primary_component": "impeller",
+      "healthy_ood_far": 1.0,
+      "precision": 0.5520833333333334,
+      "recall": 1.0,
+      "f1": 0.7114093959731543,
+      "delay_min": 0.0,
+      "rul_mae_h": 3.064008888888888,
+      "rul_coverage": 0.8666666666666667,
+      "brier_score": 0.09967189400000001,
+      "localized": true
+    },
+    {
+      "regime": "mixed_faults",
+      "seed": 402,
+      "fault": "overheating",
+      "primary_component": "motor",
+      "healthy_ood_far": 1.0,
+      "precision": 0.5534722222222223,
+      "recall": 1.0,
+      "f1": 0.7125614662494412,
+      "delay_min": 0.0,
+      "rul_mae_h": 4.595428571428571,
+      "rul_coverage": 0.7142857142857143,
+      "brier_score": 0.08118731214285717,
+      "localized": true
+    },
+    {
+      "regime": "mixed_faults",
+      "seed": 403,
+      "fault": "volute_erosion",
+      "primary_component": "volute_casing",
+      "healthy_ood_far": 1.0,
+      "precision": 0.5583333333333333,
+      "recall": 1.0,
+      "f1": 0.7165775401069518,
+      "delay_min": 0.0,
+      "rul_mae_h": 6.390928205128204,
+      "rul_coverage": 0.46153846153846156,
+      "brier_score": 0.04536159153846154,
+      "localized": true
+    },
+    {
+      "regime": "mixed_faults",
+      "seed": 404,
+      "fault": "wear_ring_clearance",
+      "primary_component": "wear_rings",
+      "healthy_ood_far": 1.0,
+      "precision": 0.5888888888888889,
+      "recall": 1.0,
+      "f1": 0.7412587412587412,
+      "delay_min": 0.0,
+      "rul_mae_h": 6.474480952380951,
+      "rul_coverage": 0.0,
+      "brier_score": 0.08532549142857142,
+      "localized": true
+    }
+  ],
+  "honest_findings": "Evaluated zero-shot with no retraining or asset adaptation (adapt_to_asset omitted). Shifted pump curve parameters (rated RPM/flow/head) combined with sensor_bias, noise scaling, and load > 1.45 pu trigger persistent baseline mismatch false alarms (overall precision 58.6%), while load_ood_high drops recall to 62.9% and mixed/ramped degradation reduces 90% CQR coverage to 46.4%-74.0%."
+}

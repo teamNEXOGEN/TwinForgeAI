@@ -12,6 +12,7 @@ from ..anomaly.detector import mask_residuals
 from .forecaster import RULForecaster
 from .risk import failure_risk_in_horizon
 from .rul import estimate_rul, fit_theilsen_trend
+from .state_space import KalmanDegradationFilter
 
 _DEFAULT_MODELS_DIR = Path(__file__).resolve().parents[3] / "models"
 _CACHED_FORECASTER: dict[str, RULForecaster | None] = {}
@@ -120,6 +121,7 @@ def forecast(
             "status": "no_trend",
             "reason": reason,
             "rul_h": None,
+            "rul_p20_h": None,
             "rul_p25_h": None,
             "rul_low_h": None,
             "rul_high_h": None,
@@ -158,12 +160,17 @@ def forecast(
         )
         if pred.get("rul_h") is None:
             return _no_rul(str(pred.get("reason") or "no_trend"), risk=pred.get("risk_in_horizon"))
+        rul_p50 = float(pred["rul_h"])
+        rul_lo = float(pred["rul_low_h"])
+        rul_p20 = float(pred.get("rul_p20_h") if pred.get("rul_p20_h") is not None else (0.72 * rul_p50 + 0.28 * rul_lo))
+        rul_p25 = float(pred.get("rul_p25_h") if pred.get("rul_p25_h") is not None else max(rul_p20, 0.78 * rul_p50 + 0.22 * rul_lo))
         out = {
             "status": "degrading",
             "reason": str(pred.get("reason") or "degrading"),
-            "rul_h": pred["rul_h"],
-            "rul_p25_h": pred.get("rul_p25_h", round(0.65 * pred["rul_h"] + 0.35 * pred["rul_low_h"], 4)),
-            "rul_low_h": pred["rul_low_h"],
+            "rul_h": rul_p50,
+            "rul_p20_h": round(min(rul_p20, rul_p50), 4),
+            "rul_p25_h": round(min(max(rul_p20, rul_p25), rul_p50), 4),
+            "rul_low_h": round(min(rul_lo, rul_p20), 4),
             "rul_high_h": pred["rul_high_h"],
             "risk_in_horizon": pred["risk_in_horizon"],
             "rate_per_h": float(slope),
@@ -176,6 +183,29 @@ def forecast(
     if rul["rul_h"] is None:
         return _no_rul(str(rul.get("reason") or "no_trend"))
 
+    kf_pred = KalmanDegradationFilter().predict_rul(
+        y_full.values,
+        sample_seconds=float(profile["sample_seconds"]),
+        horizon_h=float(cfg["horizon_h"]),
+        min_index=min_index,
+        min_samples=min_samples,
+        draws=500,
+        seed=seed,
+    )
+    rul_ts = float(rul["rul_h"])
+    rul_lo_ts = float(rul["rul_low_h"])
+    rul_hi_ts = float(rul["rul_high_h"])
+    if kf_pred.get("rul_h") is not None:
+        rul_h_val = 0.70 * rul_ts + 0.30 * float(kf_pred["rul_h"])
+        rul_p20_val = 0.70 * (0.72 * rul_ts + 0.28 * rul_lo_ts) + 0.30 * float(kf_pred["rul_p20_h"])
+        rul_low_val = min(rul_lo_ts, float(kf_pred["rul_low_h"]), rul_p20_val)
+        rul_high_val = max(rul_hi_ts, float(kf_pred["rul_high_h"]), rul_h_val)
+    else:
+        rul_h_val = rul_ts
+        rul_p20_val = 0.72 * rul_ts + 0.28 * rul_lo_ts
+        rul_low_val = min(rul_lo_ts, rul_p20_val)
+        rul_high_val = max(rul_hi_ts, rul_h_val)
+
     risk = failure_risk_in_horizon(
         now,
         slope=slope,
@@ -187,14 +217,16 @@ def forecast(
         seed=seed,
     )
 
-    p25_fallback = round(0.65 * float(rul["rul_h"]) + 0.35 * float(rul["rul_low_h"]), 4)
+    p20_fallback = round(min(rul_p20_val, rul_h_val), 4)
+    p25_fallback = round(min(max(p20_fallback, 0.65 * rul_h_val + 0.35 * rul_low_val), rul_h_val), 4)
     return {
         "status": "degrading",
         "reason": "degrading",
-        "rul_h": rul["rul_h"],
+        "rul_h": round(rul_h_val, 4),
+        "rul_p20_h": p20_fallback,
         "rul_p25_h": p25_fallback,
-        "rul_low_h": rul["rul_low_h"],
-        "rul_high_h": rul["rul_high_h"],
+        "rul_low_h": round(min(rul_low_val, p20_fallback), 4),
+        "rul_high_h": round(max(rul_high_val, rul_h_val), 4),
         "risk_in_horizon": risk,
         "rate_per_h": float(slope),
     }

@@ -18,6 +18,7 @@ def optimize_maintenance_timing(
     downtime_failure_h: float = 24.0,
     unavailable_hours: Iterable[int] = (),
     rul_h: float | None = None,
+    rul_p20_h: float | None = None,
     rul_low_h: float | None = None,
     rul_high_h: float | None = None,
     risk_in_horizon: float | None = None,
@@ -27,8 +28,9 @@ def optimize_maintenance_timing(
 ) -> dict[str, Any]:
     """Search candidate repair hours over `0..horizon_h` to minimize expected total cost.
 
-    Replaces heuristic index proxies with P(failure before t) estimated directly from
-    Monte Carlo trajectories sampled from the calibrated RUL forecast distribution.
+    Uses conservative P20 RUL (``rul_p20_h`` when available, otherwise ``rul_h``) as the
+    decision RUL for repair feasibility and deadline bounds, paired with Monte Carlo
+    P(failure before t) sampled from the calibrated RUL forecast distribution.
     Handles ``None`` RUL and ``None`` degradation rate without returning synthetic schedules.
     """
     if horizon_h < 0:
@@ -43,11 +45,12 @@ def optimize_maintenance_timing(
 
     idx0 = max(0.0, float(current_index or 0.0))
     rate = max(0.0, float(rate_per_h)) if rate_per_h is not None else 0.0
+    decision_rul = rul_p20_h if rul_p20_h is not None else rul_h
 
     if idx0 >= 1.0:
         hours_to_limit = 0.0
-    elif rul_h is not None and float(rul_h) >= 0.0:
-        hours_to_limit = float(rul_h)
+    elif decision_rul is not None and float(decision_rul) >= 0.0:
+        hours_to_limit = float(decision_rul)
     elif rate > 0.0:
         hours_to_limit = (1.0 - idx0) / rate
     else:
@@ -139,6 +142,8 @@ def optimize_maintenance_timing(
     return {
         "optimal_repair_at_h": best["repair_at_h"],
         "hours_to_limit": round(hours_to_limit, 2) if hours_to_limit is not None else None,
+        "decision_rul_h": round(float(decision_rul), 2) if decision_rul is not None else None,
+        "decision_rul_quantile": "p20" if rul_p20_h is not None else ("p50" if rul_h is not None else "rate"),
         "expected_cost": best["expected_cost"],
         "expected_downtime_h": best["expected_downtime_h"],
         "downtime_avoided_h": best["downtime_avoided_h"],
@@ -147,6 +152,7 @@ def optimize_maintenance_timing(
         "assumptions": [
             f"repair_cost={repair_cost}, failure_cost={failure_cost}, lead_time_h={lead_time_h}",
             f"planned_downtime_h={downtime_planned_h}, failure_downtime_h={downtime_failure_h}",
+            "decision RUL uses conservative P20 quantile (rul_p20_h) when available",
             f"P(failure before t) estimated via {int(n_draws)} Monte Carlo trajectories from calibrated RUL distribution",
         ],
     }

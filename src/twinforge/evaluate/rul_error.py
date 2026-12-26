@@ -142,19 +142,102 @@ def trajectory_mae(
     return float(np.mean(np.abs(pred_arr - true_arr)))
 
 
+def prognostic_horizon(
+    predicted_rul: Sequence[float | None],
+    true_rul: Sequence[float | None],
+    alpha: float = 0.15,
+    horizon_span_h: float | None = None,
+) -> dict[str, float | None]:
+    """Compute PHM Prognostic Horizon (hours before failure staying within +/- alpha * span).
+
+    Finds the earliest index i such that |pred[j] - true[j]| <= alpha * span for all j >= i
+    through the end of the valid sequence (assumed chronological toward failure).
+    """
+    pred_arr, true_arr = _valid_pairs(predicted_rul, true_rul)
+    if pred_arr.size == 0:
+        return {"prognostic_horizon_h": None, "ph_fraction": None, "tolerance_h": None}
+
+    span_h = float(horizon_span_h) if horizon_span_h is not None else max(float(np.max(true_arr)), 1.0)
+    tol_h = float(alpha) * span_h
+    within = np.abs(pred_arr - true_arr) <= tol_h
+    # Scan backwards to find start of uninterrupted trailing suffix within tolerance
+    if not bool(within[-1]):
+        ph_h = 0.0
+    else:
+        idx = len(within) - 1
+        while idx > 0 and bool(within[idx - 1]):
+            idx -= 1
+        ph_h = float(true_arr[idx])
+    return {
+        "prognostic_horizon_h": ph_h,
+        "ph_fraction": float(ph_h / span_h) if span_h > 0.0 else 0.0,
+        "tolerance_h": tol_h,
+    }
+
+
+def alpha_lambda_accuracy(
+    predicted_rul: Sequence[float | None],
+    true_rul: Sequence[float | None],
+    alpha: float = 0.25,
+    min_true_h: float = 1.0,
+) -> dict[str, Any]:
+    """Compute alpha-lambda accuracy: share of RUL predictions inside (1 +/- alpha) * true_rul."""
+    pred_arr, true_arr = _valid_pairs(predicted_rul, true_rul)
+    mask = true_arr >= float(min_true_h)
+    if not np.any(mask):
+        mask = true_arr > 0.0
+    if not np.any(mask):
+        return {"alpha_lambda_accuracy": None, "lambda_050_pass": None, "count": 0}
+
+    p = pred_arr[mask]
+    t = true_arr[mask]
+    ok = (p >= (1.0 - float(alpha)) * t) & (p <= (1.0 + float(alpha)) * t)
+    overall = float(np.mean(ok))
+
+    # Closest point to normalized time lambda = 0.50 (mid-horizon)
+    mid_t = 0.5 * (float(np.max(t)) + float(np.min(t)))
+    mid_idx = int(np.argmin(np.abs(t - mid_t)))
+    return {
+        "alpha_lambda_accuracy": overall,
+        "lambda_050_pass": bool(ok[mid_idx]),
+        "count": int(len(ok)),
+    }
+
+
+def relative_accuracy(
+    predicted_rul: Sequence[float | None],
+    true_rul: Sequence[float | None],
+    min_true_h: float = 1.0,
+) -> float | None:
+    """Compute Cumulative Relative Accuracy (CRA): mean(max(0, 1 - |pred - true| / true))."""
+    pred_arr, true_arr = _valid_pairs(predicted_rul, true_rul)
+    mask = true_arr >= float(min_true_h)
+    if not np.any(mask):
+        mask = true_arr > 0.0
+    if not np.any(mask):
+        return None
+    ra = np.maximum(0.0, 1.0 - np.abs(pred_arr[mask] - true_arr[mask]) / true_arr[mask])
+    return float(np.mean(ra))
+
+
 def evaluate_rul(
     predicted_rul: Sequence[float | None],
     true_rul: Sequence[float | None],
     rul_low: Sequence[float | None] | None = None,
     rul_high: Sequence[float | None] | None = None,
     split_hours: float | None = None,
+    ph_alpha: float = 0.15,
+    al_alpha: float = 0.25,
 ) -> dict[str, Any]:
-    """Produce a combined A2 RUL evaluation summary."""
+    """Produce a combined A2 RUL and PHM prognostic evaluation summary."""
     pred_arr, true_arr = _valid_pairs(predicted_rul, true_rul)
     signed = rul_signed_error(predicted_rul, true_rul)
     stages = rul_early_late_mae(predicted_rul, true_rul, split_hours=split_hours)
     rmse = float(np.sqrt(np.mean((pred_arr - true_arr) ** 2))) if pred_arr.size > 0 else None
     cov = rul_coverage(rul_low, rul_high, true_rul) if (rul_low is not None and rul_high is not None) else None
+    ph = prognostic_horizon(predicted_rul, true_rul, alpha=ph_alpha)
+    al = alpha_lambda_accuracy(predicted_rul, true_rul, alpha=al_alpha)
+    cra = relative_accuracy(predicted_rul, true_rul)
 
     return {
         "mae": signed["mae"],
@@ -165,5 +248,8 @@ def evaluate_rul(
         "rul_mae_early": stages["rul_mae_early"],
         "rul_mae_late": stages["rul_mae_late"],
         "coverage": cov,
+        "prognostic_horizon_h": ph["prognostic_horizon_h"],
+        "alpha_lambda_accuracy": al["alpha_lambda_accuracy"],
+        "relative_accuracy": cra,
         "count": signed["count"],
     }

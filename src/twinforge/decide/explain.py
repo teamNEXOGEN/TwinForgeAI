@@ -46,6 +46,7 @@ def build_reasons(
     if fc.get("status") == "degrading":
         risk = fc.get("risk_in_horizon")
         rul_h = fc.get("rul_h")
+        rul_p20 = fc.get("rul_p20_h")
         rul_lo = fc.get("rul_low_h")
         rul_hi = fc.get("rul_high_h")
         if risk is not None:
@@ -53,6 +54,8 @@ def build_reasons(
             reasons.append(
                 f"cost units: repair now {m['repair_cost']}, expected if we wait {wait_cost:.0f}"
             )
+        if rul_p20 is not None:
+            reasons.append(f"decision RUL (P20): {float(rul_p20):.1f} h")
         if rul_h is not None and rul_lo is not None and rul_hi is not None:
             reasons.append(
                 f"estimated RUL {float(rul_h):.0f} h (range {float(rul_lo):.0f}-{float(rul_hi):.0f})"
