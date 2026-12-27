@@ -210,6 +210,23 @@ class TruthLog:
                 ep["first_warn"] = tick
                 ep["first_warn_h"] = twin_hours
 
+    def mark_failed(self, episode: int, fail_h: float) -> None:
+        """Lock actual episode failure time once simulated damage or trip reaches limit."""
+        ep = self.episodes.setdefault(
+            episode,
+            {"start": 0, "start_h": None, "first_detect": None, "first_detect_h": None, "first_warn": None, "first_warn_h": None},
+        )
+        if ep.get("actual_fail_h") is not None:
+            return
+        eff = float(fail_h)
+        ep["actual_fail_h"] = eff
+        for r in self.rows:
+            if r.get("episode") == episode and r.get("twin_hours") is not None:
+                rem = eff - float(r["twin_hours"])
+                r["truth_rul"] = max(0.0, rem)
+                if rem <= 0.0:
+                    r["has_rul"] = False
+
 
 @dataclass
 class _Sim:

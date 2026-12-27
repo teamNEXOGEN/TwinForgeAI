@@ -141,30 +141,49 @@ def causal_two_sided_cusum(
 ) -> pd.DataFrame:
     """Two-sided per-signal tabular CUSUM on standardized residuals for small sustained shifts."""
     k_f = float(k)
+    decay_k = 0.5 * k_f
     gain_f = float(gain)
     cap_f = float(cap)
-    clip_lim = float(innovation_clip) if innovation_clip is not None else None
+    clip_lim = float(innovation_clip) if innovation_clip is not None else 0.0
+    use_clip = innovation_clip is not None and clip_lim > 0.0
     arr = z_raw.to_numpy(dtype=float)
     n_rows, n_cols = arr.shape
-    out = np.full((n_rows, n_cols), np.nan, dtype=float)
-    pos = np.zeros(n_cols, dtype=float)
-    neg = np.zeros(n_cols, dtype=float)
+    rows = arr.tolist()
+    pos = [0.0] * n_cols
+    neg = [0.0] * n_cols
+    nan_val = float("nan")
+    out_rows: list[list[float]] = [None] * n_rows  # type: ignore[list-item]
 
-    for t in range(n_rows):
-        row = arr[t]
+    for t, row in enumerate(rows):
+        out_row = [nan_val] * n_cols
         for j in range(n_cols):
-            val = row[j]
-            if np.isnan(val):
-                pos[j] = max(0.0, pos[j] - 0.5 * k_f)
-                neg[j] = max(0.0, neg[j] - 0.5 * k_f)
+            v = row[j]
+            if v != v:  # NaN check in pure Python float
+                pj = pos[j] - decay_k
+                nj = neg[j] - decay_k
+                pos[j] = pj if pj > 0.0 else 0.0
+                neg[j] = nj if nj > 0.0 else 0.0
                 continue
-            v = float(val)
-            if clip_lim is not None and clip_lim > 0.0:
-                v = max(-clip_lim, min(clip_lim, v))
-            pos[j] = min(cap_f, max(0.0, pos[j] + gain_f * (v - k_f)))
-            neg[j] = min(cap_f, max(0.0, neg[j] + gain_f * (-v - k_f)))
-            out[t, j] = max(pos[j], neg[j])
-    return pd.DataFrame(out, index=z_raw.index, columns=z_raw.columns)
+            if use_clip:
+                if v > clip_lim:
+                    v = clip_lim
+                elif v < -clip_lim:
+                    v = -clip_lim
+            pj = pos[j] + gain_f * (v - k_f)
+            if pj <= 0.0:
+                pj = 0.0
+            elif pj > cap_f:
+                pj = cap_f
+            nj = neg[j] + gain_f * (-v - k_f)
+            if nj <= 0.0:
+                nj = 0.0
+            elif nj > cap_f:
+                nj = cap_f
+            pos[j] = pj
+            neg[j] = nj
+            out_row[j] = pj if pj >= nj else nj
+        out_rows[t] = out_row
+    return pd.DataFrame(np.asarray(out_rows, dtype=float), index=z_raw.index, columns=z_raw.columns)
 
 
 def mask_residuals(

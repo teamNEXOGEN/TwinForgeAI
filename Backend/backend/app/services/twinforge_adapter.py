@@ -848,6 +848,8 @@ class TwinForgeAdapter:
                 has_rul=active_fault_episode and fc_degrading and (not tripped_now) and elapsed_h < eff_fail_h and truth_rul is not None,
                 twin_hours=elapsed_h,
             )
+            if active_fault_episode and (float(dmg[-1]) >= 1.0 or (shape == "load_driven" and tripped_now)):
+                self.truth.mark_failed(self._episode, elapsed_h)
         if tripped_now:
             self._trip = trip_info(trip_fault, self._tick)
             state = stopped_state(state, tick=self._tick, scenario=sc, trip=self._trip)
@@ -1475,6 +1477,7 @@ class TwinForgeAdapter:
             "factors": sim["factors"],
             "trajectory": sim["trajectory"],
             "sensitivity_band": sim["sensitivity_band"],
+            "optimizer_curve": sim.get("optimizer_curve"),
             "extrapolating": sim["extrapolating"],
             "assumptions": sim["assumptions"],
             "compute_ms": round((time.perf_counter() - t0) * 1000.0, 3),

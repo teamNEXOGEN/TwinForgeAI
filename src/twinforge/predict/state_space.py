@@ -115,7 +115,7 @@ class KalmanDegradationFilter:
                     d2_buf.append(abs(d2_val))
                     if len(d2_buf) > 120:
                         d2_buf.pop(0)
-                    if len(d2_buf) >= 12 and (len(y_hist) % 10 == 0 or len(y_hist) == 14):
+                    if len(d2_buf) >= 12 and (len(y_hist) % 60 == 0 or len(y_hist) == 14):
                         # Median absolute 2nd diff calibrated to Gaussian obs noise
                         med_d2 = float(np.median(d2_buf))
                         sig = (med_d2 * 1.4826) / math.sqrt(6.0)
