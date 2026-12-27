@@ -1,5 +1,7 @@
 # Ordered maintenance decision policy and human-in-the-loop rules
 
+safety_margin_h: 4.0
+
 rule_order:
   - priority: 1
     condition: "component.data_quality == 'unknown'"

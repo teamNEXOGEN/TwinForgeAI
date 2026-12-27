@@ -921,6 +921,8 @@ def simulate_counterfactual(
         seed=seed,
     )
 
+    from ..decide.deadline import DEFAULT_SAFETY_MARGIN_H, resolve_action_and_deadline
+
     if rul_m_disp is not None:
         rul_reason = "degrading"
     elif rep_h is not None:
@@ -928,18 +930,38 @@ def simulate_counterfactual(
     else:
         rul_reason = str(rul_reason_hint or "no_trend")
 
-    if sensor_fault != "none" and risk_m < crit_thr:
-        rec = f"Validate {sensor_fault} sensor channel and schedule {label_comp} inspection"
+    if rul_m_disp is None:
+        rul_low_cf: float | None = None
+    elif no_change and rul_low_h is not None:
+        rul_low_cf = float(rul_low_h)
     else:
-        rec = (
-            f"Schedule {label_comp} replacement immediately"
-            if risk_m >= crit_thr
-            else (
-                f"Schedule {label_comp} maintenance within 72 hours"
-                if risk_m >= warn_thr
-                else "Continue monitoring"
-            )
+        rul_low_cf = max(
+            0.0,
+            min(float(rul_m_disp), float(np.percentile(mod_draws, 10)) - delay_d * 24.0),
         )
+
+    cf_status = (
+        "critical"
+        if risk_m >= crit_thr
+        else ("warning" if risk_m >= warn_thr else "normal")
+    )
+    safety_margin = float(
+        c_map.get("safety_margin_h", maint.get("safety_margin_h", DEFAULT_SAFETY_MARGIN_H))
+    )
+    resolved = resolve_action_and_deadline(
+        component_status=cf_status,
+        rul_low_h=rul_low_cf,
+        failure_risk=risk_m,
+        optimal_repair_at_h=opt_pt["repair_at_h"],
+        component=label_comp,
+        safety_margin_h=safety_margin,
+        warning_risk=warn_thr,
+        critical_risk=crit_thr,
+        sensor_fault=(sensor_fault != "none" and risk_m < crit_thr),
+        sensor_label=f"{sensor_fault} channel on {label_comp}" if sensor_fault != "none" else None,
+    )
+    rec = resolved["action"]
+    act_by_hours = resolved["deadline_hours"]
 
     dt_avoided = round(max(0.0, failure_dt - result_packed["downtime_hours"]), 1)
     net_savings = int(round(max(0.0, failure_usd - result_packed["cost_usd"])))
@@ -965,6 +987,7 @@ def simulate_counterfactual(
         "downtime_avoided_h": dt_avoided,
         "net_savings_usd": net_savings,
         "recommendation": rec,
+        "act_by_hours": act_by_hours,
         "factors": factors,
         "trajectory": traj,
         "sensitivity_band": sensitivity_band,

@@ -1,6 +1,7 @@
 # Maintenance cost and downtime assumptions (ASSUMPTIONS: abstract relative units)
 
 lead_time_h: 12
+safety_margin_h: 4.0
 
 cost_units:
   inspect_cost: 1

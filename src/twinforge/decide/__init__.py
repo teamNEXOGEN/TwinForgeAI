@@ -1,5 +1,10 @@
 """Maintenance decision engine, ordered rules, optimizer, explanations, and human review."""
 
+from .deadline import (
+    DEFAULT_SAFETY_MARGIN_H,
+    format_deadline_hours,
+    resolve_action_and_deadline,
+)
 from .explain import (
     build_reasons,
     explain_recommendation,
@@ -36,6 +41,7 @@ __all__ = [
     "ACTION_INSPECT",
     "ACTION_REDUCE_LOAD_AND_REPAIR_NOW",
     "ACTION_SCHEDULE_REPAIR",
+    "DEFAULT_SAFETY_MARGIN_H",
     "PUMP_FAILURE_ACTIONS",
     "REVIEW_APPROVED",
     "REVIEW_MODIFIED",
@@ -51,9 +57,11 @@ __all__ = [
     "evaluate_action_rules",
     "explain_recommendation",
     "filter_past_maintenance",
+    "format_deadline_hours",
     "modify_recommendation",
     "optimize_maintenance_timing",
     "pump_action_for_mode",
     "recommend",
     "reject_recommendation",
+    "resolve_action_and_deadline",
 ]
