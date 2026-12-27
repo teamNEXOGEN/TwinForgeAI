@@ -1,6 +1,6 @@
 """TwinForgeAI: Critical Infrastructure Digital Twin & Failure Prediction package."""
 
-from .engine import Engine
+from .engine import CalibrationError, Engine
 from .profile import (
     DEFAULT_DEMO_PROFILE,
     DEFAULT_PUMP_PROFILE,
@@ -12,6 +12,7 @@ from .profile import (
 __version__ = "0.1.0"
 
 __all__ = [
+    "CalibrationError",
     "DEFAULT_DEMO_PROFILE",
     "DEFAULT_PUMP_PROFILE",
     "Engine",

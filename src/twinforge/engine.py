@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from .anomaly import detector
@@ -27,6 +29,10 @@ from .utils.model_io import verify_or_recover_models
 from .whatif import scenario
 
 _DEFAULT_MODELS_DIR = Path(__file__).resolve().parents[2] / "models"
+
+
+class CalibrationError(ValueError):
+    """Raised when a calibration window fails health, quality, coverage, or stationarity checks."""
 
 
 class Engine:
@@ -93,22 +99,236 @@ class Engine:
         self.history: list[dict[str, Any]] = []
         self.state_history = StateHistory(max_len=500)
         self.diagnosis_hysteresis = DiagnosisHysteresis()
+        self.calibration: dict[str, Any] = {
+            "calibrated": False,
+            "calibrated_at": None,
+            "sample_count": 0,
+            "window_hours": None,
+            "load_range": None,
+            "ambient_range": None,
+            "refusal_reason": None,
+        }
         self.reset()
 
-    def adapt_to_asset(
+    def validate_calibration_window(
+        self,
+        window: pd.DataFrame,
+        *,
+        min_samples: int = 120,
+        min_load_span: float = 0.08,
+        max_bad_quality_frac: float = 0.02,
+        max_half_shift_z: float = 0.75,
+        slope_z_threshold: float = 2.0,
+    ) -> tuple[pd.DataFrame, dict[str, Any]]:
+        """Validate a healthy calibration window before fitting the asset baseline.
+
+        Checks sample count, sensor quality flags (missing/stuck/out_of_range),
+        operating load coverage, and stationarity / detectable faults or sensor drift.
+        Raises CalibrationError with a human-readable explanation on any failure.
+        """
+        raw = strip_truth_columns(pd.DataFrame(window))
+        n_rows = len(raw)
+        if n_rows < int(min_samples):
+            raise CalibrationError(
+                f"Calibration refused: insufficient healthy samples ({n_rows} < required {int(min_samples)})."
+            )
+
+        clean, flags = validate(raw, self.profile)
+        load_col = "load"
+        amb_col = "ambient_temp" if "ambient_temp" in clean.columns else "ambient"
+        if load_col not in clean.columns or amb_col not in clean.columns:
+            raise CalibrationError("Calibration refused: operating context ('load' and 'ambient_temp') missing.")
+
+        load_vals = pd.to_numeric(clean[load_col], errors="coerce")
+        amb_vals = pd.to_numeric(clean[amb_col], errors="coerce")
+        if load_vals.isna().mean() > float(max_bad_quality_frac) or amb_vals.isna().mean() > float(max_bad_quality_frac):
+            raise CalibrationError("Calibration refused: excessive missing context values in load or ambient temperature.")
+
+        load_min, load_max = float(load_vals.min()), float(load_vals.max())
+        amb_min, amb_max = float(amb_vals.min()), float(amb_vals.max())
+        load_span = load_max - load_min
+        if load_span < float(min_load_span):
+            raise CalibrationError(
+                f"Calibration refused: insufficient load coverage ({load_span:.3f} pu < required {float(min_load_span):.3f} pu)."
+            )
+
+        # 1. Sensor quality flags (missing / stuck / out_of_range)
+        bad_msgs: list[str] = []
+        for sig in flags.columns:
+            bad_mask = flags[sig] != "ok"
+            bad_frac = float(bad_mask.mean())
+            if bad_frac > float(max_bad_quality_frac):
+                counts = flags.loc[bad_mask, sig].value_counts().to_dict()
+                bad_msgs.append(f"{sig} ({counts})")
+        if bad_msgs:
+            raise CalibrationError(
+                f"Calibration refused: sensor quality problems detected in {', '.join(bad_msgs[:4])}."
+            )
+
+        # 2. Conditioned residual stationarity & fault/drift screening inside the window
+        tmp_baseline = Baseline().fit(clean, self.profile)
+        exp_df = tmp_baseline.expected(clean)
+        measured_df = pd.DataFrame(
+            {sig: pd.to_numeric(clean[sig], errors="coerce") for sig in tmp_baseline.signals},
+            index=clean.index,
+        )
+        resid_df = measured_df - exp_df
+
+        half = n_rows // 2
+        non_stat: list[str] = []
+        drift_found: list[str] = []
+        for sig in tmp_baseline.signals:
+            sig_std = max(float(tmp_baseline.sigma.get(sig, 1.0)), 1e-6)
+            r = resid_df[sig].to_numpy(dtype=float)
+            mask = ~np.isnan(r)
+            if int(mask.sum()) < 30:
+                continue
+            r_half1 = resid_df[sig].iloc[:half].dropna()
+            r_half2 = resid_df[sig].iloc[half:].dropna()
+            if len(r_half1) >= 10 and len(r_half2) >= 10:
+                shift_z = abs(float(r_half2.mean()) - float(r_half1.mean())) / sig_std
+                if shift_z > float(max_half_shift_z):
+                    non_stat.append(f"{sig} shifted {shift_z:.2f}σ across window")
+
+            # Short-scale MAD noise std isolates true sensor noise from any slow ramp/drift
+            rv = r[mask]
+            dr = np.diff(rv)
+            sig_short = max(
+                float(np.median(np.abs(dr - np.median(dr))) * 1.4826 / np.sqrt(2.0)),
+                float(np.std(dr) / np.sqrt(2.0)),
+                1e-6,
+            )
+            x = np.arange(len(rv), dtype=float)
+            x = x - x.mean()
+            slope = float(np.dot(x, rv - rv.mean()) / max(float(np.dot(x, x)), 1e-12))
+            trend_z = abs(slope * len(rv)) / sig_short
+            if trend_z >= float(slope_z_threshold):
+                drift_found.append(f"{sig} (trend_z={trend_z:.2f})")
+
+        # 3. Severe already-present physical fault checks (independent of static OOD rig shifts)
+        physical_faults: list[str] = []
+        if "vibration" in clean.columns and float(pd.to_numeric(clean["vibration"], errors="coerce").median()) > 5.0:
+            physical_faults.append(f"vibration median {float(clean['vibration'].median()):.2f} mm/s > 5.0")
+        if "seal_leakage" in clean.columns and float(pd.to_numeric(clean["seal_leakage"], errors="coerce").median()) > 4.0:
+            physical_faults.append(f"seal_leakage median {float(clean['seal_leakage'].median()):.2f} mL/min > 4.0")
+        if "bearing_temp" in clean.columns:
+            bt_rise = float((pd.to_numeric(clean["bearing_temp"], errors="coerce") - amb_vals).median())
+            if bt_rise > 48.0:
+                physical_faults.append(f"bearing thermal rise {bt_rise:.1f}°C > 48°C")
+
+        if physical_faults or non_stat or drift_found:
+            reasons = physical_faults + non_stat + [f"drift on {d}" for d in drift_found]
+            raise CalibrationError(
+                f"Calibration refused: non-stationary or faulty calibration window ({'; '.join(reasons[:4])})."
+            )
+
+        sample_sec = float(self.profile.get("sample_seconds", 60))
+        summary = {
+            "sample_count": n_rows,
+            "window_hours": round(n_rows * sample_sec / 3600.0, 2),
+            "load_range": [round(load_min, 4), round(load_max, 4)],
+            "ambient_range": [round(amb_min, 2), round(amb_max, 2)],
+        }
+        return clean, summary
+
+    def calibrate(
         self,
         healthy: pd.DataFrame,
         validation_healthy: pd.DataFrame | None = None,
-    ) -> None:
-        """Re-calibrate the digital twin baseline to a physical pump's healthy telemetry."""
-        clean_h, _ = validate(strip_truth_columns(healthy), self.profile)
+        *,
+        min_samples: int = 120,
+        min_load_span: float = 0.08,
+        force: bool = False,
+    ) -> dict[str, Any]:
+        """Validate a healthy calibration window, refit baseline, and record calibration metadata."""
+        try:
+            if force:
+                clean_h, _ = validate(strip_truth_columns(pd.DataFrame(healthy)), self.profile)
+                load_vals = pd.to_numeric(clean_h["load"], errors="coerce")
+                amb_col = "ambient_temp" if "ambient_temp" in clean_h.columns else "ambient"
+                amb_vals = pd.to_numeric(clean_h[amb_col], errors="coerce")
+                sample_sec = float(self.profile.get("sample_seconds", 60))
+                summary = {
+                    "sample_count": len(clean_h),
+                    "window_hours": round(len(clean_h) * sample_sec / 3600.0, 2),
+                    "load_range": [round(float(load_vals.min()), 4), round(float(load_vals.max()), 4)],
+                    "ambient_range": [round(float(amb_vals.min()), 2), round(float(amb_vals.max()), 2)],
+                }
+            else:
+                clean_h, summary = self.validate_calibration_window(
+                    healthy,
+                    min_samples=min_samples,
+                    min_load_span=min_load_span,
+                )
+        except CalibrationError as exc:
+            self.calibration = {
+                **self.calibration,
+                "refusal_reason": str(exc),
+            }
+            raise
+
         clean_v = (
             validate(strip_truth_columns(validation_healthy), self.profile)[0]
             if validation_healthy is not None
             else None
         )
         self.baseline = Baseline().fit(clean_h, self.profile, validation_healthy=clean_v)
+        cal_ts = datetime.now(timezone.utc).isoformat()
+        self.calibration = {
+            "calibrated": True,
+            "calibrated_at": cal_ts,
+            "sample_count": int(summary["sample_count"]),
+            "window_hours": summary["window_hours"],
+            "load_range": summary["load_range"],
+            "ambient_range": summary["ambient_range"],
+            "refusal_reason": None,
+        }
         self.reset()
+        return dict(self.calibration)
+
+    def adapt_to_asset(
+        self,
+        healthy: pd.DataFrame,
+        validation_healthy: pd.DataFrame | None = None,
+        *,
+        min_samples: int = 120,
+        min_load_span: float = 0.05,
+        force: bool = True,
+    ) -> dict[str, Any]:
+        """Re-calibrate the digital twin baseline to a physical pump's healthy telemetry."""
+        return self.calibrate(
+            healthy,
+            validation_healthy=validation_healthy,
+            min_samples=min_samples,
+            min_load_span=min_load_span,
+            force=force,
+        )
+
+    def calibration_status(self) -> dict[str, Any]:
+        """Return current asset calibration metadata."""
+        return dict(self.calibration)
+
+    def check_envelope(self, row_or_snap: Mapping[str, Any]) -> tuple[bool, list[str]]:
+        """Check whether live load or ambient temperature lies outside the calibrated envelope."""
+        if not self.calibration.get("calibrated"):
+            return False, []
+        warnings: list[str] = []
+        load_rng = self.calibration.get("load_range") or list(self.baseline.load_range)
+        amb_rng = self.calibration.get("ambient_range") or list(self.baseline.ambient_range)
+
+        load_val = row_or_snap.get("load")
+        if load_val is not None and not pd.isna(load_val) and load_rng:
+            lv = float(load_val)
+            if lv < float(load_rng[0]) or lv > float(load_rng[1]):
+                warnings.append(f"load={lv:.3f} pu outside [{float(load_rng[0]):.3f}, {float(load_rng[1]):.3f}] pu")
+
+        amb_val = row_or_snap.get("ambient_temp", row_or_snap.get("ambient"))
+        if amb_val is not None and not pd.isna(amb_val) and amb_rng:
+            av = float(amb_val)
+            if av < float(amb_rng[0]) or av > float(amb_rng[1]):
+                warnings.append(f"ambient={av:.1f} C outside [{float(amb_rng[0]):.1f}, {float(amb_rng[1]):.1f}] C")
+
+        return bool(warnings), warnings
 
     def reset(self) -> None:
         """Clear live rolling buffer and reset twin state."""
@@ -310,6 +530,11 @@ class Engine:
             self.state.status = "normal"
             self.state.status_reason = "normal"
         snap = self.state.snapshot()
+        outside_env, env_warnings = self.check_envelope(self.buffer.iloc[-1])
+        snap["calibrated"] = bool(self.calibration.get("calibrated"))
+        snap["calibration"] = dict(self.calibration)
+        snap["outside_calibrated_envelope"] = outside_env
+        snap["envelope_warnings"] = env_warnings
 
         self.store.save_state(snap)
         self.state_history.append(snap)

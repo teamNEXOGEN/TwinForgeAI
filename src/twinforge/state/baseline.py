@@ -81,6 +81,7 @@ class Baseline:
         self.covariance_matrix: np.ndarray | None = None
         self.cov_signals: list[str] = []
         self.load_range: tuple[float, float] = (0.0, 1.5)
+        self.ambient_range: tuple[float, float] = (0.0, 50.0)
         self._profile: dict[str, Any] | None = None
 
     def fit(
@@ -170,6 +171,12 @@ class Baseline:
                 float(healthy["load"].min()),
                 float(healthy["load"].max()),
             )
+        amb_col = "ambient_temp" if "ambient_temp" in healthy.columns else ("ambient" if "ambient" in healthy.columns else None)
+        if amb_col is not None and healthy[amb_col].notna().any():
+            self.ambient_range = (
+                float(healthy[amb_col].min()),
+                float(healthy[amb_col].max()),
+            )
         return self
 
     def expected(self, df: pd.DataFrame) -> pd.DataFrame:
@@ -231,6 +238,7 @@ class Baseline:
                 "covariance_matrix": self.covariance_matrix,
                 "cov_signals": self.cov_signals,
                 "load_range": self.load_range,
+                "ambient_range": self.ambient_range,
                 "profile": self._profile,
             },
             ridge_path,
@@ -243,6 +251,7 @@ class Baseline:
                     "signals": self.signals,
                     "feature_names": self.feature_names,
                     "load_range": list(self.load_range),
+                    "ambient_range": list(self.ambient_range),
                 },
                 indent=2,
             ),
@@ -276,6 +285,7 @@ class Baseline:
                 obj.covariance_matrix = None
         obj.cov_signals = list(payload.get("cov_signals", []))
         obj.load_range = tuple(payload["load_range"])
+        obj.ambient_range = tuple(payload.get("ambient_range", (0.0, 50.0)))
         obj._profile = payload.get("profile")
         obj.sigma = {k: float(v) for k, v in sigma.items()}
         return obj
