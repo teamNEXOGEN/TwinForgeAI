@@ -36,6 +36,10 @@ def main() -> int:
     env = os.environ.copy()
     env["TWINFORGE_ENGINE"] = engine
     env["VITE_PROXY_TARGET"] = f"http://127.0.0.1:{backend_port}"
+    env.setdefault(
+        "VITE_API_TOKEN",
+        env.get("TWINFORGE_OPERATOR_TOKEN") or env.get("OPERATOR_TOKEN") or "twinforge-operator-dev",
+    )
 
     backend_cmd = [
         sys.executable,

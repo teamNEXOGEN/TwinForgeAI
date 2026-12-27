@@ -149,6 +149,33 @@ export function Dashboard({ presentationMode = false } = {}) {
           </div>
         </div>
 
+        <div className="cockpit-hero-3d" data-testid="cockpit-hero-3d">
+          <Suspense
+            fallback={
+              <div className="card tf-compact-card" data-testid="schematic-loading">
+                <h2>Pump Digital Twin (3D)</h2>
+                <div className="muted">Loading lazy 3D schematic…</div>
+              </div>
+            }
+          >
+            <PumpSchematic
+              components={schematicComponents}
+              telemetry={t}
+              history={history}
+              status={state.status}
+              rootCause={schematicRootCause}
+              selectedId={schematicSelectedId}
+              rulHours={selectedObj?.rul || state.rul_hours}
+              rulReason={selectedObj?.rul?.reason || state.rul_reason}
+              tripped={state.pump_state === 'tripped'}
+              tripKind={state.trip?.kind}
+              onSelect={handleSelectSchematic}
+            />
+          </Suspense>
+        </div>
+
+        <WorkOrderDrawer open={woDrawerOpen} onClose={() => setWoDrawerOpen(false)} triggerRefresh={woRefresh} />
+
         <section className="card tf-hud-card cockpit-hud" aria-label="Pump key performance indicators">
           <div className="kpis">
             <div className="kpi">
@@ -212,8 +239,6 @@ export function Dashboard({ presentationMode = false } = {}) {
           </div>
         </section>
 
-        <WorkOrderDrawer open={woDrawerOpen} onClose={() => setWoDrawerOpen(false)} triggerRefresh={woRefresh} />
-
         <div className="cockpit-grid">
           <div className="cockpit-col">
             <ComponentTiles
@@ -221,31 +246,6 @@ export function Dashboard({ presentationMode = false } = {}) {
               selectedId={selectedComponent}
               onSelect={setSelectedComponent}
             />
-
-            <div className="cockpit-3d">
-              <Suspense
-                fallback={
-                  <div className="card tf-compact-card" data-testid="schematic-loading">
-                    <h2>Pump Digital Twin (3D)</h2>
-                    <div className="muted">Loading lazy 3D schematic…</div>
-                  </div>
-                }
-              >
-                <PumpSchematic
-                  components={schematicComponents}
-                  telemetry={t}
-                  history={history}
-                  status={state.status}
-                  rootCause={schematicRootCause}
-                  selectedId={schematicSelectedId}
-                  rulHours={selectedObj?.rul || state.rul_hours}
-                  rulReason={selectedObj?.rul?.reason || state.rul_reason}
-                  tripped={state.pump_state === 'tripped'}
-                  tripKind={state.trip?.kind}
-                  onSelect={handleSelectSchematic}
-                />
-              </Suspense>
-            </div>
 
             <AnomalyAlerts alerts={state.alerts} />
           </div>

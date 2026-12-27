@@ -613,6 +613,12 @@ label.field input[type='range'] { inline-size: 100%; accent-color: var(--accent)
   .cockpit-grid { grid-template-columns: 1fr; }
 }
 
+.cockpit-hero-3d {
+  inline-size: 100%;
+}
+.cockpit-hero-3d .twin-stage {
+  height: clamp(390px, 42vw, 520px);
+}
 .cockpit-3d .twin-hero-card {
   padding: 6px 8px;
   gap: 4px;

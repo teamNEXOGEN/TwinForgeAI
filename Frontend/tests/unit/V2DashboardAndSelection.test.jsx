@@ -133,6 +133,9 @@ describe('API v2 Dashboard, 9-component tiles, 9-signal heatmap & shared selecti
     render(<Harness />);
 
     await waitFor(() => expect(screen.getAllByTestId(/^tile-/)).toHaveLength(9));
+    const hero3d = screen.getByTestId('cockpit-hero-3d');
+    const tilesCard = screen.getByTestId('component-tiles-card');
+    expect(Boolean(hero3d.compareDocumentPosition(tilesCard) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
     expect(screen.getByTestId('signals-table').querySelectorAll('tbody tr')).toHaveLength(9);
     expect(screen.getByTestId('causal-graph-card')).toHaveTextContent('Causal fault trace (9 nodes)');
 

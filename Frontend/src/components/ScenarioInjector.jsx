@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { api } from '../api.js';
+import { api, getAuthToken, setAuthToken } from '../api.js';
 import { ALL_SCENARIOS, CORE_SCENARIOS, SCENARIO_LABELS } from '../constants.js';
 
 export default function ScenarioInjector({
@@ -11,6 +11,9 @@ export default function ScenarioInjector({
 }) {
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
+  const [needsToken, setNeedsToken] = useState(false);
+  const [pendingScenario, setPendingScenario] = useState(null);
+  const [tokenInput, setTokenInput] = useState(() => getAuthToken());
   const [showAll, setShowAll] = useState(() => allowExtended);
   const [severity, setSeverity] = useState(1.0);
   const [onsetOffsetH, setOnsetOffsetH] = useState(0);
@@ -24,6 +27,7 @@ export default function ScenarioInjector({
   const inject = async (s) => {
     setBusy(s);
     setError(null);
+    setNeedsToken(false);
     try {
       const hasCustomParams = severity !== 1.0 || onsetOffsetH !== 0 || String(seed).trim() !== '';
       if (hasCustomParams) {
@@ -35,12 +39,26 @@ export default function ScenarioInjector({
       } else {
         await api.injectScenario(s);
       }
+      setPendingScenario(null);
       onInjected?.(s);
     } catch (e) {
       setError(e.message);
+      if (e?.status === 401 || /operator token needed/i.test(String(e?.message || ''))) {
+        setNeedsToken(true);
+        setPendingScenario(s);
+      }
     } finally {
       setBusy(null);
     }
+  };
+
+  const applyTokenAndRetry = async (candidateToken) => {
+    const clean = String(candidateToken || '').trim();
+    if (!clean) return;
+    setAuthToken(clean);
+    setTokenInput(clean);
+    const target = pendingScenario || current || 'bearing_wear';
+    await inject(target);
   };
 
   return (
@@ -117,7 +135,45 @@ export default function ScenarioInjector({
           </button>
         ))}
       </div>
-      {error && <div className="alert critical" role="alert" style={{ marginTop: 8 }}>{error}</div>}
+      {error && (
+        <div className="alert critical" role="alert" style={{ marginTop: 8, display: 'grid', gap: 6 }}>
+          <div>{error}</div>
+          {needsToken && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }} data-testid="injector-token-unlock">
+              <input
+                type="password"
+                aria-label="Operator bearer token"
+                className="input-text"
+                style={{ flex: '1 1 160px', minInlineSize: 0 }}
+                placeholder="Enter operator token (dev: twinforge-operator-dev)"
+                value={tokenInput}
+                onChange={(e) => setTokenInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') applyTokenAndRetry(tokenInput);
+                }}
+              />
+              <button
+                type="button"
+                className="btn primary"
+                disabled={busy !== null || !String(tokenInput).trim()}
+                onClick={() => applyTokenAndRetry(tokenInput)}
+                data-testid="injector-unlock-retry-btn"
+              >
+                Unlock &amp; Retry
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={busy !== null}
+                onClick={() => applyTokenAndRetry('twinforge-operator-dev')}
+                data-testid="injector-dev-token-btn"
+              >
+                Use Dev Token
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
