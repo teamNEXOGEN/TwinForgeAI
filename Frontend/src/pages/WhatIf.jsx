@@ -168,7 +168,16 @@ export default function WhatIf() {
                 <span className="muted" style={{ fontSize: '0.78rem' }}>{pinned.length}/4 scenarios pinned</span>
               </div>
 
-              <div style={{ marginTop: 12 }}><strong>Recommendation:</strong> {result.recommendation}</div>
+              <div style={{ marginTop: 12, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span><strong>Recommendation:</strong> {result.recommendation}</span>
+                {result.act_by_hours !== null && result.act_by_hours !== undefined && (
+                  <span className="badge warning mono" data-testid="whatif-act-by">
+                    {result.act_by_hours <= 0
+                      ? 'Act now (0h)'
+                      : `Act within ${Number.isInteger(Number(result.act_by_hours)) ? Number(result.act_by_hours) : Number(result.act_by_hours).toFixed(1)} h`}
+                  </span>
+                )}
+              </div>
               <div className="muted" style={{ marginTop: 8 }}>
                 Main factors: {(result.factors || []).map((f) => `${f.name} (${f.weight >= 0 ? '+' : ''}${f.weight})`).join(' · ')}
               </div>

@@ -65,7 +65,7 @@ export default function WorkOrderDrawer({ open, onClose, triggerRefresh = 0 }) {
                 #{wo.id} · {wo.action}
               </div>
               <div className="muted mono" style={{ fontSize: '0.76rem' }}>
-                {wo.component || 'pump'} · priority {wo.priority} · due {wo.due_in_hours}h · {formatTime(wo.created_ts)}
+                {wo.component || 'pump'} · priority {wo.priority} · {wo.due_in_hours != null ? `due ${Number.isInteger(Number(wo.due_in_hours)) ? Number(wo.due_in_hours) : Number(wo.due_in_hours).toFixed(1)}h` : 'inspect (no deadline)'} · {formatTime(wo.created_ts)}
               </div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

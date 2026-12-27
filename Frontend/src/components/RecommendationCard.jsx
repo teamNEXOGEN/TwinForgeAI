@@ -1,9 +1,15 @@
 import { useState } from 'react';
 import ApprovalButtons from './ApprovalButtons.jsx';
 import { api } from '../api.js';
-import { formatHours, formatPercent, formatTime } from '../utils/format.js';
+import { formatPercent, formatTime } from '../utils/format.js';
 import { downloadFile } from '../utils/report.js';
 import { COMPONENT_META_V2 } from '../utils/v2Adapter.js';
+
+function formatDeadlineVal(h) {
+  const n = Number(h);
+  if (!Number.isFinite(n)) return '0';
+  return Number.isInteger(n) ? String(n) : n.toFixed(1);
+}
 
 export default function RecommendationCard({
   recommendation,
@@ -36,7 +42,13 @@ export default function RecommendationCard({
   const activeWo = wo || r.work_order || null;
   const topFactors = Array.isArray(r.top_factors) ? r.top_factors.slice(0, 3) : [];
   const maxFactor = Math.max(1, ...topFactors.map((f) => Math.abs(Number(f.value || 0))));
-  const actByH = r.act_by_hours ?? r.optimal_repair_at_h ?? null;
+  const hasExplicitActBy = Object.prototype.hasOwnProperty.call(r, 'act_by_hours');
+  const actByH = hasExplicitActBy ? r.act_by_hours : (r.optimal_repair_at_h ?? null);
+  const showOptimalWindow =
+    r.optimal_repair_at_h !== null &&
+    r.optimal_repair_at_h !== undefined &&
+    r.urgency !== 'normal' &&
+    !(hasExplicitActBy && actByH === null);
 
   const createWo = async () => {
     setWoBusy(true);
@@ -89,7 +101,7 @@ export default function RecommendationCard({
         <div style={{ fontSize: 15, fontWeight: 600 }} data-testid="rec-action">{r.action}</div>
         {actByH !== null && r.urgency !== 'normal' && (
           <span className="badge warning mono" data-testid="act-by-countdown">
-            {actByH <= 0 ? 'Act immediately (0h)' : `Act within ${formatHours(actByH)}`}
+            {actByH <= 0 ? 'Act now (0h)' : `Act within ${formatDeadlineVal(actByH)} h`}
           </span>
         )}
       </div>
@@ -103,7 +115,7 @@ export default function RecommendationCard({
       <div className="muted" style={{ marginBottom: 8, fontSize: '0.78rem' }} data-testid="optimizer-summary">
         Confidence {formatPercent(r.confidence)}
         {r.cost_if_ignored_usd ? ` · Cost if ignored $${r.cost_if_ignored_usd.toLocaleString()}` : ''}
-        {r.optimal_repair_at_h !== null && r.optimal_repair_at_h !== undefined && r.urgency !== 'normal'
+        {showOptimalWindow
           ? ` · Optimal window: ${r.optimal_repair_at_h}h${r.expected_cost_usd != null ? ` ($${r.expected_cost_usd.toLocaleString()})` : ''}`
           : ''}
       </div>
@@ -144,7 +156,7 @@ export default function RecommendationCard({
               WO #{activeWo.id}: {activeWo.status}
             </span>
             <span className="muted">
-              {activeWo.component || 'pump'} · due in {activeWo.due_in_hours ?? 0}h
+              {activeWo.component || 'pump'} · {activeWo.due_in_hours != null ? (activeWo.due_in_hours <= 0 ? 'due in 0h (act now)' : `due in ${formatDeadlineVal(activeWo.due_in_hours)}h`) : 'inspect (no deadline)'}
             </span>
           </div>
         )}

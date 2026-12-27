@@ -48,3 +48,63 @@ it('shows waiting state', () => {
   render(<RecommendationCard recommendation={null} />);
   expect(screen.getByText(/Waiting/)).toBeInTheDocument();
 });
+
+it('shows matching title, badge, and work-order deadline for active, immediate, and null-RUL inspect recommendations', () => {
+  const { rerender } = render(
+    <RecommendationCard
+      recommendation={{
+        action: 'Schedule bearing maintenance within 16h',
+        urgency: 'warning',
+        component: 'bearing',
+        confidence: 0.9,
+        explanation: ['RUL tightening'],
+        optimal_repair_at_h: 20,
+        act_by_hours: 16,
+        work_order: { id: 10, status: 'open', component: 'bearing', due_in_hours: 16 },
+      }}
+      onDecide={() => {}}
+    />,
+  );
+  expect(screen.getByTestId('rec-action')).toHaveTextContent('within 16h');
+  expect(screen.getByTestId('act-by-countdown')).toHaveTextContent('Act within 16 h');
+  expect(screen.getByTestId('work-order-created')).toHaveTextContent('due in 16h');
+
+  rerender(
+    <RecommendationCard
+      recommendation={{
+        action: 'Act now — schedule bearing replacement immediately',
+        urgency: 'critical',
+        component: 'bearing',
+        confidence: 0.95,
+        explanation: ['RUL <= safety margin'],
+        optimal_repair_at_h: 0,
+        act_by_hours: 0,
+        work_order: { id: 11, status: 'open', component: 'bearing', due_in_hours: 0 },
+      }}
+      onDecide={() => {}}
+    />,
+  );
+  expect(screen.getByTestId('rec-action')).toHaveTextContent(/Act now/);
+  expect(screen.getByTestId('act-by-countdown')).toHaveTextContent('Act now (0h)');
+  expect(screen.getByTestId('work-order-created')).toHaveTextContent('due in 0h');
+
+  rerender(
+    <RecommendationCard
+      recommendation={{
+        action: 'Inspect bearing',
+        urgency: 'warning',
+        component: 'bearing',
+        confidence: 0.8,
+        explanation: ['RUL unavailable'],
+        optimal_repair_at_h: 12,
+        act_by_hours: null,
+        work_order: { id: 12, status: 'open', component: 'bearing', due_in_hours: null },
+      }}
+      onDecide={() => {}}
+    />,
+  );
+  expect(screen.getByTestId('rec-action')).toHaveTextContent('Inspect bearing');
+  expect(screen.queryByTestId('act-by-countdown')).not.toBeInTheDocument();
+  expect(screen.getByTestId('optimizer-summary')).not.toHaveTextContent('Optimal window:');
+  expect(screen.getByTestId('work-order-created')).toHaveTextContent('inspect (no deadline)');
+});

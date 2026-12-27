@@ -26,6 +26,7 @@ export default function ScenarioCompare({ runs = [], onRemove, onClear }) {
       deltaDt: Number((r.result.downtime_hours - base.downtime_hours).toFixed(1)),
       deltaCost: r.result.cost_usd - base.cost_usd,
       recommendation: r.recommendation,
+      actByHours: r.act_by_hours ?? null,
     })),
   ];
   const chart = rows.map((r, i) => ({ name: i === 0 ? 'Baseline' : `#${i}`, risk: r.result.risk }));
@@ -68,7 +69,14 @@ export default function ScenarioCompare({ runs = [], onRemove, onClear }) {
                     <span className="muted"> ({r.deltaCost >= 0 ? `+$${r.deltaCost.toLocaleString()}` : `-$${Math.abs(r.deltaCost).toLocaleString()}`})</span>
                   )}
                 </td>
-                <td className="muted" data-label="Action">{r.recommendation || '–'}</td>
+                <td className="muted" data-label="Action">
+                  <span>{r.recommendation || '–'}</span>
+                  {r.actByHours !== null && r.actByHours !== undefined && (
+                    <span className="badge warning mono" style={{ marginLeft: 6 }}>
+                      {r.actByHours <= 0 ? '0h' : `${Number.isInteger(Number(r.actByHours)) ? Number(r.actByHours) : Number(r.actByHours).toFixed(1)}h`}
+                    </span>
+                  )}
+                </td>
                 <td>
                   {r.id !== 'baseline' && (
                     <button type="button" className="btn" aria-label={`Remove ${r.label}`} onClick={() => onRemove(r.id)}>
