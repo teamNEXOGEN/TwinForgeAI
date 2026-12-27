@@ -142,4 +142,6 @@ export const api = {
     }),
   getApprovalAudit: () => request('/api/approval/audit'),
   switchEngine: (mode) => post('/api/admin/engine', { mode }),
+  getCalibration: () => request('/api/calibration'),
+  calibrate: (body = {}) => post('/api/calibrate', body),
 };

@@ -165,6 +165,23 @@ export function Header({
         : 'Connecting';
   const engineTone = isFallback ? 'critical' : (engineMode ? 'ok' : 'warning');
 
+  const calMeta = state?.calibration || healthMeta?.calibration || null;
+  const isCalibrated = Boolean(state?.calibrated ?? calMeta?.calibrated ?? healthMeta?.calibrated);
+  const outsideEnvelope = Boolean(state?.outside_calibrated_envelope);
+  const envelopeWarnings = Array.isArray(state?.envelope_warnings) ? state.envelope_warnings : [];
+  const calHoverTitle = calMeta
+    ? [
+        calMeta.calibrated_at ? `Calibrated: ${calMeta.calibrated_at}` : null,
+        calMeta.sample_count ? `Samples: ${calMeta.sample_count}` : null,
+        Array.isArray(calMeta.load_range)
+          ? `Load range: ${Number(calMeta.load_range[0]).toFixed(1)}–${Number(calMeta.load_range[1]).toFixed(1)}%`
+          : null,
+        Array.isArray(calMeta.ambient_range)
+          ? `Ambient range: ${Number(calMeta.ambient_range[0]).toFixed(1)}–${Number(calMeta.ambient_range[1]).toFixed(1)} °C`
+          : null,
+      ].filter(Boolean).join('\n')
+    : 'Asset baseline calibration status';
+
   return (
     <header className="header tf-scan-grid">
       <div className="header-top-row">
@@ -295,6 +312,26 @@ export function Header({
           <span className={`status-chip ${sensorFeedTone}`} data-testid="global-sensor-badge">
             <StatusIcon kind={sensorFeedTone} />
             <span>{sensorFeedLabel}</span>
+          </span>
+        )}
+
+        <span
+          className={`status-chip ${isCalibrated ? 'ok' : 'warning'}`}
+          data-testid="calibration-badge"
+          title={calHoverTitle || undefined}
+        >
+          <StatusIcon kind={isCalibrated ? 'ok' : 'warning'} />
+          <span>{isCalibrated ? 'Calibrated' : 'Not calibrated'}</span>
+        </span>
+
+        {outsideEnvelope && (
+          <span
+            className="status-chip critical"
+            data-testid="outside-envelope-badge"
+            title={envelopeWarnings.join('\n') || 'Live load or ambient temperature is outside the calibrated operating envelope'}
+          >
+            <StatusIcon kind="critical" />
+            <span>Outside calibrated envelope</span>
           </span>
         )}
 

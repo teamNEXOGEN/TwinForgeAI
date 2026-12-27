@@ -80,6 +80,8 @@ export default function Evaluation() {
   const histSourceLabel = wsLat.count > 0 ? 'Ingest -> WebSocket Push (ms)' : 'Engine Cycle Step (ms)';
   const ood = benchmark?.ood_evaluation;
   const oodRegimes = ood?.per_regime ? Object.entries(ood.per_regime) : [];
+  const oodCalRegimes = ood?.calibrated_per_regime ? Object.entries(ood.calibrated_per_regime) : [];
+  const oodContamRows = Array.isArray(ood?.calibration_contamination) ? ood.calibration_contamination : [];
   const pubBearing = benchmark?.public_bearing;
 
   const fmtCi = (ci, isPct = false, suffix = '') => {
@@ -397,6 +399,92 @@ export default function Evaluation() {
               </tbody>
             </table>
           </div>
+
+          {oodCalRegimes.length > 0 && (
+            <div style={{ marginTop: 14 }} data-testid="ood-calibrated-section">
+              <div className="muted mono" style={{ marginBottom: 6, fontSize: '0.82rem' }}>
+                Healthy-Window Calibrated OOD (separate calibration &amp; test seeds · {ood.faults_covered ?? 9} faults · {ood.seeds_per_regime ?? 20} seeds/regime)
+              </div>
+              <div tabIndex={0} role="region" aria-label="Calibrated out-of-distribution robustness metrics with bootstrap CIs" className="table-wrapper">
+                <table className="compare-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">OOD Regime (Calibrated)</th>
+                      <th scope="col">Healthy FAR [95% CI]</th>
+                      <th scope="col">Precision [95% CI]</th>
+                      <th scope="col">Recall [95% CI]</th>
+                      <th scope="col">Delay (min) [95% CI]</th>
+                      <th scope="col">RUL MAE [95% CI]</th>
+                      <th scope="col">90% Cov [95% CI]</th>
+                      <th scope="col">Localization [95% CI]</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {oodCalRegimes.map(([reg, row]) => (
+                      <tr key={`cal-${reg}`}>
+                        <th scope="row" className="mono">{reg}</th>
+                        <td className="mono">{fmtCi(row.healthy_false_alarm_rate, true)}</td>
+                        <td className="mono">{fmtCi(row.precision, true)}</td>
+                        <td className="mono">{fmtCi(row.recall, true)}</td>
+                        <td className="mono">{fmtCi(row.delay_min, false, 'm')}</td>
+                        <td className="mono">{fmtCi(row.rul_mae_h, false, 'h')}</td>
+                        <td className="mono">{fmtCi(row.rul_coverage, true)}</td>
+                        <td className="mono">{fmtCi(row.localization_accuracy, true)}</td>
+                      </tr>
+                    ))}
+                    {ood.calibrated_overall && (
+                      <tr>
+                        <th scope="row">Overall OOD (Calibrated)</th>
+                        <td className="mono"><strong>{fmtCi(ood.calibrated_overall.healthy_false_alarm_rate, true)}</strong></td>
+                        <td className="mono"><strong>{fmtCi(ood.calibrated_overall.precision, true)}</strong></td>
+                        <td className="mono"><strong>{fmtCi(ood.calibrated_overall.recall, true)}</strong></td>
+                        <td className="mono"><strong>{fmtCi(ood.calibrated_overall.delay_min, false, 'm')}</strong></td>
+                        <td className="mono"><strong>{fmtCi(ood.calibrated_overall.rul_mae_h, false, 'h')}</strong></td>
+                        <td className="mono"><strong>{fmtCi(ood.calibrated_overall.rul_coverage, true)}</strong></td>
+                        <td className="mono"><strong>{fmtCi(ood.calibrated_overall.localization_accuracy, true)}</strong></td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {oodContamRows.length > 0 && (
+            <div style={{ marginTop: 14 }} data-testid="ood-calibration-contamination-section">
+              <div className="muted mono" style={{ marginBottom: 6, fontSize: '0.82rem' }}>
+                Calibration Under Contamination (fault or sensor fault/bias already present in calibration window)
+              </div>
+              <div tabIndex={0} role="region" aria-label="Calibration contamination behavior" className="table-wrapper">
+                <table className="compare-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Condition</th>
+                      <th scope="col">Guard Decision</th>
+                      <th scope="col">Guard Reason</th>
+                      <th scope="col">If Forced · Recall</th>
+                      <th scope="col">If Forced · Healthy FAR</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {oodContamRows.map((c) => (
+                      <tr key={c.condition}>
+                        <th scope="row" className="mono">{c.condition}</th>
+                        <td>
+                          <span className={`badge ${c.refused ? 'ok' : 'warning'}`}>
+                            {c.refused ? 'REFUSED' : 'ACCEPTED'}
+                          </span>
+                        </td>
+                        <td style={{ fontSize: '0.82rem' }}>{c.reason || '–'}</td>
+                        <td className="mono">{c.forced_recall != null ? `${(c.forced_recall * 100).toFixed(1)}%` : '–'}</td>
+                        <td className="mono">{c.forced_healthy_far != null ? `${(c.forced_healthy_far * 100).toFixed(1)}%` : '–'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

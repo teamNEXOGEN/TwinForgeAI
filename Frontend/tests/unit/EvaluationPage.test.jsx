@@ -85,6 +85,29 @@ describe('Evaluation Evidence page', () => {
           rul_coverage: { mean: 0.76, ci95_low: 0.65, ci95_high: 0.86, n: 30 },
           localization_accuracy: { mean: 0.83, ci95_low: 0.7, ci95_high: 0.96, n: 30 },
         },
+        calibrated_per_regime: {
+          noise_x15: {
+            healthy_false_alarm_rate: { mean: 0.0, ci95_low: 0.0, ci95_high: 0.0, n: 20 },
+            precision: { mean: 0.995, ci95_low: 0.98, ci95_high: 1.0, n: 20 },
+            recall: { mean: 0.96, ci95_low: 0.92, ci95_high: 0.99, n: 20 },
+            delay_min: { mean: 72.0, ci95_low: 45.0, ci95_high: 105.0, n: 20 },
+            rul_mae_h: { mean: 2.1, ci95_low: 1.5, ci95_high: 2.8, n: 20 },
+            rul_coverage: { mean: 0.92, ci95_low: 0.85, ci95_high: 0.98, n: 20 },
+            localization_accuracy: { mean: 0.95, ci95_low: 0.85, ci95_high: 1.0, n: 20 },
+          },
+        },
+        calibrated_overall: {
+          healthy_false_alarm_rate: { mean: 0.002, ci95_low: 0.0, ci95_high: 0.01, n: 120 },
+          precision: { mean: 0.985, ci95_low: 0.96, ci95_high: 1.0, n: 120 },
+          recall: { mean: 0.95, ci95_low: 0.92, ci95_high: 0.98, n: 120 },
+          delay_min: { mean: 80.0, ci95_low: 60.0, ci95_high: 102.0, n: 120 },
+          rul_mae_h: { mean: 2.4, ci95_low: 1.9, ci95_high: 3.0, n: 120 },
+          rul_coverage: { mean: 0.9, ci95_low: 0.84, ci95_high: 0.95, n: 120 },
+          localization_accuracy: { mean: 0.92, ci95_low: 0.86, ci95_high: 0.97, n: 120 },
+        },
+        calibration_contamination: [
+          { condition: 'active_fault_bearing_wear', refused: true, reason: 'Refusing calibration: non-stationary trend detected', forced_recall: 0.42, forced_healthy_far: 0.0 },
+        ],
       },
       public_bearing: {
         available: true,
@@ -136,6 +159,8 @@ describe('Evaluation Evidence page', () => {
     expect(screen.getByTestId('stress-badge-S1')).toHaveTextContent('PASS');
     expect(screen.getByTestId('latency-histogram-card')).toHaveTextContent('Live Ingest -> WS Push');
     expect(screen.getByTestId('ood-evaluation-card')).toHaveTextContent('noise_x15');
+    expect(screen.getByTestId('ood-calibrated-section')).toHaveTextContent('Overall OOD (Calibrated)');
+    expect(screen.getByTestId('ood-calibration-contamination-section')).toHaveTextContent('REFUSED');
     expect(screen.getByTestId('public-bearing-card')).toHaveTextContent('NASA IMS Bearing Run-to-Failure');
     expect(screen.getByTestId('public-bearing-limitations')).toHaveTextContent('missing thermal/flow channels');
     expect(screen.queryByText(/Centrifugal Pump Scenario Verification Matrix/i)).not.toBeInTheDocument();

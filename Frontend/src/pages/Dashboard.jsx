@@ -71,6 +71,24 @@ export function Dashboard({ presentationMode = false } = {}) {
   const [woDrawerOpen, setWoDrawerOpen] = useState(false);
   const [woRefresh, setWoRefresh] = useState(0);
   const [rightTab, setRightTab] = useState('controls');
+  const [calBusy, setCalBusy] = useState(false);
+  const [calFeedback, setCalFeedback] = useState(null);
+
+  const handleCalibrate = async () => {
+    setCalBusy(true);
+    setCalFeedback(null);
+    try {
+      const res = await api.calibrate({});
+      const loadStr = Array.isArray(res?.load_range)
+        ? `${Number(res.load_range[0]).toFixed(1)}–${Number(res.load_range[1]).toFixed(1)}% load`
+        : 'calibrated envelope';
+      setCalFeedback({ ok: true, message: `Calibrated on ${res?.sample_count ?? '–'} samples (${loadStr}).` });
+    } catch (e) {
+      setCalFeedback({ ok: false, message: e?.message || 'Calibration refused.' });
+    } finally {
+      setCalBusy(false);
+    }
+  };
 
   useEffect(() => {
     api.getFailureModes(true).then(setModes).catch(() => {});
@@ -328,6 +346,61 @@ export function Dashboard({ presentationMode = false } = {}) {
                 <div style={{ display: 'grid', gap: 8 }}>
                   <ReplayControls playing={state.playing} speed={state.speed} />
                   <ScenarioInjector current={state.scenario} />
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      paddingTop: 6,
+                      borderTop: '1px solid var(--border-subtle, rgba(148,163,184,0.18))',
+                    }}
+                    data-testid="calibration-control-row"
+                  >
+                    <div className="muted" style={{ fontSize: '0.8rem' }}>
+                      {state.calibrated && state.calibration ? (
+                        <span>
+                          Calibrated · {state.calibration.sample_count} samples
+                          {Array.isArray(state.calibration.load_range)
+                            ? ` · load ${Number(state.calibration.load_range[0]).toFixed(0)}–${Number(state.calibration.load_range[1]).toFixed(0)}%`
+                            : ''}
+                          {Array.isArray(state.calibration.ambient_range)
+                            ? ` · amb ${Number(state.calibration.ambient_range[0]).toFixed(0)}–${Number(state.calibration.ambient_range[1]).toFixed(0)} °C`
+                            : ''}
+                        </span>
+                      ) : (
+                        <span>Asset baseline: Not calibrated (using offline reference)</span>
+                      )}
+                      {state.outside_calibrated_envelope && (
+                        <div className="warning" style={{ marginTop: 2 }} data-testid="dashboard-outside-envelope-note">
+                          Outside calibrated envelope
+                          {Array.isArray(state.envelope_warnings) && state.envelope_warnings.length > 0
+                            ? `: ${state.envelope_warnings.join('; ')}`
+                            : ''}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={handleCalibrate}
+                      disabled={calBusy}
+                      data-testid="calibrate-asset-btn"
+                    >
+                      {calBusy ? 'Calibrating…' : 'Calibrate Asset'}
+                    </button>
+                  </div>
+                  {calFeedback && (
+                    <div
+                      className={`alert ${calFeedback.ok ? 'normal' : 'warning'}`}
+                      role="status"
+                      style={{ margin: 0, padding: '6px 10px', fontSize: '0.82rem' }}
+                      data-testid="calibrate-feedback"
+                    >
+                      {calFeedback.message}
+                    </div>
+                  )}
                 </div>
               )}
               {rightTab === 'hydraulics' && (

@@ -136,4 +136,45 @@ describe('Engine & Model Header Badge + Fallback Red Banner + Stale Guard', () =
     expect(screen.getByTestId('ws-pill')).toHaveTextContent('Reconnecting');
     expect(screen.getByTestId('fallback-engine-banner')).toHaveClass('banner', 'fallback');
   });
+
+  it('shows Not calibrated, Calibrated, and Outside calibrated envelope badges in header', () => {
+    useTwin.mockReturnValue({
+      state: { ...healthyAiMlState, calibrated: false, outside_calibrated_envelope: false },
+      wsStatus: 'open',
+      stale: false,
+    });
+    const { rerender } = render(
+      <MemoryRouter>
+        <Header />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId('calibration-badge')).toHaveTextContent('Not calibrated');
+    expect(screen.queryByTestId('outside-envelope-badge')).not.toBeInTheDocument();
+
+    useTwin.mockReturnValue({
+      state: {
+        ...healthyAiMlState,
+        calibrated: true,
+        calibration: {
+          calibrated: true,
+          calibrated_at: '2027-01-01T00:12:00+00:00',
+          sample_count: 1440,
+          load_range: [45.0, 95.0],
+          ambient_range: [20.0, 36.0],
+        },
+        outside_calibrated_envelope: true,
+        envelope_warnings: ['load=112.0 outside calibrated range [45.0, 95.0]'],
+      },
+      wsStatus: 'open',
+      stale: false,
+    });
+    rerender(
+      <MemoryRouter>
+        <Header />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId('calibration-badge')).toHaveTextContent('Calibrated');
+    expect(screen.getByTestId('calibration-badge').getAttribute('title')).toContain('Samples: 1440');
+    expect(screen.getByTestId('outside-envelope-badge')).toHaveTextContent('Outside calibrated envelope');
+  });
 });
