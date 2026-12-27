@@ -90,6 +90,7 @@ class WhatIfResponse(BaseModel):
     downtime_avoided_h: float = 0.0
     net_savings_usd: int = 0
     recommendation: str
+    act_by_hours: Optional[float] = None
     factors: list[WhatIfFactor]
     trajectory: list[TrajectoryPoint]
     sensitivity_band: Optional[SensitivityBand] = None

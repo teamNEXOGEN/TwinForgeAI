@@ -744,33 +744,91 @@ class SimulatedEngine:
 
     # ---- decisions & analysis ------------------------------------------------------
     def recommendation(self) -> dict:
+        from twinforge.decide import DEFAULT_SAFETY_MARGIN_H, optimize_maintenance_timing, resolve_action_and_deadline  # type: ignore
+
         s = self._current
         if s.get("pump_state") == "tripped" and s.get("trip"):
             return tripped_recommendation(s, self.costs["failure_usd"])
         dx = s["diagnosis"]
         comp = dx["component"] if dx and not dx["sensor_fault"] else None
         c = self.costs
-        if dx and dx["sensor_fault"] and s["status"] == "normal":
-            sensor = dx["label"].split("Sensor fault: ")[-1]
-            return {"action": f"Inspect and recalibrate: {sensor} (the pump itself is healthy)", "urgency": "warning", "component": None, "confidence": dx["confidence"],
-                    "explanation": [f"Diagnosis: {dx['label']}", *dx["evidence"], "Pump health estimate excludes this sensor until it is repaired."], "cost_if_ignored_usd": 0}
+        is_sensor_fault = bool(dx and dx["sensor_fault"] and s["status"] == "normal")
+        sensor = dx["label"].split("Sensor fault: ")[-1] if is_sensor_fault else None
+        if is_sensor_fault:
+            resolved = resolve_action_and_deadline(
+                component_status="sensor_fault",
+                rul_low_h=None,
+                failure_risk=0.0,
+                optimal_repair_at_h=None,
+                component=comp or "pump",
+                safety_margin_h=float(c.get("safety_margin_h", DEFAULT_SAFETY_MARGIN_H)),
+                warning_risk=self.thr["warning_risk"],
+                critical_risk=self.thr["critical_risk"],
+                sensor_fault=True,
+                sensor_label=sensor,
+            )
+            return {
+                "action": resolved["action"],
+                "urgency": resolved["urgency"],
+                "component": None,
+                "confidence": dx["confidence"],
+                "explanation": [f"Diagnosis: {dx['label']}", *dx["evidence"], "Pump health estimate excludes this sensor until it is repaired."],
+                "cost_if_ignored_usd": 0,
+                "act_by_hours": resolved["deadline_hours"],
+            }
         target = comp or "pump"
-        if s["status"] == "critical":
-            action = f"Stop and service {target} now"
-        elif s["status"] == "warning":
-            action = f"Schedule {target} maintenance within 72h"
-        else:
-            action = "Continue normal operation"
+        rul_p10 = s["rul_hours"].get("p10")
         rul_p50 = s["rul_hours"].get("p50")
+        rul_p90 = s["rul_hours"].get("p90")
+        opt_h: Optional[int] = None
+        if rul_p50 is not None:
+            opt = optimize_maintenance_timing(
+                current_index=max(0.0, 1.0 - float(s.get("health_score", 1.0))),
+                rate_per_h=None,
+                maintenance_cfg={
+                    "repair_cost": float(c.get("planned_maintenance_usd", 4200)),
+                    "failure_cost": float(c.get("failure_usd", 18000)),
+                    "lead_time_h": 12.0,
+                },
+                horizon_h=72,
+                downtime_planned_h=float(c.get("planned_downtime_hours", 6.0)),
+                downtime_failure_h=float(c.get("failure_downtime_hours", 48.0)),
+                rul_h=rul_p50,
+                rul_low_h=rul_p10,
+                rul_high_h=rul_p90,
+                risk_in_horizon=s.get("risk"),
+                rul_reason=s.get("rul_reason"),
+            )
+            if opt.get("optimal_repair_at_h") is not None:
+                opt_h = int(opt["optimal_repair_at_h"])
+
+        resolved = resolve_action_and_deadline(
+            component_status=s["status"],
+            rul_low_h=rul_p10,
+            failure_risk=s.get("risk"),
+            optimal_repair_at_h=opt_h,
+            component=target,
+            safety_margin_h=float(c.get("safety_margin_h", DEFAULT_SAFETY_MARGIN_H)),
+            warning_risk=self.thr["warning_risk"],
+            critical_risk=self.thr["critical_risk"],
+        )
         rul_line = (
-            f"Estimated RUL {rul_p50} h (P10 {s['rul_hours']['p10']}, P90 {s['rul_hours']['p90']})"
+            f"Estimated RUL {rul_p50} h (P10 {rul_p10}, P90 {rul_p90})"
             if rul_p50 is not None
             else f"RUL unavailable ({s.get('rul_reason') or 'no_trend'}: no valid degradation trend)"
         )
         expl = [f"Diagnosis: {dx['label']}", *dx["evidence"], rul_line,
                 f"Failure risk {s['risk']:.0%}"] if dx and s["status"] != "normal" else ["All signals within load-conditioned expectation."]
-        return {"action": action, "urgency": s["status"], "component": comp, "confidence": dx["confidence"] if dx else 0.9, "explanation": expl,
-                "cost_if_ignored_usd": int(round(s["risk"] * c["failure_usd"])) if s["status"] != "normal" else 0}
+        return {
+            "action": resolved["action"],
+            "urgency": resolved["urgency"],
+            "component": comp,
+            "confidence": dx["confidence"] if dx else 0.9,
+            "explanation": expl,
+            "cost_if_ignored_usd": int(round(s["risk"] * c["failure_usd"])) if resolved["urgency"] != "normal" else 0,
+            "optimal_repair_at_h": opt_h if rul_p10 is not None else None,
+            "act_by_hours": resolved["deadline_hours"],
+        }
 
     def _expected_cost(self, risk: float) -> tuple[float, float]:
         c = self.costs
@@ -846,6 +904,7 @@ class SimulatedEngine:
                 "downtime_avoided_h": sim["downtime_avoided_h"],
                 "net_savings_usd": sim["net_savings_usd"],
                 "recommendation": sim["recommendation"],
+                "act_by_hours": sim.get("act_by_hours"),
                 "factors": sim["factors"],
                 "trajectory": sim["trajectory"],
                 "sensitivity_band": sim["sensitivity_band"],
@@ -908,10 +967,23 @@ class SimulatedEngine:
             traj.append({"day": d, "baseline_risk": b_r, "scenario_risk": s_r})
         comp = (s["diagnosis"] or {}).get("component") or component or "pump"
         crit, warn = self.thr["critical_risk"], self.thr["warning_risk"]
-        if sensor_fault != "none" and risk1 < crit:
-            rec = f"Validate {sensor_fault} sensor telemetry and schedule {comp} inspection"
-        else:
-            rec = f"Schedule {comp} replacement immediately" if risk1 >= crit else f"Schedule {comp} maintenance within 72 hours" if risk1 >= warn else "Continue monitoring"
+        from twinforge.decide import DEFAULT_SAFETY_MARGIN_H, resolve_action_and_deadline  # type: ignore
+
+        cf_status = "critical" if risk1 >= crit else ("warning" if risk1 >= warn else "normal")
+        resolved_cf = resolve_action_and_deadline(
+            component_status=cf_status,
+            rul_low_h=rul1 * 0.8 if rul1 is not None else None,
+            failure_risk=risk1,
+            optimal_repair_at_h=repair_at_h,
+            component=comp,
+            safety_margin_h=float(self.costs.get("safety_margin_h", DEFAULT_SAFETY_MARGIN_H)),
+            warning_risk=warn,
+            critical_risk=crit,
+            sensor_fault=(sensor_fault != "none" and risk1 < crit),
+            sensor_label=f"{sensor_fault} channel on {comp}" if sensor_fault != "none" else None,
+        )
+        rec = resolved_cf["action"]
+        act_by_h_cf = resolved_cf["deadline_hours"]
         res_packed = pack(rul1, risk1)
         dt_avoided = round(max(0.0, self.costs["failure_downtime_hours"] - res_packed["downtime_hours"]), 1)
         net_savings = int(round(max(0.0, self.costs["failure_usd"] - res_packed["cost_usd"])))
@@ -933,6 +1005,7 @@ class SimulatedEngine:
             "downtime_avoided_h": dt_avoided,
             "net_savings_usd": net_savings,
             "recommendation": rec,
+            "act_by_hours": act_by_h_cf,
             "factors": factors,
             "trajectory": traj,
             "extrapolating": extrap,

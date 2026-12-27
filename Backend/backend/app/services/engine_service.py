@@ -631,6 +631,8 @@ class EngineService:
                 sched_delay_h = float(repair_in_hours)
             elif after_action == "REDUCE_LOAD_AND_REPAIR_NOW":
                 sched_delay_h = 0.0
+            elif rec.get("act_by_hours") is not None:
+                sched_delay_h = float(rec["act_by_hours"])
             elif rec.get("optimal_repair_at_h") is not None:
                 sched_delay_h = float(rec["optimal_repair_at_h"])
             else:
@@ -743,10 +745,18 @@ class EngineService:
         ]
 
     def maintenance_from_recommendation(self) -> Any:
-        rec = self.engine.recommendation()
+        rec = self.recommendation()
         if rec["urgency"] == "normal":
             raise NotFoundError("No maintenance is recommended right now")
-        due = 0.0 if rec["urgency"] == "critical" else 72.0
-        wo = self.repo.add_work_order(rec["component"], rec["action"], "urgent" if rec["urgency"] == "critical" else "high", due, "Created from the twin's recommendation")
+        due = rec.get("act_by_hours")
+        if due is None and rec["urgency"] == "critical" and rec.get("optimal_repair_at_h") is not None:
+            due = 0.0
+        wo = self.repo.add_work_order(
+            rec["component"] or "pump",
+            rec["action"],
+            "urgent" if rec["urgency"] == "critical" else "high",
+            due,
+            "Created from the twin's recommendation",
+        )
         self.repo.add_event("info", f"Work order #{wo.id} created: {wo.action}")
         return wo

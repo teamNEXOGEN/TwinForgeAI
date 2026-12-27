@@ -45,3 +45,4 @@ costs:
   planned_downtime_hours: 6
   failure_usd: 18000
   failure_downtime_hours: 48
+  safety_margin_h: 4.0

@@ -1316,27 +1316,38 @@ class TwinForgeAdapter:
         return state
 
     def recommendation(self) -> dict[str, Any]:
+        from twinforge.decide import DEFAULT_SAFETY_MARGIN_H, resolve_action_and_deadline  # type: ignore
+
         s = self._current
         if s.get("pump_state") == "tripped" and s.get("trip"):
             return tripped_recommendation(s, self.costs["failure_usd"])
         dx = s["diagnosis"]
         comp = dx["component"] if dx and not dx["sensor_fault"] else None
-        if dx and dx["sensor_fault"]:
-            sensor = dx["label"].split("Sensor fault: ")[-1]
+        is_sensor_fault = bool(dx and dx["sensor_fault"])
+        sensor = dx["label"].split("Sensor fault: ")[-1] if is_sensor_fault else None
+        if is_sensor_fault:
+            resolved = resolve_action_and_deadline(
+                component_status="sensor_fault",
+                rul_low_h=None,
+                failure_risk=0.0,
+                optimal_repair_at_h=None,
+                component=comp or "pump",
+                safety_margin_h=float(self.costs.get("safety_margin_h", DEFAULT_SAFETY_MARGIN_H)),
+                warning_risk=self.thr["warning_risk"],
+                critical_risk=self.thr["critical_risk"],
+                sensor_fault=True,
+                sensor_label=sensor,
+            )
             return {
-                "action": f"Inspect and recalibrate: {sensor} (pump hardware healthy)",
-                "urgency": "warning",
+                "action": resolved["action"],
+                "urgency": resolved["urgency"],
                 "component": None,
                 "confidence": dx["confidence"],
                 "explanation": [f"Diagnosis: {dx['label']}", *dx["evidence"]],
                 "cost_if_ignored_usd": 0,
+                "act_by_hours": resolved["deadline_hours"],
             }
         target = comp or "pump"
-        action = (
-            f"Stop and service {target} now"
-            if s["status"] == "critical"
-            else (f"Schedule {target} maintenance within 72h" if s["status"] == "warning" else "Continue normal operation")
-        )
 
         # Invoke AI/ML cost/downtime timing optimizer (`src/twinforge/decide/optimizer.py`).
         target_aiml = str((self.aiml.latest_diagnosis or {}).get("likely_source") or "bearing")
@@ -1372,9 +1383,23 @@ class TwinForgeAdapter:
         exp_cost = int(round(float(opt["expected_cost"]))) if opt.get("expected_cost") is not None else None
         dt_avoided = float(opt["downtime_avoided_h"]) if opt.get("downtime_avoided_h") is not None else None
 
+        rul_p10 = s["rul_hours"].get("p10")
         rul_p50 = s["rul_hours"].get("p50")
+        resolved = resolve_action_and_deadline(
+            component_status=s["status"],
+            rul_low_h=rul_p10,
+            failure_risk=s.get("risk"),
+            optimal_repair_at_h=opt_h,
+            component=target,
+            safety_margin_h=float(self.costs.get("safety_margin_h", DEFAULT_SAFETY_MARGIN_H)),
+            warning_risk=self.thr["warning_risk"],
+            critical_risk=self.thr["critical_risk"],
+        )
+        action = resolved["action"]
+        act_by_h = resolved["deadline_hours"]
+
         rul_line = (
-            f"Estimated RUL {rul_p50} h (P10 {s['rul_hours']['p10']}, P90 {s['rul_hours']['p90']})"
+            f"Estimated RUL {rul_p50} h (P10 {rul_p10}, P90 {s['rul_hours']['p90']})"
             if rul_p50 is not None
             else f"RUL unavailable ({s.get('rul_reason') or 'no_trend'}: no valid degradation trend)"
         )
@@ -1385,7 +1410,7 @@ class TwinForgeAdapter:
                 rul_line,
                 f"Failure risk {s['risk']:.0%}",
                 f"Cost-optimal repair window: within {opt_h}h (expected cost ${exp_cost:,}, {dt_avoided:.1f}h downtime avoided)"
-                if (opt_h is not None and exp_cost is not None and dt_avoided is not None)
+                if (rul_p10 is not None and opt_h is not None and exp_cost is not None and dt_avoided is not None)
                 else "Cost-optimal timing evaluated",
             ]
             if dx and s["status"] != "normal"
@@ -1393,12 +1418,13 @@ class TwinForgeAdapter:
         )
         return {
             "action": action,
-            "urgency": s["status"],
+            "urgency": resolved["urgency"],
             "component": comp,
             "confidence": dx["confidence"] if dx else 0.92,
             "explanation": expl,
-            "cost_if_ignored_usd": int(round(s["risk"] * self.costs["failure_usd"])) if s["status"] != "normal" else 0,
-            "optimal_repair_at_h": opt_h,
+            "cost_if_ignored_usd": int(round(s["risk"] * self.costs["failure_usd"])) if resolved["urgency"] != "normal" else 0,
+            "optimal_repair_at_h": opt_h if rul_p10 is not None else None,
+            "act_by_hours": act_by_h,
             "expected_cost_usd": exp_cost,
             "downtime_avoided_h": dt_avoided,
             "optimizer_assumptions": list(opt.get("assumptions", [])),
@@ -1474,6 +1500,7 @@ class TwinForgeAdapter:
             "downtime_avoided_h": sim["downtime_avoided_h"],
             "net_savings_usd": sim["net_savings_usd"],
             "recommendation": sim["recommendation"],
+            "act_by_hours": sim.get("act_by_hours"),
             "factors": sim["factors"],
             "trajectory": sim["trajectory"],
             "sensitivity_band": sim["sensitivity_band"],

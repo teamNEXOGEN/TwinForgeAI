@@ -31,6 +31,7 @@ class Costs(BaseModel):
     planned_downtime_hours: float = Field(6, ge=0)
     failure_usd: float = Field(18000, ge=0)
     failure_downtime_hours: float = Field(48, ge=0)
+    safety_margin_h: float = Field(4.0, ge=0)
 
 
 class Settings(BaseModel):

@@ -236,16 +236,28 @@ def mark_running(state: dict[str, Any]) -> dict[str, Any]:
 
 
 def tripped_recommendation(state: dict[str, Any], failure_usd: float) -> dict[str, Any]:
+    from twinforge.decide import resolve_action_and_deadline  # type: ignore
+
     meta = TRIPPABLE.get(state.get("scenario", ""), TRIPPABLE["bearing_wear"])
+    resolved = resolve_action_and_deadline(
+        component_status="critical",
+        rul_low_h=0.0,
+        failure_risk=1.0,
+        optimal_repair_at_h=0.0,
+        component=meta["component"],
+    )
     return {
-        "action": meta["action"],
-        "urgency": "critical",
+        "action": resolved["action"],
+        "urgency": resolved["urgency"],
         "component": meta["component"],
         "confidence": 0.97,
         "explanation": [
+            meta["action"],
             f"{'Leak shutdown' if meta.get('kind') == 'shutdown' else 'Protection trip'}: {state['trip']['reason']}",
             "Do NOT restart until the cause has been found and repaired",
             meta["chain"],
         ],
         "cost_if_ignored_usd": int(failure_usd),
+        "optimal_repair_at_h": 0,
+        "act_by_hours": resolved["deadline_hours"],
     }
