@@ -143,6 +143,10 @@ class TwinStateV2(BaseModel):
     signals: list[SignalStateV2]
     diagnosis: Optional[DiagnosisV2] = None
     risk_24h: Risk24hV2
+    calibrated: bool = False
+    calibration: Optional[dict[str, Any]] = None
+    outside_calibrated_envelope: bool = False
+    envelope_warnings: list[str] = []
 
     model_config = {
         "json_schema_extra": {

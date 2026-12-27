@@ -215,6 +215,43 @@ class EngineService:
         v2["speed"] = self.playback.speed
         return v2
 
+    def calibration_status(self) -> dict:
+        fn = getattr(self.engine, "calibration_status", None)
+        if callable(fn):
+            return fn()
+        return {
+            "calibrated": False,
+            "calibrated_at": None,
+            "sample_count": 0,
+            "window_hours": None,
+            "load_range": None,
+            "ambient_range": None,
+            "refusal_reason": None,
+        }
+
+    def calibrate(
+        self,
+        rows: list[dict] | None = None,
+        *,
+        min_samples: int = 120,
+        min_load_span: float = 0.08,
+        force: bool = False,
+    ) -> dict:
+        fn = getattr(self.engine, "calibrate", None)
+        if not callable(fn):
+            raise ValidationFailure("Active engine does not support asset calibration")
+        try:
+            summary = fn(
+                rows=rows,
+                min_samples=min_samples,
+                min_load_span=min_load_span,
+                force=force,
+            )
+        except ValueError as exc:
+            raise ValidationFailure(str(exc)) from exc
+        self._publish(self.engine.current())
+        return summary
+
     def _publish(self, state: dict) -> dict:
         """Persist, log notable transitions, return the decorated state."""
         state = self._decorate(state)

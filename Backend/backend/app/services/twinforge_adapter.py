@@ -399,6 +399,59 @@ class TwinForgeAdapter:
             "numpy": np.__version__,
         }
 
+    def calibration_status(self) -> dict[str, Any]:
+        return self.aiml.calibration_status()
+
+    def calibrate(
+        self,
+        rows: Optional[list[dict[str, Any]]] = None,
+        *,
+        min_samples: int = 120,
+        min_load_span: float = 0.08,
+        force: bool = False,
+    ) -> dict[str, Any]:
+        """Validate a healthy calibration window, refit baseline, and refresh live state."""
+        if rows is not None and len(rows) > 0:
+            rev_sensor = {v: k for k, v in _SENSOR_TO_AIML.items()}
+            rev_extra = {v: k for k, v in _EXTRA_SENSOR_TO_AIML.items()}
+            aiml_rows: list[dict[str, Any]] = []
+            for idx, r in enumerate(rows):
+                item: dict[str, Any] = {
+                    "timestamp": r.get("timestamp") or (self._ts_cursor + timedelta(seconds=60 * (idx + 1))).isoformat(),
+                }
+                if "load" in r and r["load"] is not None:
+                    item["load"] = float(r["load"])
+                elif "load_pct" in r and r["load_pct"] is not None:
+                    item["load"] = float(r["load_pct"]) / 100.0
+                if "ambient_temp" in r and r["ambient_temp"] is not None:
+                    item["ambient_temp"] = float(r["ambient_temp"])
+                elif "ambient_temp_c" in r and r["ambient_temp_c"] is not None:
+                    item["ambient_temp"] = float(r["ambient_temp_c"])
+                for a_sig, b_sig in rev_sensor.items():
+                    val = r.get(a_sig, r.get(b_sig))
+                    if val is not None:
+                        item[a_sig] = float(val)
+                for a_sig, b_sig in rev_extra.items():
+                    val = r.get(a_sig, r.get(b_sig))
+                    if val is not None:
+                        item[a_sig] = float(val)
+                aiml_rows.append(item)
+            win_df = pd.DataFrame(aiml_rows)
+        else:
+            win_df = self.aiml.buffer.tail(max(int(min_samples), len(self.aiml.buffer))).copy()
+
+        cal = self.aiml.calibrate(
+            win_df,
+            min_samples=int(min_samples),
+            min_load_span=float(min_load_span),
+            force=bool(force),
+        )
+        # Re-hydrate rolling buffer with warmup context so live ticks resume seamlessly
+        self._ingest_warmup_batch()
+        self._tick += 1
+        self._current = self._run_sim_step(record_truth=False)
+        return cal
+
     def engine_info(self) -> dict[str, Any]:
         fc = getattr(self.aiml, "rul_forecaster", None)
         clf = getattr(self.aiml, "fault_classifier", None)
@@ -1075,6 +1128,10 @@ class TwinForgeAdapter:
             "tick": v2["tick"],
             "twin_clock": v2["twin_time"]["iso"],
             "twin_time": v2["twin_time"],
+            "calibrated": bool(v2.get("calibrated", False)),
+            "calibration": v2.get("calibration"),
+            "outside_calibrated_envelope": bool(v2.get("outside_calibrated_envelope", False)),
+            "envelope_warnings": list(v2.get("envelope_warnings") or []),
             "engine_mode": info["engine_mode"],
             "is_fallback": info["is_fallback"],
             "forecaster_loaded": info["forecaster_loaded"],
@@ -1284,6 +1341,10 @@ class TwinForgeAdapter:
             "signals": signals_v2,
             "diagnosis": diagnosis_v2,
             "risk_24h": risk_24h_v2,
+            "calibrated": bool(snap.get("calibrated", False)),
+            "calibration": snap.get("calibration") or self.aiml.calibration_status(),
+            "outside_calibrated_envelope": bool(snap.get("outside_calibrated_envelope", False)),
+            "envelope_warnings": list(snap.get("envelope_warnings") or []),
         }
         self._current_v2 = v2
 

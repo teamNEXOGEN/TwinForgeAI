@@ -85,6 +85,10 @@ class TwinState(BaseModel):
     model_versions: dict[str, str] = {}
     twin_clock: str = ""
     twin_time: Optional[dict[str, float | str]] = None
+    calibrated: bool = False
+    calibration: Optional[dict[str, object]] = None
+    outside_calibrated_envelope: bool = False
+    envelope_warnings: list[str] = []
 
 
 class GraphNode(BaseModel):

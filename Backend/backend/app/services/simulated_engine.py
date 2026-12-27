@@ -281,6 +281,27 @@ class SimulatedEngine:
     def scenario_metadata(self, include_extended: bool = True) -> list[dict[str, Any]]:
         return list_scenario_metadata(include_extended=include_extended)
 
+    def calibration_status(self) -> dict[str, Any]:
+        return {
+            "calibrated": False,
+            "calibrated_at": None,
+            "sample_count": 0,
+            "window_hours": None,
+            "load_range": None,
+            "ambient_range": None,
+            "refusal_reason": "Fallback engine uses fixed physics equations; switch to twinforge to calibrate.",
+        }
+
+    def calibrate(
+        self,
+        rows: list[dict] | None = None,
+        *,
+        min_samples: int = 120,
+        min_load_span: float = 0.08,
+        force: bool = False,
+    ) -> dict[str, Any]:
+        raise ValueError("Calibration requires the twinforge AI/ML engine; fallback mode cannot fit a baseline.")
+
     def _reset_estimators(self) -> None:
         self._sev: dict[str, float] = {f: 0.0 for f in FAULTS}
         self._dev_run: dict[str, int] = {k: 0 for k in SENSOR_KEYS}
@@ -406,6 +427,10 @@ class SimulatedEngine:
             ],
             "diagnosis": diag_v2,
             "risk_24h": {"p": None, "lo": None, "hi": None, "calibrated": False},
+            "calibrated": False,
+            "calibration": self.calibration_status(),
+            "outside_calibrated_envelope": False,
+            "envelope_warnings": [],
         }
 
     def history(self, n: int = 120) -> list[dict]:
@@ -721,6 +746,10 @@ class SimulatedEngine:
                           "speed_rpm": round(speed_rpm, 1), "ambient_temp_c": round(ambient, 1), "load_pct": round(load, 1)},
             "expected": {k: round(v, 3) for k, v in expected.items()}, "quality": quality, "components": components,
             "diagnosis": diagnosis, "alerts": alerts, "cycle_ms": 0.0, "playing": True, "speed": 1.0, "pump_state": "running", "trip": None,
+            "calibrated": False,
+            "calibration": self.calibration_status(),
+            "outside_calibrated_envelope": False,
+            "envelope_warnings": [],
         }
         state["cycle_ms"] = round((time.perf_counter() - t0) * 1000, 3)
         self._last_telemetry = {k: v for k, v in measured.items() if v is not None}

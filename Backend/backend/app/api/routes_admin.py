@@ -16,6 +16,7 @@ from ..dependencies import (
     get_session_lock,
     get_settings,
     require_judge,
+    require_operator,
 )
 from ..services.broadcast import ConnectionManager
 from ..services.engine_service import EngineService
@@ -58,6 +59,8 @@ def health(
         "ws_clients": manager.count,
         "uptime": uptime,
         "uptime_s": uptime,
+        "calibrated": bool(s.get("calibrated", False)),
+        "calibration": engine.calibration_status(),
     }
     if details["errors"]:
         payload["degraded_reasons"] = details["errors"]
@@ -89,6 +92,38 @@ def stats(
 
 class EngineSwitchRequest(BaseModel):
     mode: Literal["twinforge", "fallback"]
+
+
+class CalibrateRequest(BaseModel):
+    rows: list[dict] | None = None
+    min_samples: int = 120
+    min_load_span: float = 0.08
+    force: bool = False
+
+
+@router.get("/calibration", summary="Current asset baseline calibration status and envelope bounds")
+def get_calibration(engine: EngineService = Depends(get_engine)):
+    return engine.calibration_status()
+
+
+@router.post("/calibrate", summary="Validate a healthy telemetry window and calibrate the twin baseline (requires operator token)")
+async def calibrate_asset(
+    body: CalibrateRequest = CalibrateRequest(),
+    engine: EngineService = Depends(get_engine),
+    replay: ReplayService = Depends(get_replay),
+    lock: asyncio.Lock = Depends(get_session_lock),
+    _role: str = Depends(require_operator),
+):
+    async with lock:
+        cal = await asyncio.to_thread(
+            engine.calibrate,
+            body.rows,
+            min_samples=body.min_samples,
+            min_load_span=body.min_load_span,
+            force=body.force,
+        )
+    await replay.publish_current()
+    return cal
 
 
 @router.post("/admin/engine", summary="Switch active engine mode ('twinforge' or 'fallback') immediately (requires judge token)")
