@@ -1021,6 +1021,12 @@ class TwinForgeAdapter:
             worst_idx = max((float(s["index"]) for s in sub), default=0.0)
             worst_z = max((float(s["z"]) for s in sub), default=0.0)
             any_alert = any(bool(s["alert"]) for s in sub)
+            group_roles = [str(s.get("role", "healthy")) for s in sub]
+            group_role = "primary" if "primary" in group_roles else ("secondary" if "secondary" in group_roles else "healthy")
+            group_reason = next(
+                (str(s["role_reason"]) for s in sub if s.get("role") == group_role and s.get("role_reason")),
+                None,
+            )
             group_sigs = {
                 sig
                 for c in group
@@ -1030,11 +1036,20 @@ class TwinForgeAdapter:
                 h = _clamp(1.0 - min(worst_idx, 1.0), 0.0, 1.0)
                 r = 0.0
                 st = "normal"
+                group_role = "healthy"
             else:
                 h = _clamp(1.0 - min(worst_idx, 1.0), 0.0, 1.0)
                 r = _clamp(1.0 - h, 0.0, 1.0)
                 st = "critical" if r >= self.thr["critical_risk"] else ("warning" if (r >= self.thr["warning_risk"] or any_alert) else "normal")
-            components.append({"id": bid, "name": bname, "health": round(h, 3), "status": st, "risk": round(r, 3)})
+            components.append({
+                "id": bid,
+                "name": bname,
+                "health": round(h, 3),
+                "status": st,
+                "risk": round(r, 3),
+                "role": group_role,
+                "role_reason": group_reason,
+            })
             comp_risks.append(r)
             comp_anomalies.append(worst_z)
 
@@ -1090,6 +1105,9 @@ class TwinForgeAdapter:
                 "sensor_fault": False,
                 "evidence": list(dx_v2.get("reasons", []))[:4],
                 "causal_chain": mapped_chain,
+                "primary_components": list(dx_v2.get("primary_components") or ([src_aiml] if src_aiml else [])),
+                "secondary_components": list(dx_v2.get("secondary_components") or []),
+                "primary_faults": list(dx_v2.get("primary_faults") or []),
             }
 
         status = "normal"
@@ -1126,12 +1144,51 @@ class TwinForgeAdapter:
         alerts: list[dict[str, Any]] = []
         if diagnosis:
             lvl = "critical" if status == "critical" else "warning"
-            alerts.append({
-                "id": f"{diagnosis['failure_mode']}-{self._tick}",
-                "level": lvl,
-                "message": diagnosis["label"] if diagnosis["sensor_fault"] else f"{diagnosis['label']} developing in {diagnosis['component']}",
-                "ts": now_ms,
-            })
+            if diagnosis["sensor_fault"]:
+                alerts.append({
+                    "id": f"{diagnosis['failure_mode']}-{self._tick}",
+                    "level": "warning",
+                    "role": "sensor",
+                    "component": None,
+                    "message": diagnosis["label"],
+                    "ts": now_ms,
+                })
+            else:
+                pf_list = list((dx_v2 or {}).get("primary_faults") or [])
+                if pf_list:
+                    for pf in pf_list:
+                        pmode = str(pf.get("mode") or diagnosis["failure_mode"])
+                        pcomp = str(pf.get("component") or diagnosis["component"] or "pump")
+                        plabel = ALL_FAULTS.get(pmode, {}).get("label", pmode.replace("_", " ").title())
+                        alerts.append({
+                            "id": f"primary-{pmode}-{pcomp}",
+                            "level": lvl,
+                            "role": "primary",
+                            "component": pcomp,
+                            "message": f"{plabel} developing in {pcomp.replace('_', ' ')}",
+                            "ts": now_ms,
+                        })
+                else:
+                    alerts.append({
+                        "id": f"primary-{diagnosis['failure_mode']}-{diagnosis['component']}",
+                        "level": lvl,
+                        "role": "primary",
+                        "component": diagnosis["component"],
+                        "message": f"{diagnosis['label']} developing in {diagnosis['component']}",
+                        "ts": now_ms,
+                    })
+
+                for sec_id in (dx_v2 or {}).get("secondary_components") or []:
+                    sec_c = comp_map.get(sec_id, {})
+                    sec_reason = sec_c.get("role_reason") or "Possibly affected (shared signals / dependency)"
+                    alerts.append({
+                        "id": f"secondary-{sec_id}",
+                        "level": "muted",
+                        "role": "secondary",
+                        "component": sec_id,
+                        "message": f"{sec_id.replace('_', ' ')} — {sec_reason}",
+                        "ts": now_ms,
+                    })
 
         load_pct_v1 = round(float(ctx["load"]) * 100.0, 1) if ctx.get("load") is not None else None
         amb_v1 = round(float(ctx["ambient"]), 1) if ctx.get("ambient") is not None else None
@@ -1274,6 +1331,8 @@ class TwinForgeAdapter:
                 "index": float(c_raw["index"]),
                 "z": float(c_raw["anomaly_score"]),
                 "alert": bool(c_raw["alert"]),
+                "role": str(c_raw.get("role") or "healthy"),
+                "role_reason": c_raw.get("role_reason"),
                 "data_quality": str(c_raw["data_quality"]),
                 "rul": {
                     "p10": fc_c.get("rul_low_h"),
@@ -1312,10 +1371,21 @@ class TwinForgeAdapter:
                         "probability": dx_raw.get("confidence"),
                     }
                 ]
+            primary_faults_v2 = [
+                {
+                    "mode": str(pf["mode"]),
+                    "component": pf.get("component"),
+                    "probability": pf.get("confidence"),
+                }
+                for pf in (dx_raw.get("primary_faults") or [])
+            ]
             diagnosis_v2 = {
                 "top3": top3,
                 "verdict": "sensor" if dx_status == "sensor_fault" else "asset",
                 "causal_path": causal_path,
+                "primary_components": list(dx_raw.get("primary_components") or []),
+                "secondary_components": list(dx_raw.get("secondary_components") or []),
+                "primary_faults": primary_faults_v2,
                 "faulty_sensors": list(dx_raw.get("faulty_sensors", [])),
                 "reasons": list(dx_raw.get("reasons", [])),
             }

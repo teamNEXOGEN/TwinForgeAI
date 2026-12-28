@@ -21,6 +21,8 @@ class ComponentState(BaseModel):
     health: float = Field(..., ge=0, le=1)
     status: Status
     risk: float = Field(..., ge=0, le=1)
+    role: Literal["primary", "secondary", "healthy"] = "healthy"
+    role_reason: Optional[str] = None
 
 
 class Diagnosis(BaseModel):
@@ -31,13 +33,18 @@ class Diagnosis(BaseModel):
     sensor_fault: bool = False
     evidence: list[str] = []
     causal_chain: list[str] = []
+    primary_components: list[str] = []
+    secondary_components: list[str] = []
+    primary_faults: list[dict[str, object]] = []
 
 
 class Alert(BaseModel):
     id: str
-    level: Literal["info", "warning", "critical"]
+    level: Literal["info", "warning", "critical", "muted"]
     message: str
     ts: int
+    role: Literal["primary", "secondary", "sensor", "info"] = "primary"
+    component: Optional[str] = None
 
 
 class TripInfo(BaseModel):

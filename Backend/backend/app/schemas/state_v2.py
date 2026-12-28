@@ -25,6 +25,8 @@ class ComponentStateV2(BaseModel):
     index: float = Field(..., ge=0, description="Degradation index [0..1+] relative to functional limit")
     z: float = Field(..., description="Component anomaly score (z units)")
     alert: bool
+    role: str = Field("healthy", description="'primary', 'secondary', or 'healthy'")
+    role_reason: Optional[str] = Field(None, description="Dependency-graph / signed-signal explanation for alert role")
     data_quality: str = Field(..., description="'ok', 'reduced', or 'unknown'")
     rul: RulV2
 
@@ -81,6 +83,9 @@ class DiagnosisV2(BaseModel):
     top3: list[DiagnosisCandidateV2]
     verdict: str = Field(..., description="'asset' or 'sensor'")
     causal_path: list[str]
+    primary_components: list[str] = []
+    secondary_components: list[str] = []
+    primary_faults: list[DiagnosisCandidateV2] = []
     faulty_sensors: list[str] = []
     reasons: list[str] = []
 
