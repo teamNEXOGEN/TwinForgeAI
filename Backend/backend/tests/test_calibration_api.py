@@ -114,7 +114,7 @@ class TestCalibrationAPI(unittest.TestCase):
                 lock = sess.lock
 
                 engine.inject("bearing_wear", severity=1.0, onset_offset_h=0.0, seed=77)
-                for _ in range(8):
+                for _ in range(18):
                     engine.step()
 
                 with self.assertRaises(ValidationFailure) as ctx:

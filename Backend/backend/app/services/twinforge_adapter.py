@@ -438,6 +438,20 @@ class TwinForgeAdapter:
                 aiml_rows.append(item)
             win_df = pd.DataFrame(aiml_rows)
         else:
+            if not force:
+                cur_status = getattr(self.aiml.state, "status", "normal")
+                dx = getattr(self.aiml, "latest_diagnosis", None) or {}
+                bad_flags = {
+                    k: v
+                    for k, v in (getattr(self.aiml, "latest_flags", None) or {}).items()
+                    if v and v != "ok"
+                }
+                if cur_status != "normal" or dx.get("status") == "sensor_fault" or bad_flags:
+                    detail = dx.get("likely_failure_mode") or dx.get("status") or cur_status
+                    extra = f" (bad sensors: {bad_flags})" if bad_flags else ""
+                    msg = f"Calibration refused: live twin window has active {cur_status} condition ({detail}){extra}."
+                    self.aiml.calibration = {**self.aiml.calibration, "refusal_reason": msg}
+                    raise ValueError(msg)
             win_df = self.aiml.buffer.tail(max(int(min_samples), len(self.aiml.buffer))).copy()
 
         cal = self.aiml.calibrate(
