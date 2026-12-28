@@ -270,7 +270,8 @@ def verify_manifest(
 
 
 def _default_retrain(models_dir: Path) -> None:
-    repo_root = Path(__file__).resolve().parents[3]
+    here = Path(__file__).resolve()
+    repo_root = next((p for p in here.parents if (p / "scripts" / "train_all.py").is_file()), here.parents[min(3, len(here.parents) - 1)])
     script_path = repo_root / "scripts" / "train_all.py"
     if not script_path.is_file():
         raise ModelCompatibilityError(

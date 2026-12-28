@@ -84,7 +84,11 @@ _HISTORICAL_REPLAY_CACHE: dict[str, dict[str, Any]] = {}
 
 
 def _repo_root() -> Path:
-    return Path(__file__).resolve().parents[4]
+    here = Path(__file__).resolve()
+    for p in here.parents:
+        if (p / "config").is_dir() and (p / "data").is_dir():
+            return p
+    return here.parents[min(3, len(here.parents) - 1)]
 
 
 def _parse_iso(ts: str) -> datetime:

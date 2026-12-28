@@ -3,14 +3,19 @@ from __future__ import annotations
 
 import os
 from functools import lru_cache
+import ipaddress
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import urlparse
 
 import yaml
 from pydantic import BaseModel, Field, field_validator
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = REPO_ROOT / "config" / "backend_settings.yaml"
+DEFAULT_OPERATOR_TOKEN = "twinforge-operator-dev"
+DEFAULT_JUDGE_TOKEN = "twinforge-judge-dev"
+_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "testserver", "testclient"})
 
 
 class Thresholds(BaseModel):
@@ -58,8 +63,8 @@ class Settings(BaseModel):
     cors_origins: list[str] = Field(default_factory=list)
     lan_host: str = ""
     viewer_token: str = ""
-    operator_token: str = "twinforge-operator-dev"
-    judge_token: str = "twinforge-judge-dev"
+    operator_token: str = DEFAULT_OPERATOR_TOKEN
+    judge_token: str = DEFAULT_JUDGE_TOKEN
     session_idle_timeout_s: float = Field(900.0, gt=0)
     max_sessions: int = Field(32, ge=1)
     stale_after_ms: int = Field(5000, ge=100)
@@ -148,3 +153,67 @@ def load_settings(path: str | os.PathLike | None = None, env: dict[str, str] | N
 @lru_cache
 def get_cached_settings() -> Settings:
     return load_settings()
+
+
+def find_repo_root(here: Path | None = None) -> Path:
+    """Locate repo root both in local checkout (`Backend/backend/...`) and in container (`/app/backend/...`)."""
+    probe = (here or Path(__file__)).resolve()
+    for p in probe.parents:
+        if (p / "models").is_dir() and (p / "config").is_dir():
+            return p
+    return REPO_ROOT
+
+
+def extract_hostname(raw_value: str | None) -> str:
+    """Extract normalized lowercase hostname (no port, no brackets) from a host/origin string."""
+    val = (raw_value or "").strip()
+    if not val:
+        return ""
+    if "://" in val:
+        parsed = urlparse(val)
+        return (parsed.hostname or "").strip().lower()
+    if val.startswith("["):
+        end = val.find("]")
+        return (val[1:end] if end != -1 else val).strip().lower()
+    if ":" in val and val.count(":") == 1:
+        val = val.split(":", 1)[0]
+    return val.strip().lower()
+
+
+def is_localhost_host(raw_value: str | None) -> bool:
+    """Return True only when raw_value is empty or resolves to localhost / loopback."""
+    host = extract_hostname(raw_value)
+    if not host or host in _LOCAL_HOSTS:
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def uses_default_tokens(settings: Settings) -> bool:
+    return (
+        settings.operator_token == DEFAULT_OPERATOR_TOKEN
+        or settings.judge_token == DEFAULT_JUDGE_TOKEN
+    )
+
+
+def is_non_localhost_config(settings: Settings) -> bool:
+    """Detect configurations explicitly targeting non-localhost/external deployment."""
+    if settings.lan_host and not is_localhost_host(settings.lan_host):
+        return True
+    for origin in settings.cors_origins:
+        if origin == "*" or (origin and not is_localhost_host(origin)):
+            return True
+    if settings.host and settings.host not in ("0.0.0.0", "::", "") and not is_localhost_host(settings.host):
+        return True
+    return False
+
+
+def validate_token_security(settings: Settings) -> None:
+    """Refuse startup with default dev tokens when configured for non-localhost exposure."""
+    if is_non_localhost_config(settings) and uses_default_tokens(settings):
+        raise ValueError(
+            "Refusing default operator/judge tokens when configured for non-localhost access; "
+            "set TWINFORGE_OPERATOR_TOKEN and TWINFORGE_JUDGE_TOKEN (or OPERATOR_TOKEN and JUDGE_TOKEN)."
+        )

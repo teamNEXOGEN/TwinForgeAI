@@ -14,7 +14,7 @@ from typing import Any, Optional, Protocol
 import numpy as np
 import sklearn
 
-from ..config import Settings
+from ..config import Settings, find_repo_root
 from ..core.errors import AppError, NotFoundError, ValidationFailure
 from ..core.logging import get_logger
 from ..core.middleware import LatencyTracker
@@ -108,7 +108,7 @@ class EngineService:
             self.startup_degraded = not report["ok"]
             self.startup_errors = list(report["errors"])
             return report
-        models_dir = Path(self.settings.models_dir) if self.settings.models_dir else (Path(__file__).resolve().parents[4] / "models")
+        models_dir = Path(self.settings.models_dir) if self.settings.models_dir else (find_repo_root(Path(__file__)) / "models")
         return {
             "ok": True,
             "errors": [],
@@ -132,7 +132,7 @@ class EngineService:
                 "scikit_learn": rep["scikit_learn"],
                 "numpy": rep["numpy"],
             }
-        models_dir = Path(self.settings.models_dir) if self.settings.models_dir else (Path(__file__).resolve().parents[4] / "models")
+        models_dir = Path(self.settings.models_dir) if self.settings.models_dir else (find_repo_root(Path(__file__)) / "models")
         return {
             "engine": info.get("engine_mode", "fallback"),
             "degraded": self.startup_degraded,

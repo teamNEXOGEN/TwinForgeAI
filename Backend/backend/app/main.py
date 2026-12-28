@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from . import __version__
 from .api import (routes_admin, routes_approval, routes_components, routes_evaluation, routes_events, routes_forecast, routes_maintenance,
                   routes_metrics, routes_recommendation, routes_replay, routes_scenarios, routes_state, routes_telemetry, routes_whatif, ws_state)
-from .config import Settings, load_settings
+from .config import Settings, load_settings, validate_token_security
 from .core.errors import register_error_handlers
 from .core.logging import get_logger, setup_logging
 from .core.middleware import LatencyTracker, TimingMiddleware
@@ -34,6 +34,7 @@ API_ROUTERS = (routes_state, routes_telemetry, routes_components, routes_forecas
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
+    validate_token_security(settings)
     setup_logging(settings.log_level)
 
     @asynccontextmanager

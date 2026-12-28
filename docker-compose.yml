@@ -1,31 +1,40 @@
 services:
   twinforge-backend:
     build:
-      context: ./Backend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: Backend/Dockerfile
     container_name: twinforge-backend
     ports:
       - "8000:8000"
     environment:
       - TWINFORGE_ENGINE=twinforge
-      - TWINFORGE_CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
+      - TWINFORGE_DB_PATH=/app/data/twinforge.db
+      - TWINFORGE_CORS_ORIGINS=${TWINFORGE_CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      - TWINFORGE_LAN_HOST=${TWINFORGE_LAN_HOST:-}
+      - TWINFORGE_VIEWER_TOKEN=${TWINFORGE_VIEWER_TOKEN:-}
+      - TWINFORGE_OPERATOR_TOKEN=${TWINFORGE_OPERATOR_TOKEN:-twinforge-operator-dev}
+      - TWINFORGE_JUDGE_TOKEN=${TWINFORGE_JUDGE_TOKEN:-twinforge-judge-dev}
     volumes:
-      - ./src:/app/src:ro
-      - ./models:/app/models:ro
-      - ./config:/app/config:ro
-      - ./data:/app/data
-      - ./results:/app/results:ro
+      - twinforge-data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
 
   twinforge-frontend:
-    image: nginx:1.27-alpine
+    build:
+      context: .
+      dockerfile: Frontend/Dockerfile
+      args:
+        - VITE_API_TOKEN=${VITE_API_TOKEN:-}
     container_name: twinforge-frontend
     depends_on:
-      - twinforge-backend
+      twinforge-backend:
+        condition: service_healthy
     ports:
       - "5173:80"
-    volumes:
-      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
-      - ./Frontend/dist:/usr/share/nginx/html:ro
 
   twinforge-mock:
     build: .
@@ -55,3 +64,6 @@ services:
     command: ["python3", "scripts/run_stress_tests.py"]
     profiles:
       - tools
+
+volumes:
+  twinforge-data:

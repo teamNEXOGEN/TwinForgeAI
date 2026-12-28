@@ -11,5 +11,10 @@ notebooks/
 presentation/
 submission/evidence/screenshots/
 logs/
-node_modules/
+Frontend/node_modules/
+Frontend/dist/
+Frontend/test-results/
+Frontend/.env.local*
+data/*.db
+data/*.db-*
 .env
