@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "asset_id": "centrifugal_pump_01",
-  "generated_at_utc": "2026-12-26T04:52:32.646438+00:00",
+  "generated_at_utc": "2026-12-28T05:38:56.654170+00:00",
   "seed": {
     "global": 100,
     "classifier": 42,
@@ -50,8 +50,8 @@
   "recovery_command": "python scripts/train_all.py --skip-data",
   "files": {
     "baseline_ridge.joblib": {
-      "sha256": "88a52266331912ebd68429c9d884e2468579e6df225c3f6df089fb23a584f0da",
-      "size_bytes": 11415,
+      "sha256": "707c8654ba8006246eec1e04990efc996c2e6520ad438e9761e53f2468cf1ae6",
+      "size_bytes": 11451,
       "format": "joblib"
     },
     "fault_classifier.joblib": {
@@ -65,8 +65,8 @@
       "format": "joblib"
     },
     "baseline_meta.json": {
-      "sha256": "d7532d0fbc3932819fd9ac98a07c3e7354159e94337ebd0d63a4cc86dbd54bcb",
-      "size_bytes": 749,
+      "sha256": "e8a146427222313d4a8ebb43a3f6e6e064093e8c02d911a2b9855ee093e53b71",
+      "size_bytes": 821,
       "format": "json"
     },
     "residual_sigma.json": {
@@ -80,7 +80,7 @@
       "format": "json"
     },
     "training_report.json": {
-      "sha256": "239a62ac1f468afaa34de8f55d4082ca11301c4bad9fdbc80dbf997d274f0af9",
+      "sha256": "7c2839fa47990d38414db8f5a48a1f93934fecce7f679311e7dbcbb165702913",
       "size_bytes": 2284,
       "format": "json"
     }

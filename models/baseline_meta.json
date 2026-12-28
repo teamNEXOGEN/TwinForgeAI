@@ -26,6 +26,10 @@
     0.26470763449372264,
     1.3532614462678973
   ],
+  "ambient_range": [
+    15.050857404228186,
+    40.96718043066392
+  ],
   "asset_id": "centrifugal_pump_01",
   "asset_type": "centrifugal_water_pump",
   "sample_seconds": 60,
@@ -37,5 +41,5 @@
   "validation_seed": 101,
   "train_rows": 17280,
   "validation_rows": 2880,
-  "trained_at_utc": "2026-12-26T04:52:32.627274+00:00"
+  "trained_at_utc": "2026-12-28T05:38:56.615088+00:00"
 }
