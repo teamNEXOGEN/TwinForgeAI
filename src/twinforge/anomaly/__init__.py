@@ -14,6 +14,7 @@ from .classifier import (
 )
 from .diagnose import (
     DiagnosisHysteresis,
+    classify_component_roles,
     diagnose_fault,
     top_deviating_signals,
 )
@@ -45,6 +46,7 @@ __all__ = [
     "PumpFaultClassifier",
     "alerts",
     "build_dependency_graph",
+    "classify_component_roles",
     "classify_sensor_vs_asset",
     "detect_sensor_drift",
     "detect_spikes",

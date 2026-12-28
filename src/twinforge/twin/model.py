@@ -74,12 +74,14 @@ def update(
         if not context_ok or all_raw_dead:
             # Keep previous health when raw telemetry is physically unusable/missing.
             c.data_quality, c.alert = "unknown", False
+            c.role, c.role_reason = "healthy", None
             continue
 
         idx_val = index.get(comp) if isinstance(index, Mapping) else index[comp]
         if not usable or idx_val is None or math.isnan(float(idx_val)):
             # Component depends only on soft-masked (e.g. drifting) sensors: hold last-good health.
             c.data_quality, c.alert = "reduced", False
+            c.role, c.role_reason = "healthy", None
             continue
 
         c.data_quality = "reduced" if bad else "ok"
@@ -92,5 +94,7 @@ def update(
 
         alert_val = alerts.get(comp) if isinstance(alerts, Mapping) else alerts[comp]
         c.alert = bool(alert_val)
+        if not c.alert:
+            c.role, c.role_reason = "healthy", None
 
     return state

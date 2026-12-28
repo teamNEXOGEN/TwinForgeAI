@@ -4,51 +4,50 @@
     202,
     203,
     204,
-    205,
-    206,
-    207,
-    208,
-    209,
-    210
+    205
   ],
   "samples_per_tick": 30,
   "smooth": null,
   "persist": null,
   "overall": {
-    "precision": 0.9521,
-    "recall": 0.9971,
-    "f1": 0.9741,
-    "false_alarm_rate": 0.0401,
-    "nonfault_false_alarm_rate": 0.012917,
-    "preonset_false_positives": 89,
-    "sensor_disruption_asset_alarms": 31,
+    "precision": 0.961,
+    "recall": 0.9882,
+    "f1": 0.9744,
+    "false_alarm_rate": 0.0618,
+    "nonfault_false_alarm_rate": 0.018333,
+    "preonset_false_positives": 100,
+    "sensor_disruption_asset_alarms": 22,
+    "localization_precision": 0.6375,
+    "localization_recall": 0.9273,
+    "localization_f1": 0.7556,
+    "localization_exact_match": 0.52,
     "detection_latency_s": {
-      "mean": 315.0,
-      "std": 803.6934,
-      "ci95_low": 65.9328,
-      "ci95_high": 564.0672,
-      "n": 40
+      "mean": 324.0,
+      "std": 787.5459,
+      "ci95_low": 105.7034,
+      "ci95_high": 542.2966,
+      "n": 50
     },
     "warning_lead_time_h": {
-      "mean": 40.0375,
-      "std": 1.5948,
-      "ci95_low": 39.5433,
-      "ci95_high": 40.5317,
-      "n": 40
+      "mean": 39.66,
+      "std": 1.5434,
+      "ci95_low": 39.2322,
+      "ci95_high": 40.0878,
+      "n": 50
     },
     "rul_mae_h": {
-      "mean": 3.425,
-      "std": 1.8537,
-      "ci95_low": 2.8505,
-      "ci95_high": 3.9995,
-      "n": 40
+      "mean": 5.19,
+      "std": 2.4921,
+      "ci95_low": 4.4992,
+      "ci95_high": 5.8808,
+      "n": 50
     },
     "coverage": {
-      "mean": 0.9288,
-      "std": 0.1112,
-      "ci95_low": 0.8944,
-      "ci95_high": 0.9633,
-      "n": 40
+      "mean": 0.7901,
+      "std": 0.1751,
+      "ci95_low": 0.7416,
+      "ci95_high": 0.8386,
+      "n": 50
     }
   },
   "per_scenario": {
@@ -61,7 +60,7 @@
       "tp": 0,
       "fp": 0,
       "fn": 0,
-      "tn": 480,
+      "tn": 240,
       "detection_latency_s": {
         "mean": null,
         "std": null,
@@ -100,7 +99,7 @@
       "tp": 0,
       "fp": 0,
       "fn": 0,
-      "tn": 480,
+      "tn": 240,
       "detection_latency_s": {
         "mean": null,
         "std": null,
@@ -131,164 +130,434 @@
       }
     },
     "bearing_wear": {
-      "precision": 0.9496,
+      "precision": 0.9477,
       "recall": 1.0,
-      "f1": 0.9741,
-      "false_alarm_rate": 0.1722,
-      "total_asset_alarms": 615,
-      "tp": 584,
-      "fp": 31,
+      "f1": 0.9731,
+      "false_alarm_rate": 0.1778,
+      "total_asset_alarms": 306,
+      "tp": 290,
+      "fp": 16,
       "fn": 0,
-      "tn": 149,
+      "tn": 74,
       "detection_latency_s": {
         "mean": 0.0,
         "std": 0.0,
         "ci95_low": 0.0,
         "ci95_high": 0.0,
-        "n": 10
+        "n": 5
       },
       "warning_lead_time_h": {
         "mean": 38.5,
         "std": 0.0,
         "ci95_low": 38.5,
         "ci95_high": 38.5,
-        "n": 10
+        "n": 5
       },
       "rul_mae_h": {
-        "mean": 4.5,
-        "std": 1.0252,
-        "ci95_low": 3.8646,
-        "ci95_high": 5.1354,
-        "n": 10
+        "mean": 4.68,
+        "std": 1.0085,
+        "ci95_low": 3.796,
+        "ci95_high": 5.564,
+        "n": 5
       },
       "coverage": {
-        "mean": 0.7654,
-        "std": 0.0966,
-        "ci95_low": 0.7055,
-        "ci95_high": 0.8253,
-        "n": 10
+        "mean": 0.7354,
+        "std": 0.0891,
+        "ci95_low": 0.6573,
+        "ci95_high": 0.8135,
+        "n": 5
       },
-      "diagnosis_accuracy": 1.0
+      "diagnosis_accuracy": 1.0,
+      "localization_precision": 0.3333,
+      "localization_recall": 1.0,
+      "localization_f1": 0.5
     },
     "cavitation": {
-      "precision": 0.9296,
+      "precision": 0.9348,
       "recall": 1.0,
-      "f1": 0.9635,
-      "false_alarm_rate": 0.2556,
-      "total_asset_alarms": 653,
-      "tp": 607,
-      "fp": 46,
+      "f1": 0.9663,
+      "false_alarm_rate": 0.2333,
+      "total_asset_alarms": 322,
+      "tp": 301,
+      "fp": 21,
       "fn": 0,
-      "tn": 134,
+      "tn": 69,
       "detection_latency_s": {
         "mean": 0.0,
         "std": 0.0,
         "ci95_low": 0.0,
         "ci95_high": 0.0,
-        "n": 10
+        "n": 5
       },
       "warning_lead_time_h": {
         "mean": 38.5,
         "std": 0.0,
         "ci95_low": 38.5,
         "ci95_high": 38.5,
-        "n": 10
+        "n": 5
       },
       "rul_mae_h": {
-        "mean": 3.07,
-        "std": 0.7056,
-        "ci95_low": 2.6327,
-        "ci95_high": 3.5073,
-        "n": 10
+        "mean": 3.46,
+        "std": 0.6504,
+        "ci95_low": 2.8899,
+        "ci95_high": 4.0301,
+        "n": 5
       },
       "coverage": {
-        "mean": 0.9647,
-        "std": 0.0594,
-        "ci95_low": 0.9279,
-        "ci95_high": 1.0015,
-        "n": 10
+        "mean": 0.949,
+        "std": 0.0734,
+        "ci95_low": 0.8846,
+        "ci95_high": 1.0134,
+        "n": 5
       },
-      "diagnosis_accuracy": 1.0
+      "diagnosis_accuracy": 1.0,
+      "localization_precision": 1.0,
+      "localization_recall": 1.0,
+      "localization_f1": 1.0
     },
     "overheating": {
-      "precision": 0.9917,
+      "precision": 0.9887,
       "recall": 1.0,
-      "f1": 0.9958,
-      "false_alarm_rate": 0.0273,
-      "total_asset_alarms": 363,
-      "tp": 360,
-      "fp": 3,
+      "f1": 0.9943,
+      "false_alarm_rate": 0.0364,
+      "total_asset_alarms": 177,
+      "tp": 175,
+      "fp": 2,
       "fn": 0,
-      "tn": 107,
+      "tn": 53,
       "detection_latency_s": {
         "mean": 0.0,
         "std": 0.0,
         "ci95_low": 0.0,
         "ci95_high": 0.0,
-        "n": 10
+        "n": 5
       },
       "warning_lead_time_h": {
         "mean": 42.0,
         "std": 0.0,
         "ci95_low": 42.0,
         "ci95_high": 42.0,
-        "n": 10
+        "n": 5
       },
       "rul_mae_h": {
-        "mean": 4.23,
-        "std": 2.8845,
-        "ci95_low": 2.4422,
-        "ci95_high": 6.0178,
-        "n": 10
+        "mean": 4.7,
+        "std": 2.9026,
+        "ci95_low": 2.1558,
+        "ci95_high": 7.2442,
+        "n": 5
       },
       "coverage": {
         "mean": 1.0,
         "std": 0.0,
         "ci95_low": 1.0,
         "ci95_high": 1.0,
-        "n": 10
+        "n": 5
       },
-      "diagnosis_accuracy": 1.0
+      "diagnosis_accuracy": 1.0,
+      "localization_precision": 1.0,
+      "localization_recall": 1.0,
+      "localization_f1": 1.0
     },
     "seal_leakage": {
-      "precision": 0.9893,
-      "recall": 0.9917,
+      "precision": 0.9905,
+      "recall": 0.9905,
       "f1": 0.9905,
-      "false_alarm_rate": 0.075,
-      "total_asset_alarms": 842,
-      "tp": 833,
-      "fp": 9,
-      "fn": 7,
-      "tn": 111,
+      "false_alarm_rate": 0.0667,
+      "total_asset_alarms": 420,
+      "tp": 416,
+      "fp": 4,
+      "fn": 4,
+      "tn": 56,
       "detection_latency_s": {
-        "mean": 1260.0,
-        "std": 1214.9074,
-        "ci95_low": 506.9926,
-        "ci95_high": 2013.0074,
-        "n": 10
+        "mean": 1440.0,
+        "std": 1505.988,
+        "ci95_low": 119.9433,
+        "ci95_high": 2760.0567,
+        "n": 5
       },
       "warning_lead_time_h": {
-        "mean": 41.15,
-        "std": 0.3375,
-        "ci95_low": 40.9408,
-        "ci95_high": 41.3592,
-        "n": 10
+        "mean": 41.1,
+        "std": 0.4183,
+        "ci95_low": 40.7333,
+        "ci95_high": 41.4667,
+        "n": 5
       },
       "rul_mae_h": {
-        "mean": 1.9,
-        "std": 0.5416,
-        "ci95_low": 1.5643,
-        "ci95_high": 2.2357,
-        "n": 10
+        "mean": 1.98,
+        "std": 0.497,
+        "ci95_low": 1.5444,
+        "ci95_high": 2.4156,
+        "n": 5
       },
       "coverage": {
-        "mean": 0.9853,
-        "std": 0.0214,
-        "ci95_low": 0.972,
-        "ci95_high": 0.9986,
-        "n": 10
+        "mean": 0.992,
+        "std": 0.0179,
+        "ci95_low": 0.9763,
+        "ci95_high": 1.0077,
+        "n": 5
       },
-      "diagnosis_accuracy": 1.0
+      "diagnosis_accuracy": 1.0,
+      "localization_precision": 1.0,
+      "localization_recall": 1.0,
+      "localization_f1": 1.0
+    },
+    "suction_blockage": {
+      "precision": 0.9575,
+      "recall": 1.0,
+      "f1": 0.9783,
+      "false_alarm_rate": 0.1444,
+      "total_asset_alarms": 306,
+      "tp": 293,
+      "fp": 13,
+      "fn": 0,
+      "tn": 77,
+      "detection_latency_s": {
+        "mean": 0.0,
+        "std": 0.0,
+        "ci95_low": 0.0,
+        "ci95_high": 0.0,
+        "n": 5
+      },
+      "warning_lead_time_h": {
+        "mean": 38.5,
+        "std": 0.0,
+        "ci95_low": 38.5,
+        "ci95_high": 38.5,
+        "n": 5
+      },
+      "rul_mae_h": {
+        "mean": 2.42,
+        "std": 0.8075,
+        "ci95_low": 1.7122,
+        "ci95_high": 3.1278,
+        "n": 5
+      },
+      "coverage": {
+        "mean": 1.0,
+        "std": 0.0,
+        "ci95_low": 1.0,
+        "ci95_high": 1.0,
+        "n": 5
+      },
+      "diagnosis_accuracy": 1.0,
+      "localization_precision": 0.5,
+      "localization_recall": 1.0,
+      "localization_f1": 0.6667
+    },
+    "shaft_misalignment": {
+      "precision": 0.9469,
+      "recall": 0.9907,
+      "f1": 0.9683,
+      "false_alarm_rate": 0.1333,
+      "total_asset_alarms": 226,
+      "tp": 214,
+      "fp": 12,
+      "fn": 2,
+      "tn": 78,
+      "detection_latency_s": {
+        "mean": 360.0,
+        "std": 804.9845,
+        "ci95_low": -345.6,
+        "ci95_high": 1065.6,
+        "n": 5
+      },
+      "warning_lead_time_h": {
+        "mean": 38.4,
+        "std": 0.2236,
+        "ci95_low": 38.204,
+        "ci95_high": 38.596,
+        "n": 5
+      },
+      "rul_mae_h": {
+        "mean": 5.92,
+        "std": 0.3194,
+        "ci95_low": 5.6401,
+        "ci95_high": 6.1999,
+        "n": 5
+      },
+      "coverage": {
+        "mean": 0.7184,
+        "std": 0.0161,
+        "ci95_low": 0.7043,
+        "ci95_high": 0.7325,
+        "n": 5
+      },
+      "diagnosis_accuracy": 1.0,
+      "localization_precision": 0.2,
+      "localization_recall": 0.2,
+      "localization_f1": 0.2
+    },
+    "coupling_looseness": {
+      "precision": 0.9848,
+      "recall": 0.87,
+      "f1": 0.9238,
+      "false_alarm_rate": 0.0333,
+      "total_asset_alarms": 197,
+      "tp": 194,
+      "fp": 3,
+      "fn": 29,
+      "tn": 87,
+      "detection_latency_s": {
+        "mean": 1080.0,
+        "std": 985.9006,
+        "ci95_low": 215.82,
+        "ci95_high": 1944.18,
+        "n": 5
+      },
+      "warning_lead_time_h": {
+        "mean": 38.2,
+        "std": 0.2739,
+        "ci95_low": 37.96,
+        "ci95_high": 38.44,
+        "n": 5
+      },
+      "rul_mae_h": {
+        "mean": 6.74,
+        "std": 0.4393,
+        "ci95_low": 6.3549,
+        "ci95_high": 7.1251,
+        "n": 5
+      },
+      "coverage": {
+        "mean": 0.6418,
+        "std": 0.0205,
+        "ci95_low": 0.6238,
+        "ci95_high": 0.6598,
+        "n": 5
+      },
+      "diagnosis_accuracy": 1.0,
+      "localization_precision": 1.0,
+      "localization_recall": 1.0,
+      "localization_f1": 1.0
+    },
+    "volute_erosion": {
+      "precision": 0.9882,
+      "recall": 0.9976,
+      "f1": 0.9929,
+      "false_alarm_rate": 0.0833,
+      "total_asset_alarms": 424,
+      "tp": 419,
+      "fp": 5,
+      "fn": 1,
+      "tn": 55,
+      "detection_latency_s": {
+        "mean": 360.0,
+        "std": 804.9845,
+        "ci95_low": -345.6,
+        "ci95_high": 1065.6,
+        "n": 5
+      },
+      "warning_lead_time_h": {
+        "mean": 41.4,
+        "std": 0.2236,
+        "ci95_low": 41.204,
+        "ci95_high": 41.596,
+        "n": 5
+      },
+      "rul_mae_h": {
+        "mean": 6.98,
+        "std": 0.8526,
+        "ci95_low": 6.2326,
+        "ci95_high": 7.7274,
+        "n": 5
+      },
+      "coverage": {
+        "mean": 0.5532,
+        "std": 0.0368,
+        "ci95_low": 0.521,
+        "ci95_high": 0.5854,
+        "n": 5
+      },
+      "diagnosis_accuracy": 1.0,
+      "localization_precision": 1.0,
+      "localization_recall": 1.0,
+      "localization_f1": 1.0
+    },
+    "wear_ring_clearance": {
+      "precision": 0.9813,
+      "recall": 1.0,
+      "f1": 0.9906,
+      "false_alarm_rate": 0.1333,
+      "total_asset_alarms": 428,
+      "tp": 420,
+      "fp": 8,
+      "fn": 0,
+      "tn": 52,
+      "detection_latency_s": {
+        "mean": 0.0,
+        "std": 0.0,
+        "ci95_low": 0.0,
+        "ci95_high": 0.0,
+        "n": 5
+      },
+      "warning_lead_time_h": {
+        "mean": 41.5,
+        "std": 0.0,
+        "ci95_low": 41.5,
+        "ci95_high": 41.5,
+        "n": 5
+      },
+      "rul_mae_h": {
+        "mean": 9.34,
+        "std": 2.8166,
+        "ci95_low": 6.8712,
+        "ci95_high": 11.8088,
+        "n": 5
+      },
+      "coverage": {
+        "mean": 0.6126,
+        "std": 0.0744,
+        "ci95_low": 0.5474,
+        "ci95_high": 0.6778,
+        "n": 5
+      },
+      "diagnosis_accuracy": 0.4,
+      "localization_precision": 0.5,
+      "localization_recall": 1.0,
+      "localization_f1": 0.6667
+    },
+    "multi_fault": {
+      "precision": 0.947,
+      "recall": 1.0,
+      "f1": 0.9728,
+      "false_alarm_rate": 0.1778,
+      "total_asset_alarms": 302,
+      "tp": 286,
+      "fp": 16,
+      "fn": 0,
+      "tn": 74,
+      "detection_latency_s": {
+        "mean": 0.0,
+        "std": 0.0,
+        "ci95_low": 0.0,
+        "ci95_high": 0.0,
+        "n": 5
+      },
+      "warning_lead_time_h": {
+        "mean": 38.5,
+        "std": 0.0,
+        "ci95_low": 38.5,
+        "ci95_high": 38.5,
+        "n": 5
+      },
+      "rul_mae_h": {
+        "mean": 5.68,
+        "std": 0.1483,
+        "ci95_low": 5.55,
+        "ci95_high": 5.81,
+        "n": 5
+      },
+      "coverage": {
+        "mean": 0.6984,
+        "std": 0.0617,
+        "ci95_low": 0.6443,
+        "ci95_high": 0.7525,
+        "n": 5
+      },
+      "diagnosis_accuracy": 0.0,
+      "localization_precision": 0.6667,
+      "localization_recall": 1.0,
+      "localization_f1": 0.8
     },
     "sensor_stuck": {
       "precision": null,
@@ -299,7 +568,7 @@
       "tp": 0,
       "fp": 0,
       "fn": 0,
-      "tn": 480,
+      "tn": 240,
       "detection_latency_s": {
         "mean": null,
         "std": null,
@@ -338,7 +607,7 @@
       "tp": 0,
       "fp": 0,
       "fn": 0,
-      "tn": 480,
+      "tn": 240,
       "detection_latency_s": {
         "mean": null,
         "std": null,
@@ -372,12 +641,12 @@
       "precision": 0.0,
       "recall": null,
       "f1": null,
-      "false_alarm_rate": 0.0646,
-      "total_asset_alarms": 31,
+      "false_alarm_rate": 0.0917,
+      "total_asset_alarms": 22,
       "tp": 0,
-      "fp": 31,
+      "fp": 22,
       "fn": 0,
-      "tn": 449,
+      "tn": 218,
       "detection_latency_s": {
         "mean": null,
         "std": null,
@@ -416,27 +685,27 @@
       "offline_recall": 1.0,
       "offline_delay_s": 0.0,
       "live_mae_h": {
-        "mean": 4.5,
-        "std": 1.0252,
-        "ci95_low": 3.8646,
-        "ci95_high": 5.1354,
-        "n": 10
+        "mean": 4.68,
+        "std": 1.0085,
+        "ci95_low": 3.796,
+        "ci95_high": 5.564,
+        "n": 5
       },
       "live_coverage": {
-        "mean": 0.7654,
-        "std": 0.0966,
-        "ci95_low": 0.7055,
-        "ci95_high": 0.8253,
-        "n": 10
+        "mean": 0.7354,
+        "std": 0.0891,
+        "ci95_low": 0.6573,
+        "ci95_high": 0.8135,
+        "n": 5
       },
-      "live_precision": 0.9496,
+      "live_precision": 0.9477,
       "live_recall": 1.0,
       "live_delay_s": {
         "mean": 0.0,
         "std": 0.0,
         "ci95_low": 0.0,
         "ci95_high": 0.0,
-        "n": 10
+        "n": 5
       }
     },
     "cavitation": {
@@ -446,27 +715,27 @@
       "offline_recall": 1.0,
       "offline_delay_s": 0.0,
       "live_mae_h": {
-        "mean": 3.07,
-        "std": 0.7056,
-        "ci95_low": 2.6327,
-        "ci95_high": 3.5073,
-        "n": 10
+        "mean": 3.46,
+        "std": 0.6504,
+        "ci95_low": 2.8899,
+        "ci95_high": 4.0301,
+        "n": 5
       },
       "live_coverage": {
-        "mean": 0.9647,
-        "std": 0.0594,
-        "ci95_low": 0.9279,
-        "ci95_high": 1.0015,
-        "n": 10
+        "mean": 0.949,
+        "std": 0.0734,
+        "ci95_low": 0.8846,
+        "ci95_high": 1.0134,
+        "n": 5
       },
-      "live_precision": 0.9296,
+      "live_precision": 0.9348,
       "live_recall": 1.0,
       "live_delay_s": {
         "mean": 0.0,
         "std": 0.0,
         "ci95_low": 0.0,
         "ci95_high": 0.0,
-        "n": 10
+        "n": 5
       }
     },
     "overheating": {
@@ -476,27 +745,27 @@
       "offline_recall": 1.0,
       "offline_delay_s": 0.0,
       "live_mae_h": {
-        "mean": 4.23,
-        "std": 2.8845,
-        "ci95_low": 2.4422,
-        "ci95_high": 6.0178,
-        "n": 10
+        "mean": 4.7,
+        "std": 2.9026,
+        "ci95_low": 2.1558,
+        "ci95_high": 7.2442,
+        "n": 5
       },
       "live_coverage": {
         "mean": 1.0,
         "std": 0.0,
         "ci95_low": 1.0,
         "ci95_high": 1.0,
-        "n": 10
+        "n": 5
       },
-      "live_precision": 0.9917,
+      "live_precision": 0.9887,
       "live_recall": 1.0,
       "live_delay_s": {
         "mean": 0.0,
         "std": 0.0,
         "ci95_low": 0.0,
         "ci95_high": 0.0,
-        "n": 10
+        "n": 5
       }
     },
     "seal_leakage": {
@@ -506,27 +775,27 @@
       "offline_recall": 0.9764453961456103,
       "offline_delay_s": 600.0,
       "live_mae_h": {
-        "mean": 1.9,
-        "std": 0.5416,
-        "ci95_low": 1.5643,
-        "ci95_high": 2.2357,
-        "n": 10
+        "mean": 1.98,
+        "std": 0.497,
+        "ci95_low": 1.5444,
+        "ci95_high": 2.4156,
+        "n": 5
       },
       "live_coverage": {
-        "mean": 0.9853,
-        "std": 0.0214,
-        "ci95_low": 0.972,
-        "ci95_high": 0.9986,
-        "n": 10
+        "mean": 0.992,
+        "std": 0.0179,
+        "ci95_low": 0.9763,
+        "ci95_high": 1.0077,
+        "n": 5
       },
-      "live_precision": 0.9893,
-      "live_recall": 0.9917,
+      "live_precision": 0.9905,
+      "live_recall": 0.9905,
       "live_delay_s": {
-        "mean": 1260.0,
-        "std": 1214.9074,
-        "ci95_low": 506.9926,
-        "ci95_high": 2013.0074,
-        "n": 10
+        "mean": 1440.0,
+        "std": 1505.988,
+        "ci95_low": 119.9433,
+        "ci95_high": 2760.0567,
+        "n": 5
       }
     }
   }

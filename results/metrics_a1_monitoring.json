@@ -68,5 +68,12 @@
     "f1": 0.9851388345717638,
     "delay_min": 0.0,
     "false_alarms_per_day": 3.2523997741389046
+  },
+  "multi_fault": {
+    "precision": 0.9531835205992509,
+    "recall": 1.0,
+    "f1": 0.9760306807286673,
+    "delay_min": 0.0,
+    "false_alarms_per_day": 3.2450704225352114
   }
 }

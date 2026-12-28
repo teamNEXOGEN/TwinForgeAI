@@ -38,11 +38,30 @@ CORE_SCENARIOS: tuple[str, ...] = (
     "cavitation",
     "overheating",
     "seal_leakage",
+    "suction_blockage",
+    "shaft_misalignment",
+    "coupling_looseness",
+    "volute_erosion",
+    "wear_ring_clearance",
+    "multi_fault",
     "sensor_stuck",
     "sensor_dropout",
     "sensor_drift",
 )
-FAULT_SCENARIOS = {"bearing_wear", "cavitation", "overheating", "seal_leakage"}
+TRUE_FAULT_COMPONENTS: dict[str, set[str]] = {
+    "bearing_wear": {"bearing"},
+    "cavitation": {"impeller"},
+    "overheating": {"motor"},
+    "seal_leakage": {"mechanical_seal"},
+    "suction_blockage": {"suction_line"},
+    "shaft_misalignment": {"shaft"},
+    "coupling_looseness": {"coupling"},
+    "volute_erosion": {"volute_casing"},
+    "wear_ring_clearance": {"wear_rings"},
+    "multi_fault": {"bearing", "motor"},
+}
+FAULT_SCENARIOS = set(TRUE_FAULT_COMPONENTS.keys())
+A2_PARITY_FAULTS = {"bearing_wear", "cavitation", "overheating", "seal_leakage"}
 NON_FAULT_SCENARIOS = {
     "normal_operation",
     "high_load_normal",
@@ -139,6 +158,25 @@ def _run_episode(
             if st.get("diagnosis") and not st["diagnosis"].get("sensor_fault") and st["pump_state"] == "running"
         ]
         correct_diag = bool(diag_modes and scenario in FAULT_SCENARIOS and diag_modes[-1] == scenario)
+
+        loc_prec = None
+        loc_rec = None
+        loc_f1 = None
+        pred_primary_comps: list[str] = []
+        if scenario in FAULT_SCENARIOS:
+            v2_cur = adapter.current_v2()
+            dx_v2 = v2_cur.get("diagnosis") or {}
+            pred_primary_comps = list(dx_v2.get("primary_components") or [])
+            p_set = set(pred_primary_comps)
+            t_set = TRUE_FAULT_COMPONENTS[scenario]
+            tp_c = len(p_set & t_set)
+            loc_prec = round(tp_c / len(p_set), 4) if p_set else 0.0
+            loc_rec = round(tp_c / len(t_set), 4) if t_set else None
+            if loc_prec is not None and loc_rec is not None and (loc_prec + loc_rec) > 0:
+                loc_f1 = round(2 * loc_prec * loc_rec / (loc_prec + loc_rec), 4)
+            else:
+                loc_f1 = 0.0
+
         return {
             "seed": seed,
             "scenario": scenario,
@@ -157,6 +195,10 @@ def _run_episode(
             "rul_mae_h": rvt["mae_h"],
             "coverage": rvt["coverage"],
             "correct_diagnosis": correct_diag if scenario in FAULT_SCENARIOS else None,
+            "pred_primary_components": pred_primary_comps,
+            "loc_precision": loc_prec,
+            "loc_recall": loc_rec,
+            "loc_f1": loc_f1,
             "timeline": timeline,
         }
     finally:
@@ -198,6 +240,12 @@ def _aggregate_episodes(episodes: list[dict[str, Any]]) -> dict[str, Any]:
         if sc in FAULT_SCENARIOS:
             diag_ok = [1.0 if x["correct_diagnosis"] else 0.0 for x in items if x["correct_diagnosis"] is not None]
             entry["diagnosis_accuracy"] = round(float(np.mean(diag_ok)), 4) if diag_ok else None
+            lps = [x["loc_precision"] for x in items if x.get("loc_precision") is not None]
+            lrs = [x["loc_recall"] for x in items if x.get("loc_recall") is not None]
+            lf1s = [x["loc_f1"] for x in items if x.get("loc_f1") is not None]
+            entry["localization_precision"] = round(float(np.mean(lps)), 4) if lps else None
+            entry["localization_recall"] = round(float(np.mean(lrs)), 4) if lrs else None
+            entry["localization_f1"] = round(float(np.mean(lf1s)), 4) if lf1s else None
         per_scenario[sc] = entry
 
     all_tp = sum(x["tp"] for x in episodes)
@@ -215,6 +263,12 @@ def _aggregate_episodes(episodes: list[dict[str, Any]]) -> dict[str, Any]:
     nf_far = round(nf_fp / (nf_fp + nf_tn), 6) if (nf_fp + nf_tn) else 0.0
 
     fault_eps = [x for x in episodes if x["scenario"] in FAULT_SCENARIOS]
+    from twinforge.evaluate import fault_localization_precision_recall
+    loc_summary = fault_localization_precision_recall(
+        [x.get("pred_primary_components", []) for x in fault_eps],
+        [TRUE_FAULT_COMPONENTS[x["scenario"]] for x in fault_eps],
+        run_labels=[f"{x['scenario']}#{x['seed']}" for x in fault_eps],
+    )
     return {
         "overall": {
             "precision": ov_prec,
@@ -226,6 +280,10 @@ def _aggregate_episodes(episodes: list[dict[str, Any]]) -> dict[str, Any]:
             "sensor_disruption_asset_alarms": int(
                 sum(x["asset_alarms"] for x in episodes if x["scenario"].startswith("sensor_"))
             ),
+            "localization_precision": loc_summary["micro_precision"],
+            "localization_recall": loc_summary["micro_recall"],
+            "localization_f1": loc_summary["micro_f1"],
+            "localization_exact_match": loc_summary["exact_match_accuracy"],
             "detection_latency_s": _mean_ci95([x["detection_latency_s"] for x in fault_eps]),
             "warning_lead_time_h": _mean_ci95([x["warning_lead_time_h"] for x in fault_eps]),
             "rul_mae_h": _mean_ci95([x["rul_mae_h"] for x in fault_eps]),
@@ -400,7 +458,7 @@ def main() -> None:
             "live_recall": agg["per_scenario"][fault]["recall"],
             "live_delay_s": agg["per_scenario"][fault]["detection_latency_s"],
         }
-        for fault in sorted(FAULT_SCENARIOS)
+        for fault in sorted(A2_PARITY_FAULTS)
     }
 
     metrics_payload = {

@@ -186,6 +186,87 @@ def component_state_accuracy(
     return float(matches / len(predicted_states))
 
 
+def fault_localization_precision_recall(
+    predicted_component_sets: Sequence[Sequence[str] | set[str]],
+    true_component_sets: Sequence[Sequence[str] | set[str]],
+    detected_mask: Sequence[bool] | np.ndarray | None = None,
+    run_labels: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """Compute set-based localization precision, recall, F1, and exact match across single & multi-fault runs."""
+    if len(predicted_component_sets) != len(true_component_sets):
+        raise ValueError("predicted_component_sets and true_component_sets must have the same length")
+    n_runs = len(true_component_sets)
+    if detected_mask is not None and len(detected_mask) != n_runs:
+        raise ValueError("detected_mask must match true_component_sets length")
+    if run_labels is not None and len(run_labels) != n_runs:
+        raise ValueError("run_labels must match true_component_sets length")
+
+    total_tp = 0
+    total_fp = 0
+    total_fn = 0
+    exact_matches = 0
+    per_run_prec: list[float] = []
+    per_run_rec: list[float] = []
+    per_fault: dict[str, dict[str, Any]] = {}
+    fault_runs = 0
+
+    for idx, (pred_raw, true_raw) in enumerate(zip(predicted_component_sets, true_component_sets)):
+        p_set = {str(c) for c in pred_raw if c}
+        t_set = {str(c) for c in true_raw if c and str(c) != "none"}
+        if not t_set:
+            continue
+        if detected_mask is not None and not bool(detected_mask[idx]):
+            continue
+        fault_runs += 1
+        tp = len(p_set & t_set)
+        fp = len(p_set - t_set)
+        fn = len(t_set - p_set)
+        total_tp += tp
+        total_fp += fp
+        total_fn += fn
+        if p_set == t_set:
+            exact_matches += 1
+        prec_i = float(tp / len(p_set)) if p_set else 0.0
+        rec_i = float(tp / len(t_set))
+        f1_i = float(2 * prec_i * rec_i / (prec_i + rec_i)) if (prec_i + rec_i) > 0 else 0.0
+        per_run_prec.append(prec_i)
+        per_run_rec.append(rec_i)
+        if run_labels is not None:
+            per_fault[str(run_labels[idx])] = {
+                "predicted": sorted(p_set),
+                "true": sorted(t_set),
+                "precision": round(prec_i, 4),
+                "recall": round(rec_i, 4),
+                "f1": round(f1_i, 4),
+                "exact_match": bool(p_set == t_set),
+            }
+
+    micro_prec = float(total_tp / (total_tp + total_fp)) if (total_tp + total_fp) > 0 else (0.0 if fault_runs else None)
+    micro_rec = float(total_tp / (total_tp + total_fn)) if (total_tp + total_fn) > 0 else (0.0 if fault_runs else None)
+    micro_f1 = (
+        float(2 * micro_prec * micro_rec / (micro_prec + micro_rec))
+        if (micro_prec is not None and micro_rec is not None and (micro_prec + micro_rec) > 0)
+        else (0.0 if fault_runs else None)
+    )
+    macro_prec = float(np.mean(per_run_prec)) if per_run_prec else None
+    macro_rec = float(np.mean(per_run_rec)) if per_run_rec else None
+    exact_acc = float(exact_matches / fault_runs) if fault_runs > 0 else None
+    return {
+        "evaluated_runs": fault_runs,
+        "tp_components": total_tp,
+        "fp_components": total_fp,
+        "fn_components": total_fn,
+        "exact_matches": exact_matches,
+        "exact_match_accuracy": round(exact_acc, 4) if exact_acc is not None else None,
+        "micro_precision": round(micro_prec, 4) if micro_prec is not None else None,
+        "micro_recall": round(micro_rec, 4) if micro_rec is not None else None,
+        "micro_f1": round(micro_f1, 4) if micro_f1 is not None else None,
+        "macro_precision": round(macro_prec, 4) if macro_prec is not None else None,
+        "macro_recall": round(macro_rec, 4) if macro_rec is not None else None,
+        "per_fault": per_fault,
+    }
+
+
 def fault_localization_accuracy(
     predicted_sources: Sequence[str | None],
     true_sources: Sequence[str | None],

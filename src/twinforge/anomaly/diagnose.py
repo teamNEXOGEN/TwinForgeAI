@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 
+from ..twin.graph import ComponentGraph
 from .causal import trace_causal_fault
 from .classifier import CLASSIFIER_SIGNALS, FAULT_TO_COMPONENT, PumpFaultClassifier
 from .failure_rules import PUMP_FAILURE_SIGNATURES, FailureSignature, match_failure_modes
@@ -81,6 +82,12 @@ class DiagnosisHysteresis:
             out["status"] = "normal"
             out["likely_failure_mode"] = None
             out["likely_source"] = None
+            out["primary_components"] = []
+            out["secondary_components"] = []
+            out["healthy_components"] = list((raw.get("component_roles") or {}).keys())
+            out["component_roles"] = {k: "healthy" for k in (raw.get("component_roles") or {})}
+            out["role_reasons"] = {}
+            out["primary_faults"] = []
             out["hysteresis_pending"] = "sensor_fault"
             return out
 
@@ -135,6 +142,12 @@ class DiagnosisHysteresis:
             out["status"] = "normal"
             out["likely_failure_mode"] = None
             out["likely_source"] = None
+            out["primary_components"] = []
+            out["secondary_components"] = []
+            out["healthy_components"] = list((raw.get("component_roles") or {}).keys())
+            out["component_roles"] = {k: "healthy" for k in (raw.get("component_roles") or {})}
+            out["role_reasons"] = {}
+            out["primary_faults"] = []
             out["hysteresis_pending"] = str(raw_mode)
             return out
 
@@ -177,6 +190,209 @@ class DiagnosisHysteresis:
         out["failure_candidates"] = reordered[:3]
         out["top3_candidates"] = reordered[:3]
         return out
+
+
+def _clean_deviating_signals(signed_z: Mapping[str, float], min_abs_z: float = 1.5) -> dict[str, float]:
+    out: dict[str, float] = {}
+    for sig, val in signed_z.items():
+        if val is None:
+            continue
+        fval = float(val)
+        if not np.isnan(fval) and abs(fval) >= min_abs_z:
+            out[sig] = fval
+    return out
+
+
+def classify_component_roles(
+    active_components: Sequence[str],
+    signed_z: Mapping[str, float],
+    profile: Mapping[str, Any],
+    *,
+    candidates: Sequence[Mapping[str, Any]] = (),
+    rule_candidates: Sequence[Mapping[str, Any]] | None = None,
+    likely_source: str | None = None,
+    likely_failure_mode: str | None = None,
+    status: str = "alert",
+    open_set: bool = False,
+) -> dict[str, Any]:
+    """Classify each component as 'primary', 'secondary', or 'healthy' using graph & signed signatures."""
+    comp_map = profile.get("components", {})
+    all_comps = list(comp_map.keys())
+    active = [c for c in dict.fromkeys(active_components) if c in comp_map]
+
+    if status in ("normal", "sensor_fault") or not active:
+        return {
+            "primary_components": [],
+            "secondary_components": [],
+            "healthy_components": all_comps,
+            "component_roles": {c: "healthy" for c in all_comps},
+            "role_reasons": {},
+            "primary_faults": [],
+        }
+
+    graph = ComponentGraph.from_profile(profile)
+    dev_map = _clean_deviating_signals(signed_z, min_abs_z=1.5)
+    deviating = set(dev_map.keys())
+    if not deviating:
+        dev_map = _clean_deviating_signals(signed_z, min_abs_z=1.0)
+        deviating = set(dev_map.keys())
+
+    rules = (
+        list(rule_candidates)
+        if rule_candidates is not None
+        else match_failure_modes(signed_z, z_threshold=1.5)
+    )
+    cand_list = list(candidates)
+
+    def _best_for_comp(comp_id: str) -> tuple[str | None, float, set[str]]:
+        for rc in rules:
+            if rc.get("likely_component") == comp_id:
+                return (
+                    str(rc["failure_mode"]),
+                    float(rc.get("confidence", 0.0)),
+                    set(rc.get("matched_signals") or []),
+                )
+        for c in cand_list:
+            if c.get("likely_component") == comp_id:
+                comp_sigs = set(comp_map.get(comp_id, {}).get("signals", []))
+                return (
+                    str(c.get("failure_mode") or ""),
+                    float(c.get("confidence", 0.0)),
+                    (set(c.get("matched_signals") or []) & comp_sigs) or (comp_sigs & deviating),
+                )
+        return None, 0.0, set(comp_map.get(comp_id, {}).get("signals", [])) & deviating
+
+    # 1. Anchor first primary using diagnosed source (already disambiguated by rules + ML), else upstream root
+    primary_1: str | None = likely_source if (likely_source in active) else None
+    if primary_1 is None and not open_set:
+        for c in cand_list:
+            cc = c.get("likely_component")
+            if cc in active:
+                primary_1 = str(cc)
+                break
+    if primary_1 is None:
+        roots = graph.most_upstream(active)
+        primary_1 = roots[0] if roots else active[0]
+
+    mode_1, conf_1, explained_sigs = _best_for_comp(primary_1)
+    if likely_failure_mode and not open_set:
+        for c in cand_list:
+            if c.get("likely_component") == primary_1:
+                conf_1 = float(c.get("confidence", conf_1))
+                mode_1 = str(c.get("failure_mode", mode_1 or likely_failure_mode))
+                break
+    if not mode_1:
+        mode_1 = likely_failure_mode or "unknown_fault"
+    if not explained_sigs:
+        explained_sigs = set(comp_map.get(primary_1, {}).get("signals", [])) & deviating
+
+    primary_components: list[str] = [primary_1]
+    primary_faults: list[dict[str, Any]] = [
+        {
+            "mode": mode_1,
+            "component": primary_1,
+            "confidence": round(max(0.0, min(1.0, conf_1)), 4),
+            "explained_signals": sorted(explained_sigs),
+        }
+    ]
+
+    # 2. Greedy multi-fault cover over remaining independent anomalous signals (no scenario/truth used)
+    if not open_set and deviating:
+        while True:
+            unexplained = {s for s in deviating if s not in explained_sigs and abs(dev_map.get(s, 0.0)) >= 2.0}
+            if not unexplained:
+                break
+            best_extra: dict[str, Any] | None = None
+            for rc in rules:
+                comp2 = rc.get("likely_component")
+                if not comp2 or comp2 not in active or comp2 in primary_components:
+                    continue
+                if rc.get("contradicting_signals"):
+                    continue
+                matched2 = set(rc.get("matched_signals") or [])
+                new_matched = matched2 & unexplained
+                if not new_matched:
+                    continue
+                rule_conf = float(rc.get("confidence", 0.0))
+                comp2_sigs = set(comp_map.get(comp2, {}).get("signals", []))
+                shares_explained = bool(comp2_sigs & explained_sigs)
+                # Accept either 2+ new unexplained active signals OR a clean non-overlapping uncontradicted signature
+                is_independent = (
+                    (len(new_matched) >= 2 and rule_conf >= 0.45)
+                    or (len(new_matched) >= 1 and rule_conf >= 0.70 and not shares_explained)
+                )
+                if not is_independent:
+                    continue
+                key = (len(new_matched), round(rule_conf, 4))
+                if best_extra is None or key > best_extra["key"]:
+                    best_extra = {
+                        "key": key,
+                        "component": str(comp2),
+                        "mode": str(rc["failure_mode"]),
+                        "confidence": rule_conf,
+                        "matched": matched2,
+                    }
+            if best_extra is None:
+                break
+            c2 = best_extra["component"]
+            primary_components.append(c2)
+            primary_faults.append(
+                {
+                    "mode": best_extra["mode"],
+                    "component": c2,
+                    "confidence": round(max(0.0, min(1.0, float(best_extra["confidence"]))), 4),
+                    "explained_signals": sorted(best_extra["matched"]),
+                }
+            )
+            explained_sigs |= best_extra["matched"]
+
+    primary_set = set(primary_components)
+    secondary_components = [c for c in active if c not in primary_set]
+    secondary_set = set(secondary_components)
+    healthy_components = [c for c in all_comps if c not in primary_set and c not in secondary_set]
+
+    component_roles: dict[str, str] = {}
+    role_reasons: dict[str, str] = {}
+    pf_by_comp = {pf["component"]: pf for pf in primary_faults}
+
+    for c in all_comps:
+        if c in primary_set:
+            component_roles[c] = "primary"
+            pf = pf_by_comp[c]
+            role_reasons[c] = f"Primary fault source ({str(pf['mode']).replace('_', ' ')})"
+        elif c in secondary_set:
+            component_roles[c] = "secondary"
+            c_sigs = set(comp_map.get(c, {}).get("signals", []))
+            notes: list[str] = []
+            for p in primary_components:
+                p_sigs = set(comp_map.get(p, {}).get("signals", []))
+                shared = sorted((c_sigs & p_sigs) & deviating)
+                is_desc = c in graph.descendants(p)
+                is_anc = c in graph.ancestors(p)
+                if is_desc and shared:
+                    notes.append(f"downstream of '{p}' & shares {', '.join(shared)}")
+                elif is_desc:
+                    notes.append(f"downstream of '{p}'")
+                elif shared:
+                    notes.append(f"shares {', '.join(shared)} with '{p}'")
+                elif is_anc:
+                    notes.append(f"coupled upstream of '{p}'")
+            role_reasons[c] = (
+                f"Possibly affected: {'; '.join(notes[:2])}"
+                if notes
+                else "Possibly affected: secondary residual correlation"
+            )
+        else:
+            component_roles[c] = "healthy"
+
+    return {
+        "primary_components": primary_components,
+        "secondary_components": secondary_components,
+        "healthy_components": healthy_components,
+        "component_roles": component_roles,
+        "role_reasons": role_reasons,
+        "primary_faults": primary_faults,
+    }
 
 
 def top_deviating_signals(
@@ -240,6 +456,12 @@ def diagnose_fault(
     )
 
     if sensor_check["is_sensor_fault"]:
+        roles_info = classify_component_roles(
+            active_components,
+            signed_z_clean,
+            profile,
+            status="sensor_fault",
+        )
         raw_res: dict[str, Any] = {
             "status": "sensor_fault",
             "likely_source": None,
@@ -251,6 +473,7 @@ def diagnose_fault(
             "failure_candidates": [],
             "top3_candidates": [],
             "open_set": False,
+            **roles_info,
             "reasons": [
                 sensor_check["reason"],
                 "check or replace affected sensors before acting on asset alerts",
@@ -260,6 +483,7 @@ def diagnose_fault(
         return hysteresis.apply(raw_res) if hysteresis is not None else raw_res
 
     candidates = match_failure_modes(signed_z_clean, signatures=signatures)
+    rule_cands_rich = match_failure_modes(signed_z_clean, z_threshold=1.5, signatures=signatures)
 
     # Fuse calibrated ML fault-mode classifier probabilities and check Mahalanobis open-set distance
     present_cls_sigs = sum(
@@ -309,7 +533,29 @@ def diagnose_fault(
 
     # Open-set detection:
     # 1) Classifier Mahalanobis distance exceeds known fault clusters threshold
-    # 2) Rule-only fallback: strong multi-signal asset anomaly with no known signature match
+    # 2) Compositional check: concurrent multi-fault combinations whose non-contradicted
+    #    known rule signatures explain >=75% of deviating signals are NOT unseen faults.
+    # 3) Rule-only fallback: strong multi-signal asset anomaly with no known signature match.
+    deviating_2 = set(_clean_deviating_signals(signed_z_clean, min_abs_z=2.0).keys())
+    clean_rule_cands = [
+        rc
+        for rc in rule_cands_rich
+        if float(rc.get("confidence", 0.0)) >= 0.45 and not rc.get("contradicting_signals")
+    ]
+    covered_sigs: set[str] = set()
+    covering_comps: set[str] = set()
+    for rc in clean_rule_cands:
+        matched_rc = set(rc.get("matched_signals") or [])
+        if matched_rc & deviating_2:
+            covered_sigs |= matched_rc
+            if rc.get("likely_component"):
+                covering_comps.add(str(rc["likely_component"]))
+    rule_explained_known = bool(
+        deviating_2
+        and (len(covered_sigs & deviating_2) / len(deviating_2)) >= 0.75
+        and (len(covering_comps) >= 2 or (clean_rule_cands and float(clean_rule_cands[0]["confidence"]) >= 0.70))
+    )
+
     rule_open_set = bool(
         classifier is None
         and has_active_signals
@@ -317,7 +563,7 @@ def diagnose_fault(
         and top_signals[0]["abs_z"] >= 3.0
         and not candidates
     )
-    is_open_set = bool((open_set_info and open_set_info.get("is_unknown")) or rule_open_set)
+    is_open_set = bool(((open_set_info and open_set_info.get("is_unknown")) and not rule_explained_known) or rule_open_set)
 
     if is_open_set:
         nearest = (
@@ -338,6 +584,17 @@ def diagnose_fault(
         )
         top3 = nearest[:3]
         likely_source = causal["likely_source"] or (top3[0]["likely_component"] if top3 else None)
+        roles_info = classify_component_roles(
+            active_components,
+            signed_z_clean,
+            profile,
+            candidates=top3,
+            rule_candidates=rule_cands_rich,
+            likely_source=likely_source,
+            likely_failure_mode="unknown_fault",
+            status="alert" if active_components else "normal",
+            open_set=True,
+        )
         dist_txt = (
             f" (Mahalanobis d_min={open_set_info['min_distance']:.2f} > threshold {open_set_info['threshold']:.2f})"
             if open_set_info and open_set_info.get("min_distance") is not None
@@ -363,6 +620,7 @@ def diagnose_fault(
             "failure_candidates": top3,
             "top3_candidates": top3,
             "ml_probabilities": ml_probs,
+            **roles_info,
             "reasons": reasons,
             "_has_active_signals": has_active_signals,
         }
@@ -379,9 +637,32 @@ def diagnose_fault(
             likely_source = best_cand["likely_component"]
 
     likely_mode = top3[0]["failure_mode"] if top3 else None
+    status = "alert" if (active_components or top3) else "normal"
+    roles_info = classify_component_roles(
+        active_components,
+        signed_z_clean,
+        profile,
+        candidates=candidates,
+        rule_candidates=rule_cands_rich,
+        likely_source=likely_source,
+        likely_failure_mode=likely_mode,
+        status=status,
+        open_set=False,
+    )
     reasons = []
-    if likely_source is not None:
+    if len(roles_info["primary_faults"]) > 1:
+        p_desc = ", ".join(
+            f"{pf['component']} ({pf['mode'].replace('_', ' ')})"
+            for pf in roles_info["primary_faults"]
+        )
+        reasons.append(f"concurrent primary faults detected: {p_desc}")
+    elif likely_source is not None:
         reasons.append(f"likely affected component is '{likely_source}'")
+    if roles_info["secondary_components"]:
+        reasons.append(
+            f"possibly affected secondary components (shared signals/dependency): "
+            f"{', '.join(roles_info['secondary_components'])}"
+        )
     if top3:
         top = top3[0]
         reasons.append(
@@ -394,7 +675,6 @@ def diagnose_fault(
         )
         reasons.append(f"largest deviations: {sig_desc}")
 
-    status = "alert" if (active_components or top3) else "normal"
     raw_res = {
         "status": status,
         "likely_source": likely_source,
@@ -409,6 +689,7 @@ def diagnose_fault(
         "failure_candidates": top3,
         "top3_candidates": top3,
         "ml_probabilities": ml_probs,
+        **roles_info,
         "reasons": reasons,
         "_has_active_signals": has_active_signals,
     }

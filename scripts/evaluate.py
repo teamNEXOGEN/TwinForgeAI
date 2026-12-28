@@ -21,6 +21,7 @@ from twinforge.evaluate import (
     evaluate_rul,
     expected_calibration_error,
     fault_localization_accuracy,
+    fault_localization_precision_recall,
     reliability_bins,
     save_json_report,
 )
@@ -28,17 +29,18 @@ from twinforge.simulate import generate_pump
 from twinforge.utils import configure_logging
 
 
-HELD_OUT_CASES: list[tuple[int, str | None, str]] = [
-    (201, None, "bearing"),
-    (202, "bearing_wear", "bearing"),
-    (203, "cavitation", "impeller"),
-    (204, "overheating", "motor"),
-    (205, "seal_leakage", "mechanical_seal"),
-    (206, "suction_blockage", "suction_line"),
-    (207, "shaft_misalignment", "shaft"),
-    (208, "coupling_looseness", "coupling"),
-    (209, "volute_erosion", "volute_casing"),
-    (210, "wear_ring_clearance", "wear_rings"),
+HELD_OUT_CASES: list[tuple[int, str | list[str] | None, str | set[str], str]] = [
+    (201, None, set(), "healthy"),
+    (202, "bearing_wear", "bearing", "bearing_wear"),
+    (203, "cavitation", "impeller", "cavitation"),
+    (204, "overheating", "motor", "overheating"),
+    (205, "seal_leakage", "mechanical_seal", "seal_leakage"),
+    (206, "suction_blockage", "suction_line", "suction_blockage"),
+    (207, "shaft_misalignment", "shaft", "shaft_misalignment"),
+    (208, "coupling_looseness", "coupling", "coupling_looseness"),
+    (209, "volute_erosion", "volute_casing", "volute_erosion"),
+    (210, "wear_ring_clearance", "wear_rings", "wear_ring_clearance"),
+    (211, ["bearing_wear", "overheating"], {"bearing", "motor"}, "multi_fault"),
 ]
 
 
@@ -57,14 +59,20 @@ def main() -> None:
     pred_sources = []
     true_sources = []
     detected_flags = []
+    pred_comp_sets = []
+    true_comp_sets = []
+    loc_labels = []
+    loc_det_flags = []
 
-    for seed, fault, comp in HELD_OUT_CASES:
+    for seed, fault, comp, case_name in HELD_OUT_CASES:
         df, truth = generate_pump(hours=args.hours, seed=seed, fault=fault, onset_h=24, fail_h=66)
         engine.reset()
         alarm_seq = []
         pred_ruls, true_ruls, low_ruls, high_ruls = [], [], [], []
         risk_probs, risk_outcomes = [], []
         warn_hours = []
+        true_set = {comp} if isinstance(comp, str) else set(comp)
+        primary_eval_comp = next(iter(sorted(true_set))) if true_set else "bearing"
 
         fail_idx = int(np.argmax(truth["failed"].to_numpy())) if truth["failed"].any() else len(df) - 1
         fail_h = fail_idx / 60.0
@@ -72,9 +80,9 @@ def main() -> None:
         for i in range(0, len(df), args.chunk):
             part = df.iloc[i : i + args.chunk]
             snap = engine.ingest(part.to_dict("records"))
-            alarm_seq.extend([snap["components"][comp]["alert"]] * len(part))
+            alarm_seq.extend([snap["components"][primary_eval_comp]["alert"]] * len(part))
             if fault is not None and i % 60 == 0:
-                fc = engine.forecast(comp)
+                fc = engine.forecast(primary_eval_comp)
                 now_h = (i + len(part) - 1) / 60.0
                 if fc["status"] == "degrading" and now_h < fail_h:
                     rem_h = max(0.0, fail_h - now_h)
@@ -87,14 +95,20 @@ def main() -> None:
                     warn_hours.append(now_h)
 
         det = detection(alarm_seq, truth["damage"] > 0.05)
-        case_name = fault or "healthy"
         a1_results[case_name] = det
 
         if fault is not None:
             diag = engine.diagnose()
-            pred_sources.append(diag.get("likely_source"))
-            true_sources.append(comp)
-            detected_flags.append(any(alarm_seq))
+            pred_prim = list(diag.get("primary_components") or ([diag["likely_source"]] if diag.get("likely_source") else []))
+            pred_comp_sets.append(pred_prim)
+            true_comp_sets.append(true_set)
+            loc_labels.append(case_name)
+            loc_det_flags.append(any(alarm_seq))
+
+            if isinstance(fault, str) and isinstance(comp, str):
+                pred_sources.append(diag.get("likely_source"))
+                true_sources.append(comp)
+                detected_flags.append(any(alarm_seq))
 
             rul_stats = evaluate_rul(pred_ruls, true_ruls, low_ruls, high_ruls, split_hours=20.0)
             lt = detection_lead_time(
@@ -112,10 +126,12 @@ def main() -> None:
             }
 
         logger.info("seed=%d fault=%s det=%s", seed, case_name, det)
-        print(f"seed={seed} fault={case_name:14s} det={det}")
+        print(f"seed={seed} fault={case_name:20s} det={det}")
 
-    loc = fault_localization_accuracy(pred_sources, true_sources, detected_flags)
-    print("Localization:", loc)
+    loc_single = fault_localization_accuracy(pred_sources, true_sources, detected_flags)
+    loc_pr = fault_localization_precision_recall(pred_comp_sets, true_comp_sets, loc_det_flags, loc_labels)
+    loc = {**loc_single, **loc_pr}
+    print("Localization (all 9 faults + multi_fault):", loc)
 
     # Classifier calibration (Brier & reliability bins), hysteresis flips, and open-set check on held-out seeds
     clf = engine.fault_classifier
@@ -126,8 +142,8 @@ def main() -> None:
         top_correct: list[int] = []
         stability: dict[str, dict[str, object]] = {}
 
-        for idx, (seed, fault, comp) in enumerate(HELD_OUT_CASES):
-            if fault is None:
+        for idx, (seed, fault, comp, _case_name) in enumerate(HELD_OUT_CASES):
+            if fault is None or not isinstance(fault, str):
                 continue
             df_h, truth_h = generate_pump(hours=36.0, seed=seed + 20, fault=fault, onset_h=6.0, fail_h=30.0)
             clean_h, _ = engine.baseline.residuals(df_h), None

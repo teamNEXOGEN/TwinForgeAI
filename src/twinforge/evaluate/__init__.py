@@ -22,6 +22,7 @@ from .metrics import (
     component_state_accuracy,
     detection,
     fault_localization_accuracy,
+    fault_localization_precision_recall,
     state_estimation_mae,
     whatif_decision_metrics,
 )
@@ -71,6 +72,7 @@ __all__ = [
     "expected_calibration_error",
     "false_alarm_episodes",
     "fault_localization_accuracy",
+    "fault_localization_precision_recall",
     "format_markdown_summary",
     "latency_summary",
     "measure_latency",

@@ -9,13 +9,15 @@ from typing import Any
 
 @dataclass
 class ComponentState:
-    """Live health, degradation index, anomaly score, alert, and quality for one part."""
+    """Live health, degradation index, anomaly score, alert, role, and quality for one part."""
 
     health: float = 100.0
     index: float = 0.0
     anomaly_score: float = 0.0
     alert: bool = False
     data_quality: str = "ok"  # ok | reduced | unknown
+    role: str = "healthy"  # primary | secondary | healthy
+    role_reason: str | None = None
 
 
 PUMP_COMPONENT_SPECS: dict[str, dict[str, Any]] = {

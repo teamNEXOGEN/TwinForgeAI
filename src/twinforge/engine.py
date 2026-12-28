@@ -517,6 +517,12 @@ class Engine:
             snap = self.state.snapshot()
             active = [c for c, s in snap["components"].items() if s["alert"]]
 
+        comp_roles = self.latest_diagnosis.get("component_roles") or {}
+        role_reasons = self.latest_diagnosis.get("role_reasons") or {}
+        for comp_name, comp_obj in self.state.components.items():
+            comp_obj.role = str(comp_roles.get(comp_name, "healthy"))
+            comp_obj.role_reason = role_reasons.get(comp_name)
+
         if active:
             crit = any(self.state.components[c].index >= 1.0 for c in active)
             self.state.status = "critical" if crit else "warning"

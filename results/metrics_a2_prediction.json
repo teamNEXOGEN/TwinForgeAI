@@ -169,5 +169,24 @@
     "brier_score": 0.055831924687500006,
     "ece": 0.07149062500000004,
     "missed_failure_rate": 0.0
+  },
+  "multi_fault": {
+    "mae": 2.176151041666666,
+    "rmse": 2.5683150725002455,
+    "mean_signed_error": -1.3600135416666652,
+    "median_signed_error": -1.551966666666666,
+    "late_warning_fraction": 0.28125,
+    "rul_mae_early": 1.6003750000000005,
+    "rul_mae_late": 2.521616666666666,
+    "coverage": 1.0,
+    "prognostic_horizon_h": 14.766666666666666,
+    "alpha_lambda_accuracy": 0.6774193548387096,
+    "relative_accuracy": 0.7556422865256782,
+    "count": 32,
+    "lead_time_h": 31.766666666666666,
+    "actionable": true,
+    "brier_score": 0.075563605625,
+    "ece": 0.16347499999999995,
+    "missed_failure_rate": 0.0
   }
 }
