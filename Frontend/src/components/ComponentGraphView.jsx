@@ -42,6 +42,8 @@ export default function ComponentGraphView({
   components = [],
   rootCause = null,
   causalPath = [],
+  primaryComponents = [],
+  secondaryComponents = [],
   selectedId = null,
   onSelect = null,
 }) {
@@ -73,6 +75,8 @@ export default function ComponentGraphView({
   };
 
   const effRoot = rootCause || (Array.isArray(causalPath) && causalPath.length ? causalPath[0] : null);
+  const primarySet = new Set(Array.isArray(primaryComponents) && primaryComponents.length ? primaryComponents : (effRoot ? [effRoot] : []));
+  const secondarySet = new Set(Array.isArray(secondaryComponents) ? secondaryComponents : []);
   const affected = downstreamOf(effRoot, graph.edges);
   const pathEdgeSet = new Set();
   const pathNodeSet = new Set(Array.isArray(causalPath) ? causalPath : []);
@@ -131,7 +135,10 @@ export default function ComponentGraphView({
         })}
         {graph.nodes.map((n) => {
           const [x, y] = pos(n.id);
-          const isRoot = n.id === effRoot;
+          const compObj = components.find((c) => c.id === n.id);
+          const nodeRole = compObj?.role || (primarySet.has(n.id) ? 'primary' : (secondarySet.has(n.id) ? 'secondary' : 'healthy'));
+          const isRoot = n.id === effRoot || nodeRole === 'primary';
+          const isSecondary = nodeRole === 'secondary';
           const isSelected = n.id === selectedId;
           const inCausal = pathNodeSet.has(n.id);
           const st = status(n.id);
@@ -140,6 +147,7 @@ export default function ComponentGraphView({
               key={n.id}
               data-testid={`node-${n.id}`}
               data-status={st}
+              data-role={nodeRole}
               data-root={isRoot ? 'true' : 'false'}
               data-selected={isSelected ? 'true' : 'false'}
               style={{ cursor: onSelect ? 'pointer' : 'default' }}
@@ -165,8 +173,9 @@ export default function ComponentGraphView({
                 height={nodeH}
                 rx="8"
                 fill={inCausal ? '#251c27' : '#1c2431'}
-                stroke={statusColor(st)}
+                stroke={isSecondary ? '#94a3b8' : statusColor(st)}
                 strokeWidth={isRoot ? 3.5 : isSelected ? 2.5 : 1.8}
+                strokeDasharray={isSecondary ? '4 2' : undefined}
               />
               <text x={x} y={y + 4} fill="#e6edf6" fontSize={isV2 ? '10.5' : '12'} textAnchor="middle">
                 {n.label}

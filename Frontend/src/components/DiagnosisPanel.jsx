@@ -21,6 +21,12 @@ export default function DiagnosisPanel({
   const chain = Array.isArray(diagnosis?.causal_chain)
     ? diagnosis.causal_chain
     : (Array.isArray(v2?.causal_path) ? v2.causal_path : []);
+  const primaryFaults = Array.isArray(v2?.primary_faults) && v2.primary_faults.length
+    ? v2.primary_faults
+    : (Array.isArray(diagnosis?.primary_faults) ? diagnosis.primary_faults : []);
+  const secondaryComps = Array.isArray(v2?.secondary_components) && v2.secondary_components.length
+    ? v2.secondary_components
+    : (Array.isArray(diagnosis?.secondary_components) ? diagnosis.secondary_components : []);
   const evidence = diagnosis?.evidence || v2?.reasons || [];
 
   const compLabel = selectedId ? (COMPONENT_META_V2[selectedId]?.label || selectedId) : null;
@@ -57,9 +63,17 @@ export default function DiagnosisPanel({
           <div className="muted" style={{ marginTop: 2, fontSize: '0.78rem' }}>
             {isSensorFault
               ? 'Sensor fault (asset is not at fault)'
-              : `Component: ${component || '–'}`}{' '}
+              : (primaryFaults.length > 1
+                ? `Primary components (${primaryFaults.length}): ${primaryFaults.map((pf) => `${pf.component} (${String(pf.mode || '').replace(/_/g, ' ')})`).join(' · ')}`
+                : `Component: ${component || '–'}`)}{' '}
             · confidence {formatPercent(confidence)}
           </div>
+
+          {secondaryComps.length > 0 && !isSensorFault && (
+            <div className="muted" style={{ marginTop: 4, fontSize: '0.74rem' }} data-testid="diagnosis-secondary-comps">
+              Possibly affected: {secondaryComps.join(', ')}
+            </div>
+          )}
 
           {top3.length > 0 && !isSensorFault && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }} data-testid="diagnosis-top3">

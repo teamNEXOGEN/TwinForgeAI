@@ -282,6 +282,8 @@ export function Dashboard({ presentationMode = false } = {}) {
               components={componentsV2}
               rootCause={rootCauseV2}
               causalPath={stateV2?.diagnosis?.causal_path || []}
+              primaryComponents={stateV2?.diagnosis?.primary_components || []}
+              secondaryComponents={stateV2?.diagnosis?.secondary_components || []}
               selectedId={selectedComponent}
               onSelect={setSelectedComponent}
             />

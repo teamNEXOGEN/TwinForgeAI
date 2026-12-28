@@ -44,6 +44,8 @@ export default function ComponentTile({ component, selected = false, onSelect })
     health,
     healthFrac,
     status = 'normal',
+    role = 'healthy',
+    role_reason = null,
     risk,
     index,
     chip,
@@ -61,7 +63,9 @@ export default function ComponentTile({ component, selected = false, onSelect })
   const chipTone = chipMeta ? chipMeta.tone : status;
   const barPct = pctFrac !== null ? Math.max(0, Math.min(100, Math.round(pctFrac * 100))) : 0;
   const effRisk = risk !== undefined ? risk : index;
-  const stroke = statusColor(status);
+  const isSecondary = role === 'secondary' || chipMeta?.key === 'secondary';
+  const tileClassStatus = isSecondary ? 'secondary' : status;
+  const stroke = isSecondary ? '#94a3b8' : statusColor(status);
 
   const body = (
     <>
@@ -108,8 +112,10 @@ export default function ComponentTile({ component, selected = false, onSelect })
     return (
       <button
         type="button"
-        className={`tile ${status}${selected ? ' selected' : ''}`}
+        className={`tile ${tileClassStatus}${selected ? ' selected' : ''}`}
         data-testid={`tile-${id}`}
+        data-role={role}
+        title={role_reason || undefined}
         aria-pressed={selected}
         onClick={() => onSelect(id)}
       >

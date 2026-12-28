@@ -124,12 +124,17 @@ export function componentStateChip(comp) {
   if (dq === 'reduced') {
     return { key: 'sensor_suspect', label: 'sensor-suspect', tone: 'warning' };
   }
-  if (comp?.alert || comp?.status === 'critical' || (typeof comp?.index === 'number' && comp.index >= 0.30)) {
+  if (comp?.role === 'secondary') {
+    return { key: 'secondary', label: 'possibly affected', tone: 'muted' };
+  }
+  if (comp?.role === 'primary' || comp?.alert || comp?.status === 'critical' || (typeof comp?.index === 'number' && comp.index >= 0.30)) {
     const isCrit = comp?.status === 'critical' || (typeof comp?.index === 'number' && comp.index >= 0.70);
     return { key: 'alert', label: 'alert', tone: isCrit ? 'critical' : 'warning' };
   }
   return { key: 'normal', label: 'normal', tone: 'ok' };
 }
+
+const ROLE_ORDER = { primary: 0, secondary: 1, healthy: 2 };
 
 export function normalizeComponentsV2(stateV2, historyV2 = []) {
   const rawList = Array.isArray(stateV2?.components) ? stateV2.components : [];
@@ -154,9 +159,12 @@ export function normalizeComponentsV2(stateV2, historyV2 = []) {
     const chip = componentStateChip(c);
     const derivedStatus = chip.key === 'alert'
       ? (typeof c.index === 'number' && c.index >= 0.70 ? 'critical' : 'warning')
-      : (chip.key === 'sensor_suspect' || chip.key === 'no_data' ? 'warning' : 'normal');
+      : (chip.key === 'secondary'
+        ? 'secondary'
+        : (chip.key === 'sensor_suspect' || chip.key === 'no_data' ? 'warning' : 'normal'));
     return {
       ...c,
+      role: c.role || (chip.key === 'alert' ? 'primary' : (chip.key === 'secondary' ? 'secondary' : 'healthy')),
       name: meta.label,
       healthFrac,
       status: c.status || derivedStatus,
@@ -165,8 +173,11 @@ export function normalizeComponentsV2(stateV2, historyV2 = []) {
     };
   });
 
-  // Sort by risk descending (alert, index, z) with deterministic profile tie-break.
+  // Sort by role (primary -> secondary -> healthy), then alert, index, z descending.
   enriched.sort((a, b) => {
+    const aRole = ROLE_ORDER[a.role] ?? (a.alert ? 0 : 2);
+    const bRole = ROLE_ORDER[b.role] ?? (b.alert ? 0 : 2);
+    if (aRole !== bRole) return aRole - bRole;
     const aAlert = a.alert ? 1 : 0;
     const bAlert = b.alert ? 1 : 0;
     if (bAlert !== aAlert) return bAlert - aAlert;
@@ -249,10 +260,14 @@ export function stateV1FromV2(v2, healthMeta = null) {
         sensor_fault: isSensor,
         evidence: v2.diagnosis.reasons || [],
         causal_chain: v2.diagnosis.causal_path || [],
+        primary_components: v2.diagnosis.primary_components || [],
+        secondary_components: v2.diagnosis.secondary_components || [],
+        primary_faults: v2.diagnosis.primary_faults || [],
       }
     : null;
 
   const sortedComps = normalizeComponentsV2(v2);
+  const compById = Object.fromEntries(sortedComps.map((c) => [c.id, c]));
   const targetComp = (top1?.component && comps.find((c) => c.id === top1.component)) || sortedComps[0] || comps[0];
   const rulObj = targetComp?.rul || { p10: null, p50: null, p90: null, reason: 'no_trend' };
 
@@ -263,14 +278,45 @@ export function stateV1FromV2(v2, healthMeta = null) {
 
   const alerts = [];
   if (diagnosis) {
-    alerts.push({
-      id: `${diagnosis.failure_mode}-${v2.tick}`,
-      level: statusNorm === 'critical' ? 'critical' : 'warning',
-      message: diagnosis.sensor_fault
-        ? `Sensor fault: ${(v2.diagnosis.faulty_sensors || []).join(', ') || 'channel quality degraded'}`
-        : `${diagnosis.label} in ${diagnosis.component || 'pump'}`,
-      ts: Date.now(),
-    });
+    if (diagnosis.sensor_fault) {
+      alerts.push({
+        id: `${diagnosis.failure_mode}-${v2.tick}`,
+        level: 'warning',
+        role: 'sensor',
+        component: null,
+        message: `Sensor fault: ${(v2.diagnosis.faulty_sensors || []).join(', ') || 'channel quality degraded'}`,
+        ts: Date.now(),
+      });
+    } else {
+      const pFaults = Array.isArray(diagnosis.primary_faults) && diagnosis.primary_faults.length
+        ? diagnosis.primary_faults
+        : [{ mode: diagnosis.failure_mode, component: diagnosis.component }];
+      for (const pf of pFaults) {
+        const pMode = String(pf.mode || diagnosis.failure_mode || 'fault').replace(/_/g, ' ');
+        const pComp = pf.component || diagnosis.component || 'pump';
+        alerts.push({
+          id: `primary-${pMode}-${pComp}`,
+          level: statusNorm === 'critical' ? 'critical' : 'warning',
+          role: 'primary',
+          component: pComp,
+          message: `${pMode} in ${String(pComp).replace(/_/g, ' ')}`,
+          ts: Date.now(),
+        });
+      }
+      for (const secId of diagnosis.secondary_components || []) {
+        const secComp = compById[secId];
+        const secLabel = COMPONENT_META_V2[secId]?.label || secId;
+        const secReason = secComp?.role_reason || 'Possibly affected (shared signals / dependency)';
+        alerts.push({
+          id: `secondary-${secId}`,
+          level: 'muted',
+          role: 'secondary',
+          component: secId,
+          message: `${secLabel} — ${secReason}`,
+          ts: Date.now(),
+        });
+      }
+    }
   }
 
   return {
@@ -308,6 +354,8 @@ export function stateV1FromV2(v2, healthMeta = null) {
       status: c.status,
       risk: c.index,
       alert: c.alert,
+      role: c.role || 'healthy',
+      role_reason: c.role_reason || null,
       data_quality: c.data_quality,
       rul: c.rul,
       z: c.z,

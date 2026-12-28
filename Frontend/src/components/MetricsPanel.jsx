@@ -173,7 +173,9 @@ export default function MetricsPanel({ metrics, benchmarks, trainingReport, live
             <div className="kpi">
               <div className="label">A1 Monitoring &amp; Localization</div>
               <div className="value">{avgF1 !== null ? avgF1.toFixed(3) : '–'} F1</div>
-              <div className="sub">Max {maxFaDay !== null ? maxFaDay.toFixed(2) : '–'} FA/day · Loc {loc.correct_localizations}/{loc.detected_faults}</div>
+              <div className="sub">
+                Max {maxFaDay !== null ? maxFaDay.toFixed(2) : '–'} FA/day · Loc P={loc.micro_precision != null ? formatPercent(loc.micro_precision) : formatPercent(loc.accuracy)} · R={loc.micro_recall != null ? formatPercent(loc.micro_recall) : '–'}
+              </div>
             </div>
             <div className="kpi">
               <div className="label">A2 RUL &amp; CQR Uncertainty</div>
@@ -198,10 +200,11 @@ export default function MetricsPanel({ metrics, benchmarks, trainingReport, live
         <div className="card" data-testid="heldout-benchmarks">
           <h2>
             <span>Held-out 9-fault benchmark &amp; CQR calibration (seeds 201–210)</span>
-            {loc.accuracy !== undefined && (
-              <span className="pill normal" style={{ textTransform: 'none', letterSpacing: 0 }}>
+            {(loc.micro_precision !== undefined || loc.accuracy !== undefined) && (
+              <span className="pill normal" style={{ textTransform: 'none', letterSpacing: 0 }} data-testid="heldout-localization-badge">
                 <span className="dot" aria-hidden="true" />
                 Localization {loc.correct_localizations}/{loc.detected_faults} ({formatPercent(loc.accuracy)})
+                {loc.micro_precision != null && ` · P ${formatPercent(loc.micro_precision)} · R ${formatPercent(loc.micro_recall)} · F1 ${formatPercent(loc.micro_f1)}`}
               </span>
             )}
           </h2>

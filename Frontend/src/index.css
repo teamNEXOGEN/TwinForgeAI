@@ -256,6 +256,12 @@ a { color: var(--accent); text-decoration: none; }
 .tile.normal { border-inline-start-color: var(--ok); }
 .tile.warning { border-inline-start-color: var(--warn); }
 .tile.critical { border-inline-start-color: var(--crit); }
+.tile.secondary {
+  border-inline-start-color: rgba(148, 163, 184, 0.65);
+  border-style: dashed;
+  border-inline-start-style: solid;
+  opacity: 0.78;
+}
 .tile .row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .bar { height: 6px; background: #071222; border-radius: 4px; margin-block-start: 6px; overflow: hidden; }
 .bar > span { display: block; height: 100%; transition: width 0.5s, background 0.5s; }
@@ -272,6 +278,12 @@ a { color: var(--accent); text-decoration: none; }
 .alert.warning { border-inline-start-color: var(--warn); }
 .alert.critical { border-inline-start-color: var(--crit); }
 .alert.info { border-inline-start-color: var(--accent); }
+.alert.muted {
+  border-inline-start-color: rgba(148, 163, 184, 0.55);
+  background: rgba(15, 23, 42, 0.52);
+  color: var(--text-dim);
+  font-size: 0.82rem;
+}
 
 .btn {
   padding: 7px 13px;
@@ -307,6 +319,7 @@ a { color: var(--accent); text-decoration: none; }
 .badge.ok, .badge.normal { background: rgba(34, 229, 168, 0.16); color: var(--ok); }
 .badge.warning { background: rgba(251, 191, 36, 0.18); color: var(--warn); }
 .badge.stuck, .badge.dropout, .badge.drift, .badge.critical { background: rgba(251, 113, 133, 0.2); color: var(--crit); }
+.badge.muted { background: rgba(148, 163, 184, 0.14); color: var(--text-dim); border: 1px solid rgba(148, 163, 184, 0.28); }
 
 .eventlog { max-block-size: 230px; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; font-size: 0.78rem; }
 .eventlog div { padding: 4px 0; border-bottom: 1px dashed var(--border); }

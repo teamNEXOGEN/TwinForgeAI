@@ -1,8 +1,10 @@
-const isSensorAlert = (a) => /sensor|stuck|dropout|drift/i.test(`${a.id || ''} ${a.message || ''}`);
+const isSensorAlert = (a) => a.role === 'sensor' || /sensor|stuck|dropout|drift/i.test(`${a.id || ''} ${a.message || ''}`);
+const isSecondaryAlert = (a) => a.role === 'secondary' || a.level === 'muted' || /^secondary-/i.test(a.id || '');
 
 export default function AnomalyAlerts({ alerts = [] }) {
   const sensorAlerts = alerts.filter(isSensorAlert);
-  const assetAlerts = alerts.filter((a) => !isSensorAlert(a));
+  const secondaryAlerts = alerts.filter((a) => !isSensorAlert(a) && isSecondaryAlert(a));
+  const assetAlerts = alerts.filter((a) => !isSensorAlert(a) && !isSecondaryAlert(a));
 
   return (
     <div className="card">
@@ -10,19 +12,32 @@ export default function AnomalyAlerts({ alerts = [] }) {
         <span>Alerts</span>
         {alerts.length > 0 && (
           <span className="muted" style={{ textTransform: 'none', letterSpacing: 0, fontSize: '0.72rem' }}>
-            {assetAlerts.length} asset · {sensorAlerts.length} sensor
+            {assetAlerts.length} primary
+            {secondaryAlerts.length > 0 ? ` · ${secondaryAlerts.length} possibly affected` : ''}
+            {sensorAlerts.length > 0 ? ` · ${sensorAlerts.length} sensor` : ''}
           </span>
         )}
       </h2>
       {alerts.length === 0 && <div className="muted">No active alerts. Behaviour matches load-conditioned expectation.</div>}
 
       {assetAlerts.length > 0 && (
-        <div style={{ display: 'grid', gap: 6, marginBottom: sensorAlerts.length ? 8 : 0 }} data-testid="asset-fault-alerts">
+        <div style={{ display: 'grid', gap: 6, marginBottom: (secondaryAlerts.length || sensorAlerts.length) ? 8 : 0 }} data-testid="asset-fault-alerts">
           <div className="muted" style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-            Mechanical / Asset Faults
+            Primary Asset Fault{assetAlerts.length > 1 ? 's' : ''}
           </div>
           {assetAlerts.map((a) => (
             <div key={a.id} className={`alert ${a.level}`} role="alert">{a.message}</div>
+          ))}
+        </div>
+      )}
+
+      {secondaryAlerts.length > 0 && (
+        <div style={{ display: 'grid', gap: 5, marginBottom: sensorAlerts.length ? 8 : 0 }} data-testid="secondary-affected-alerts">
+          <div className="muted" style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+            Possibly Affected (Shared Signals / Dependency)
+          </div>
+          {secondaryAlerts.map((a) => (
+            <div key={a.id} className="alert muted" role="status">{a.message}</div>
           ))}
         </div>
       )}
