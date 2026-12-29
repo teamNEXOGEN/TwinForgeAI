@@ -6,16 +6,16 @@
 
 ## Reference Demonstration Assets in Repository
 
-- **Live 5-Minute Script**: [docs/demo_script.md](file:///home/deba/Desktop/TwinForgeAI/docs/demo_script.md)
-- **Recorder Checklist**: [docs/demo/demo_video_link.md](file:///home/deba/Desktop/TwinForgeAI/docs/demo/demo_video_link.md)
+- **Live 5-Minute Script**: [docs/demo_script.md](../docs/demo_script.md)
+- **Recorder Checklist**: [docs/demo/demo_video_link.md](../docs/demo/demo_video_link.md)
 - **Visual Walkthrough Screenshots (7 Views)**:
-  - [dashboard.png](file:///home/deba/Desktop/TwinForgeAI/submission/evidence/screenshots/dashboard.png)
-  - [whatif.png](file:///home/deba/Desktop/TwinForgeAI/submission/evidence/screenshots/whatif.png)
-  - [alert_view.png](file:///home/deba/Desktop/TwinForgeAI/submission/evidence/screenshots/alert_view.png)
-  - [replay_view.png](file:///home/deba/Desktop/TwinForgeAI/submission/evidence/screenshots/replay_view.png)
-  - [component_graph.png](file:///home/deba/Desktop/TwinForgeAI/submission/evidence/screenshots/component_graph.png)
-  - [bearing_wear_alert.png](file:///home/deba/Desktop/TwinForgeAI/submission/evidence/screenshots/bearing_wear_alert.png)
-  - [cavitation_alert.png](file:///home/deba/Desktop/TwinForgeAI/submission/evidence/screenshots/cavitation_alert.png)
+  - [dashboard.png](evidence/screenshots/dashboard.png)
+  - [whatif.png](evidence/screenshots/whatif.png)
+  - [alert_view.png](evidence/screenshots/alert_view.png)
+  - [replay_view.png](evidence/screenshots/replay_view.png)
+  - [component_graph.png](evidence/screenshots/component_graph.png)
+  - [bearing_wear_alert.png](evidence/screenshots/bearing_wear_alert.png)
+  - [cavitation_alert.png](evidence/screenshots/cavitation_alert.png)
 
 ## 5-Minute Walkthrough Sequence
 

@@ -1,36 +1,118 @@
 # Technical Explanation — TwinForgeAI (`GITACVPS002`)
 
-## 1. Selected Asset & Scope
+> **Generated deterministically** by `scripts/generate_submission_docs.py` directly from `config/*.yaml`, `models/*.json`, `src/twinforge/anomaly/failure_rules.py`, and `results/*.json` (`generated_at_utc = 2026-12-28T05:38:56.654170+00:00`). Do not edit numbers by hand.
 
-- **Asset**: Centrifugal Water Pump (`centrifugal_pump_01`)
-- **Components (`9`)**: `motor`, `coupling`, `shaft`, `bearing`, `impeller`, `volute_casing`, `wear_rings`, `mechanical_seal`, `suction_line`
-- **Operating Context (`2`)**: `load` (`pu`), `ambient_temp` (`degC`)
-- **Health Signals (`9`)**: `vibration`, `bearing_temp`, `motor_temp`, `suction_pressure`, `discharge_pressure`, `flow_rate`, `rpm`, `motor_current`, `seal_leakage`
+## 1. Selected Asset & Complete Signal Ontology
 
-## 2. System Architecture
+- **Asset ID**: `centrifugal_pump_01` (`centrifugal_water_pump`), sampling interval `60 s`
+- **Components (9)**: `motor`, `coupling`, `shaft`, `bearing`, `impeller`, `volute_casing`, `wear_rings`, `mechanical_seal`, `suction_line`
+- **Operating Context Signals (2)**: `load` (`pu`), `ambient_temp` (`degC`)
+- **Health Signals (9)**: `vibration` (`mm/s`), `bearing_temp` (`degC`), `motor_temp` (`degC`), `suction_pressure` (`bar`), `discharge_pressure` (`bar`), `flow_rate` (`m3/h`), `rpm` (`rev/min`), `motor_current` (`A`), `seal_leakage` (`mL/min`)
+- **Total Signals**: `11` (`2` context + `9` health)
+- **Failure Modes Modeled (9)**: 9 single-fault pump signatures plus `multi_fault` and open-set `unknown_fault` detection
 
-`Ingest (schema + truth stripping)` → `Preprocess (backward-only align + missing/range/stuck flags)` → `State Estimation (Ridge baseline)` → `Anomaly Detection & Diagnosis (z-score + persistence + causal graph + failure signatures + sensor-fault isolation)` → `Prediction (degradation index + Theil-Sen RUL + Monte Carlo risk)` → `Digital Twin (TwinState + StateHistory + SQLite Store)` → `What-If & Decision Engine (copy-only projection + ordered rules + human review)`
+### Signal Operating Ranges & Functional Limits (`config/asset_profile.yaml`)
 
-## 3. Core Algorithms
+| Signal | Unit | Valid Range | Functional Limit (`limit_delta`) | Source / Assumption |
+| --- | --- | --- | --- | --- |
+| `load` | `pu` | 0.0..1.5 | N/A (abs) | Operating envelope (ASSUMPTION: normalized demand / valve opening) |
+| `ambient_temp` | `degC` | -10..55 | N/A (abs) | Plant ambient operating envelope (ASSUMPTION) |
+| `vibration` | `mm/s` | 0..40 | 3.0 (high) | ISO 10816-3 / ISO 20816-3 Zone B-C RMS velocity threshold (ASSUMPTION for delta) |
+| `bearing_temp` | `degC` | 0..150 | 15.0 (high) | Rolling-element bearing thermal rise limit (ASSUMPTION) |
+| `motor_temp` | `degC` | 0..180 | 20.0 (high) | IEC 60034-1 / NEMA MG 1 Class B/F thermal rise allowance (ASSUMPTION for delta) |
+| `suction_pressure` | `bar` | 0..10 | 1.0 (low) | NPSH suction pressure drop limit (ASSUMPTION) |
+| `discharge_pressure` | `bar` | 0..25 | 1.8 (low) | Centrifugal head loss limit (ASSUMPTION) |
+| `flow_rate` | `m3/h` | 0..250 | 20.0 (low) | Rated pump curve deviation limit (ASSUMPTION) |
+| `rpm` | `rev/min` | 0..3000 | 150.0 (abs) | 4-pole 50 Hz induction motor speed envelope (ASSUMPTION for delta) |
+| `motor_current` | `A` | 0..60 | 6.0 (high) | Motor overload current deviation limit (ASSUMPTION) |
+| `seal_leakage` | `mL/min` | 0..100 | 15.0 (high) | API 610 / mechanical seal leakage limit (ASSUMPTION) |
 
-1. **Expected Healthy Baseline (`state/baseline.py`)**: Fits one `Ridge(alpha=1e-3)` model per health signal on `[load, load^2, ambient_temp]` using healthy runs only. Residual spread $\sigma_s$ is estimated on a separate healthy validation run (`seed=101`).
-2. **Anomaly Scoring & Localization (`anomaly/`)**:
-   - Trailing-median smoothed z-score $z_s(t) = \text{median}_W(r_s(t) / \sigma_s)$ triggers an alert only after `persist = 10` consecutive samples above `z_alert = 4.0`.
-   - Signed directional failure signatures distinguish `bearing_wear`, `cavitation`, `overheating`, `seal_leakage`, `suction_blockage`, `shaft_misalignment`, and `wear_ring_clearance`, combined with upstream-first dependency graph filtering (`ComponentGraph`).
-   - `sensor_fault.py` separates missing/stuck/spiking/isolated-drifting channels from coupled asset faults.
-3. **Degradation & RUL (`predict/`)**:
-   - Component degradation index $D(t) = \text{median}_{30}(\max_s \text{dev}_s(t) / L_s)$ where $D=0$ is expected behaviour and $D=1$ is the stated functional limit.
-   - Fits a `Theil-Sen` line (`90%` slope CI) and CQR quantile forecaster over the trailing `240` samples once $D(t) \ge 0.15$ and positive slope is established; returns `null` RUL bounds (`rul_h`, `rul_p25_h`, `rul_low_h`, `rul_high_h` / `rul_hours.{p10,p50,p90}`) with an explicit `reason` / `rul_reason` (`"healthy"` when $D(t) < 0.15$, `"no_trend"` when slope $\le 0$ or sample window $< 60$, `"degrading"` when active, `"tripped"` at shutdown) and never substitutes `nominal_life * health`. An optional `prior_rul` field is populated only if derived from training/fleet trajectories (`null` otherwise).
-4. **What-If & Maintenance Decision (`whatif/`, `decide/`)**:
-   - Runs on a deep copy of `TwinState.snapshot()` without ever altering the live twin.
-   - Applies the stated acceleration law $\text{load\_factor}^{3.0} \times \max(0, 1 + 0.02 \cdot \Delta T_{\text{ambient}})$ and evaluates ordered rules (`CHECK_SENSORS` → `REDUCE_LOAD_AND_REPAIR_NOW` → `SCHEDULE_REPAIR` → `INSPECT` → `CONTINUE_OPERATION`) under `pending_engineer_review`.
+## 2. End-to-End Architecture & Truth Separation
 
-## 4. Datasets, Assumptions & Limitations
+Each `60 s` telemetry batch flows strictly causally through `src/twinforge/engine.py`:
 
-- **Datasets**: Synthetic pump telemetry generated by physical affinity & thermal equations (`simulate/pump_model.py`, `generator.py`) with ±15% per-run fault effect variation and randomized degradation exponents. Optional local adapters support MetroPT-3 (`CC BY 4.0`), UCI Hydraulic Systems (`CC BY 4.0`), and ETDataset (`CC BY-ND 4.0`).
-- **Truth Separation**: Ground-truth frames (`damage`, `fault`, `failed`) are stripped at ingestion and stored/read only by `evaluate/`.
-- **Key Limitations**:
-  1. Synthetic physics equations mean validation accuracy is cleaner than noisy field SCADA data.
-  2. Functional limit $D = 1.0$ and cost units (`inspect: 1`, `repair: 5`, `failure: 50`) are engineering assumptions, not physical collapse or currency.
-  3. Linear trend extrapolation cannot foresee sudden shocks and tends to overestimate early RUL on accelerating wear.
-  4. What-if load/ambient acceleration coefficients are assumed, not learned.
+1. **Ingest & Truth Stripping** (`ingest/schema.py`, `ingest/loader_csv.py`): Enforces monotonically newer timestamps (rejects stale/out-of-order rows) and strips ground-truth columns (`damage`, `fault`, `failed`) before any model or pipeline step sees telemetry.
+2. **Causal Preprocess & Quality Flags** (`preprocess/align.py`, `validate.py`, `quality_flags.py`): Backward-only alignment onto a `60 s` grid with zero look-ahead; flags `missing`, `stuck` (`stuck_count = 8`), and `out_of_range` samples.
+3. **State Estimation & Baseline** (`state/baseline.py`, `state/residuals.py`): Fits per-signal `RidgeCV` (auto-tuned regularization across `alpha` candidates starting at `0.001`, standardized via `StandardScaler`) on **8 physics-informed features** (`load`, `load2`, `load3`, `load_pow13`, `load_hinge_07`, `load_hinge_09`, `ambient_temp`, `load_x_ambient`) using healthy runs only (`train_seeds = [1, 2, 3]`, `17,280` rows, `load_range = [0.2647, 1.3533] pu`, `ambient_range = [15.05, 40.97] degC`). Also fits a **Ledoit-Wolf** residual covariance/precision matrix for multivariate scoring. Per-signal residual spread sigma is estimated on held-out healthy validation `seed = 101` (`2,880` rows).
+4. **Anomaly Detection, Sensor Isolation & Fault Diagnosis** (`anomaly/detector.py`, `sensor_fault.py`, `classifier.py`, `failure_rules.py`, `diagnose.py`, `causal.py`):
+   - **Active detector (`method = mahalanobis`)**: Combines **Ledoit-Wolf Mahalanobis** distance with a chi-square quantile threshold (`target_false_alarm_rate = 3e-05`, `arl_target = 10000`), per-signal **causal EWMA** (`ewma_alpha = 0.15`, `innovation_clip = 6.0`), bounded **two-sided CUSUM** (`cusum_k = 0.75`), trailing median smoothing (`smooth = 10`), volatility excess term, and persistence gating (`persist = 4`, `z_alert = 4.0`).
+   - **Sensor-fault safety gate (`sensor_fault.py`)**: Isolates `missing`, `stuck`, `out_of_range`, spiking, and uncorroborated single-channel `drift` channels before asset alerts are finalized; masks faulty sensor residuals to `NaN` so dead/drifting sensors produce `unknown` / `reduced` quality and `CHECK_SENSORS`, never healthy or Critical asset alerts.
+   - **9-mode fault classifier & causal graph**: Uses a **temperature-scaled** (`T = 1.9336`) `HistGradientBoostingClassifier` trained on `1,960` fault samples (validation accuracy `98.97%`, calibrated top-class Brier `0.00908`, held-out ECE `0.00776`) with **Mahalanobis open-set detection** (`threshold = 4.5` flagging novel faults as `unknown_fault`), paired with **9 signed directional failure signatures**, `DiagnosisHysteresis` stability filtering, and upstream-first `ComponentGraph` root-cause filtering.
+5. **Degradation & Actual Runtime RUL Forecaster** (`predict/trend.py`, `predict/forecaster.py`, `predict/state_space.py`, `predict/calibration.py`):
+   - **Degradation index**: `D_c(t) = median_30(max_s dev_s(t) / limit_delta_s)` (`min_periods = 10`), where `D = 0` is expected healthy behaviour and `D = 1.0` is the stated functional limit (`onset_damage_threshold = 0.05`).
+   - **What actually runs in production (`RULForecaster` loaded from `models/rul_forecaster.joblib`)**:
+     - First, a **Theil-Sen trend gate** (`window = 240` samples, `min_samples = 60`, `min_index = 0.15`, `90%` autocorrelation-adjusted slope CI) checks for a sustained positive degradation trend and supplies `rate_per_h` for what-if projections. When healthy (`D < 0.15`) or non-degrading (`slope <= 0`), the API returns `null` RUL bounds with explicit `reason` (`"healthy"` / `"no_trend"`), never a fabricated `nominal_life * health` placeholder.
+     - When degrading and `rul_forecaster.joblib` is loaded (the default runtime path for `centrifugal_pump_01`), `trend.forecast()` invokes **`RULForecaster`**, a **27-feature causal ensemble** combining:
+       1. A **2-state local-linear-trend Kalman filter** (`[level, rate_per_h]`, causal running MAD noise estimate, `ensemble_kf_weight = 0.1`).
+       2. Four **`HistGradientBoostingRegressor` quantile models** (`max_iter=250`, `max_depth=6`, `lr=0.05`): asymmetric point quantile **`q = 0.38`** (penalizing optimistic late errors more heavily), conservative decision quantile **`p20`** (`0.20`), and interval bounds (`0.05` / `0.95`).
+       3. **Conformalized Quantile Regression (CQR)** calibration (`cqr_confidence = 0.92`, `cqr_scale = 0.2315`) producing finite-sample-adjusted `[rul_low_h, rul_high_h]`.
+       4. **`ConformalRiskCalibrator`** (`risk_calibration = conformal`) outputting calibrated `24 h` failure probability `risk_in_horizon`.
+     - *Fallback only*: If no pre-trained `rul_forecaster.joblib` is present, `trend.forecast()` falls back to a `0.70 / 0.30` blend of `Theil-Sen` and `KalmanDegradationFilter`. (Note: `config/model_config.yaml` retains legacy `forecast.method: theilsen` metadata; the live model artifact is `RULForecaster` documented in `models/forecast_params.json` and `models/manifest.json`.)
+6. **Digital Twin State & Storage** (`twin/model.py`, `graph.py`, `state_history.py`, `storage/db.py`): Maintains per-component health, index, anomaly score, role (`root_cause`, `downstream`, `healthy`), data quality, and SQLite audit persistence.
+7. **Copy-Only What-If Counterfactuals** (`whatif/scenario.py`, `levers.py`, `acceleration.py`, `compare.py`): Operates strictly on a deep copy of `TwinState.snapshot()` — live state is never mutated. Applies the stated acceleration law `rate(load_factor, dT) = rate_0 * load_factor^3.0 * max(0, 1 + 0.02 * dT_ambient)`, sweeps a 9-case sensitivity band (`load_exponent in {2, 3, 4}`, `ambient_rate_per_degC in {0.01, 0.02, 0.03}`), and flags `extrapolating = true` outside the calibrated envelope.
+8. **Decision Engine & Human Review** (`decide/rules.py`, `optimizer.py`, `recommend.py`, `human_review.py`): Evaluates ordered rules `CHECK_SENSORS` -> `REDUCE_LOAD_AND_REPAIR_NOW` -> `SCHEDULE_REPAIR` -> `INSPECT` -> `CONTINUE_OPERATION` using cost weights (`inspect = 1`, `repair = 5`, `failure = 50`, `lead_time_h = 12`, `planned_repair_h = 4.0`, `unplanned_failure_h = 24.0`). Every recommendation defaults to `pending_engineer_review` requiring engineer `approve, reject, modify`.
+
+## 3. Component Dependency Graph & All 9 Pump Failure Modes
+
+### Component Topology (`config/asset_profile.yaml`)
+
+| Component | Monitored Signals | Feeds (Downstream) |
+| --- | --- | --- |
+| `motor` | `motor_temp`, `motor_current`, `rpm` | `coupling` |
+| `coupling` | `vibration`, `rpm` | `shaft` |
+| `shaft` | `vibration`, `rpm` | `bearing`, `impeller`, `mechanical_seal` |
+| `bearing` | `vibration`, `bearing_temp` | terminal |
+| `impeller` | `suction_pressure`, `discharge_pressure`, `flow_rate`, `vibration` | `volute_casing`, `wear_rings` |
+| `volute_casing` | `discharge_pressure`, `flow_rate` | terminal |
+| `wear_rings` | `flow_rate`, `discharge_pressure`, `rpm` | terminal |
+| `mechanical_seal` | `discharge_pressure`, `flow_rate`, `seal_leakage` | terminal |
+| `suction_line` | `suction_pressure`, `flow_rate` | `impeller` |
+
+### Signed Directional Failure Signatures (`src/twinforge/anomaly/failure_rules.py`)
+
+| # | Failure Mode | Target Component | Signed Signal Pattern |
+| ---: | --- | --- | --- |
+| 1 | `bearing_wear` | `bearing` | vibration (+), bearing_temp (+), rpm (steady), suction_pressure (steady) |
+| 2 | `cavitation` | `impeller` | suction_pressure (-), vibration (+), flow_rate (-), discharge_pressure (-) |
+| 3 | `overheating` | `motor` | motor_temp (+), motor_current (+) |
+| 4 | `seal_leakage` | `mechanical_seal` | seal_leakage (+), discharge_pressure (-), flow_rate (-) |
+| 5 | `suction_blockage` | `suction_line` | suction_pressure (-), flow_rate (-), vibration (steady) |
+| 6 | `shaft_misalignment` | `shaft` | vibration (+), rpm (-), bearing_temp (steady), suction_pressure (steady) |
+| 7 | `wear_ring_clearance` | `wear_rings` | flow_rate (-), discharge_pressure (-), rpm (steady), seal_leakage (steady) |
+| 8 | `coupling_looseness` | `coupling` | vibration (+), bearing_temp (steady), suction_pressure (steady), flow_rate (steady) |
+| 9 | `volute_erosion` | `volute_casing` | discharge_pressure (-), flow_rate (-), vibration (steady), seal_leakage (steady) |
+
+## 4. Serialized Model Artifacts (`models/manifest.json`)
+
+| Artifact | SHA-256 Prefix | Size | Format |
+| --- | --- | ---: | --- |
+| `baseline_ridge.joblib` | `707c8654ba80` | 11,451 B | `joblib` |
+| `fault_classifier.joblib` | `d617548dec83` | 1,860,422 B | `joblib` |
+| `rul_forecaster.joblib` | `f52c3ed09bb8` | 3,515,639 B | `joblib` |
+
+- **Data split**: `train_seeds = [1, 2, 3]` (`17,280` healthy rows), `validation_seed = 101` (`2,880` healthy rows), `heldout_test_used = False`, `truth_used_in_training = False`.
+- **RUL forecaster validation**: `rul_train_samples = 6,930`, `rul_val_samples = 3,456`, `rul_val_mae_h = 2.6333 h`, `rul_val_cqr_coverage = 89.29%`.
+- **Integrity & recovery**: `twinforge.utils.model_io.safe_joblib_load` verifies SHA-256 and library versions (`python 3.12.3`, `scikit-learn 1.5.1`, `numpy 1.26.4`); recovery command: `python scripts/train_all.py --skip-data`.
+
+## 5. Limitations, Domain Shift & Assumptions
+
+1. **Synthetic training & validation data**: All training (`seeds [1, 2, 3]`), validation (`seed 101`), and held-out benchmark runs are generated from physics-based centrifugal pump affinity and thermal equations (`src/twinforge/simulate/pump_model.py`, `generator.py`) with randomized +/-15% per-run fault parameters. Real plant SCADA telemetry contains unmodeled harmonics, fouling, valve transients, and non-Gaussian sensor noise that are noisier than synthetic runs.
+2. **Shifted-physics (OOD) generalization — zero-shot vs. healthy-window calibration** (`results/metrics_ood.json`, `120` episodes = `20` seeds/regime x 6 shifted-physics regimes across all `9` fault modes, 1,000-bootstrap 95% CIs):
+   - **Zero-shot (no asset adaptation)**: healthy false-alarm rate **`93.0%` [89.9, 95.4]**, precision **`58.9%`**, recall **`93.8%`**, delay **`40.67 min`**, RUL MAE **`6.00 h`**, 90% CQR coverage **`70.2%`**, localization accuracy **`76.7%`**. Unadapted models trigger heavy false alarms under noise scaling, sensor bias, or shifted operating regimes.
+   - **Calibrated (`Engine.calibrate` on a disjoint stationary healthy window)**: healthy FAR drops to **`0.0%` [0.0, 0.0]**, precision rises to **`97.4%`**, recall **`91.4%`**, delay **`57.24 min`**, RUL MAE drops to **`3.29 h`**, 90% CQR coverage reaches **`81.6%`**, and localization rises to **`85.8%`**.
+   - **Calibration validator under contamination** (rejected vs. accepted windows):
+
+| Contamination Condition | Refused? | Validator Reason | If Forced: Healthy FAR | Forced Precision | Forced Recall |
+| --- | --- | --- | ---: | ---: | ---: |
+| `active_fault_bearing_wear` | YES | Calibration refused: non-stationary or faulty calibration window (vibration shifted 1.58σ across window; bearing_temp shifted 1.59σ across window; drift on vibration (trend_z=25.59); drift on bearing_temp (trend_z=23.74)). | 100.0% | 47.1% | 51.7% |
+| `sensor_drift_bearing_temp` | YES | Calibration refused: non-stationary or faulty calibration window (bearing_temp shifted 1.59σ across window; drift on bearing_temp (trend_z=21.87)). | 40.6% | 74.1% | 56.1% |
+| `sensor_stuck_vibration` | YES | Calibration refused: sensor quality problems detected in vibration ({'stuck': 1593}). | 0.0% | 98.0% | 100.0% |
+| `sensor_dropout_flow_rate` | YES | Calibration refused: sensor quality problems detected in flow_rate ({'missing': 1000}). | 0.0% | 98.0% | 100.0% |
+| `static_sensor_bias_ood` | NO | Accepted stationary window | 0.0% | 95.5% | 100.0% |
+| `insufficient_load_span` | NO | Accepted stationary window | 60.4% | 75.9% | 100.0% |
+
+   Note: `insufficient_load_span` is currently **not refused** by the validator and produces `60.4%` healthy FAR if calibrated on a narrow-load window.
+3. **Public run-to-failure dataset coverage — NASA IMS Bearing Set 2 (Bearing 1)** (`results/metrics_public_bearing.json`, `982` snapshots at `10 min` intervals over `163.5 h`, **no retraining**): earliest warning at `2004-02-16 14:22:39` (`63.67 h` before failure), overall RUL MAE **`12.36 h [8.79, 16.03]`** (`n = 35`), late-horizon (`<= 24 h`) MAE **`7.27 h [4.39, 10.36]`**, **90% CQR interval coverage `62.9% [45.7, 77.1]`** (`35` predictions). Limitations: NASA IMS Set 2 logs 10-minute vibration snapshots on a constant-load (6,000 lbs, 2,000 rpm) shaft bearing rig and lacks temperature, pressure, flow, and current sensors; unobserved channels remain missing ('reduced' quality) and stationary context uses minimal micro-jitter (0.002 pu / 0.02 °C) to satisfy continuous context checks. Without retraining on 164-hour industrial trajectories, CQR uncertainty bounds calibrated on shorter 72h synthetic pumps undercover long-horizon (>24h) true RUL early in wear while tightening in the final 24h.
+4. **Assumed what-if laws & dimensionless cost/limit weights**: What-if acceleration parameters (`load_factor^3.0`, `2%/degC` ambient delta), functional deviation limit `D = 1.0`, and maintenance cost units (`inspect = 1`, `repair = 5`, `failure = 50`) are **explicit engineering assumptions**, not learned causal laws or currency amounts. They must be recalibrated on real plant failure logs before deployment.
+5. **Known runtime caveats**: See `results/final_verification.md` and `docs/performance_evidence.md` for honest reporting of pre-suppression `sensor_drift` alarms during slow initial drift buildup, `bearing_wear` / `overheating` live-vs-offline RUL MAE gap, and `shaft_misalignment` detection latency on `seed=42`.
+6. **Abrupt step shocks & safety scope**: Data-driven causal trend extrapolation cannot predict sudden unheralded mechanical shocks before onset; all recommendations require human engineer review (`pending_engineer_review`).

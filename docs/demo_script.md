@@ -1,19 +1,45 @@
-# Five-Minute Demonstration Script (`Blueprint §15.2`)
+# Five-Minute Live Demonstration Script — TwinForgeAI (`GITACVPS002`)
 
-| Time | Speaker | Screen | Key Message |
-|---|---|---|---|
-| `0:00–0:30` | `M3` | Title & Pump Schematic | Who operates the centrifugal water pump, failure cost, and what TwinForgeAI answers. |
-| `0:30–1:10` | `M5` | Normal & High-Load Replay | "Load changes, expected values follow, zero false alerts." |
-| `1:10–2:00` | `M3` | Inject `bearing_wear` / `cavitation` | Anomaly score rises, affected component highlighted, likely source and functional limits shown. |
-| `2:00–2:50` | `M1` | Risk & RUL Panel | Degradation index trend, heuristic RUL range, causal window used; then display-only truth overlay. |
-| `2:50–3:40` | `M1` | What-If & Recommendation | Raise load or delay repair; compare `hours_to_limit`; read recommendation, reasons, and assumptions. |
-| `3:40–4:15` | `M4` | Disconnect Sensor (`sensor_fault`) | Twin reports `NO DATA` / `unknown` and `CHECK_SENSORS` — never healthy. |
-| `4:15–5:00` | `M2` | Evaluation Table | Measured A1/A2/A3 metrics, latency, honest limitations, and next steps. |
+**Asset**: Centrifugal Water Pump (`centrifugal_pump_01`) — `9` components, `2` context signals (`load`, `ambient_temp`), `9` health signals, `9` single-fault modes (+ `multi_fault` + open-set `unknown_fault`).  
+**Pre-demo check**: Start `make dev` (backend AI/ML `twinforge` engine on `:8000`, frontend on `:5173`), confirm header shows `Engine: twinforge`, `Models loaded: 3/3`, `Link: Live`, and unlock Judge Console (`J`) with the session judge token. Call `POST /api/replay/reset` so no stale timestamps remain.
+
+## Timed Walkthrough (`5:00` total)
+
+| Time | Segment | Action on Screen | Key Narration / Message |
+| --- | --- | --- | --- |
+| `0:00–0:25` | **1. Normal Operation** | Dashboard (`normal_operation`) showing 3D pump schematic, 9 component tiles, 9 signal rows, and `Engine: twinforge` (`3/3` models). | "This is TwinForgeAI monitoring `centrifugal_pump_01`. Expected healthy values are predicted from `load` and `ambient_temp` using our 8-feature `RidgeCV` baseline. In normal operation, residuals stay quiet, health is nominal, and RUL is honestly `null` (`healthy`) rather than a fabricated lifetime countdown." |
+| `0:25–0:55` | **2. High Load (No Alarm)** | Open Judge Console (`J`) → inject `high_load_normal`. Watch `load`, `flow_rate`, `motor_current`, and temperatures rise while alerts remain `0`. | "Heavy demand alone should never wake an operator. Because our baseline conditions on operating context (`load`, `load^2`, `load^3`, `load^1.3`, hinges, `ambient_temp`, `load*ambient`), expected values track the load surge and we trigger **zero false alarms** (`0.0 / day`)." |
+| `0:55–1:55` | **3. Bearing Wear** | Judge Console (`J`) → inject `bearing_wear`. Switch briefly to **Component Graph** and **Risk / RUL** panel. | "Now we inject progressive `bearing_wear`. Our Ledoit-Wolf Mahalanobis + EWMA/CUSUM detector (`persist=4`, `smooth=10`) raises an alert on `bearing`. The temperature-scaled `HistGradientBoostingClassifier` (`T=1.9336`), 9 signed failure signatures, and causal graph trace upstream-first to isolate `bearing` as root cause. Our runtime **`RULForecaster`** (2-state Kalman + `HistGradientBoostingRegressor` quantile ensemble with `q=0.38`, `p20` decision quantile, and CQR calibrated bounds) outputs the RUL range and conformal 24 h failure risk from strictly causal past data." |
+| `1:55–2:35` | **4. Sensor Failure** | Judge Console (`J`) → inject `sensor_dropout` (or `sensor_stuck` / `sensor_fault`). Show signal quality badge and recommendation action. | "When a sensor disconnects or gets stuck, naive twins either stay silently green or cry wolf on the asset. Our sensor-fault safety gate masks the faulty channel before scoring, marks component data quality as **`unknown`** (or `reduced`), and forces **`CHECK_SENSORS`** — never healthy, never Critical." |
+| `2:35–3:25` | **5. What-If Simulation** | Open **What-If** tab on `bearing` → apply `+30%` load (`load_factor=1.3`) and `+12 °C` ambient (`ambient_delta=12`), then compare delayed repair (`repair_at_h=36`). Point to **Sensitivity band**, **Optimizer curve**, and **Assumptions**. | "What-if runs strictly on a deep copy of `TwinState.snapshot()` — live telemetry is untouched. Under the disclosed engineering assumption (`load_factor^3.0 × max(0, 1 + 0.02·dT)`), increasing load +30% cuts `hours_to_limit` from **`20 h` to `9 h`** (seed 202, hour 42). We expose the 9-case sensitivity band, cost-vs-repair-time optimizer curve, and explicit extrapolation warnings so assumptions stay transparent." |
+| `3:25–4:05` | **6. Engineer Approval** | Open **Alerts / Decision Rail** (`pending_engineer_review`). Click **Modify** or **Approve**, enter a reason (e.g. `"Confirmed lube inspection before shift end"`), submit, and show the **Audit Timeline** / work order. | "TwinForgeAI never auto-trips equipment. Every recommendation carries quantified health, z-score, RUL bounds, and abstract cost weights (`inspect=1`, `repair=5`, `failure=50`) under **`pending_engineer_review`**. Approving, modifying, or rejecting requires an engineer reason and writes an immutable entry to the audit timeline and work-order log." |
+| `4:05–5:00` | **7. Measured Performance & Limitations** | Open **Evidence** tab (or [performance_evidence.pdf](../submission/performance_evidence.pdf)). Highlight A1/A2/A3, localization, latency, OOD shift, NASA IMS, and limitations. | "All metrics come directly from tracked `results/*.json` files: **10/10 exact fault localization** (9/9 single faults + `multi_fault`), **7/7 stress tests (S1–S7)**, **2.55 h mean A2 RUL MAE / 91.4% coverage**, **69.91 ms sync median** (p95 `95.75 ms`), **19.52 ms what-if median**, and **`23.38 h` early warning** on historical replay. Equally important are our limitations: synthetic training data, assumed `load^3 / +2%/°C` what-if laws, **zero-shot OOD healthy FAR `93.0%` dropping to `0.0%` after `Engine.calibrate()`**, and **NASA IMS Set 2 coverage `62.9%` (`12.36 h` MAE overall, `7.27 h` in the final 24 h, `63.67 h` early warning)** without retraining." |
+
+## Fallback Step if the Live Run Fails
+
+Execute in order without stalling the presentation (target `< 15 s` switchover):
+
+1. **Quick Reset (`~5 s`)**: If the UI shows a `409` stale timestamp or stuck stream, click **Reset** (or run `curl -X POST http://127.0.0.1:8000/api/replay/reset`) and re-inject `normal_operation`.
+2. **Engine / API Fallback (`~10 s`)**: If the live AI/ML backend becomes unreachable or crashes, restart via `make backend-aiml` (or `make backend` to launch the explicit `TWINFORGE_ENGINE=fallback` simulator — clearly disclose the fallback banner if used).
+3. **Offline CLI Evidence Fallback**: If the browser or server cannot recover, run the deterministic replay audit in a terminal:
+   ```bash
+   PYTHONPATH=src python3 scripts/run_digital_twin_replay.py
+   ```
+   and show `results/historical_failure_audit.json` (`23.38 h` early warning) and `results/stress_test_report.md` (`7/7` passed).
+4. **Pre-Captured Visual & Video Backup**: Open the backup walkthrough screenshots in [submission/evidence/screenshots/](../submission/evidence/screenshots/) in demo order:
+   1. `dashboard.png` (normal operation)
+   2. `judge_console.png` (scenario triggers)
+   3. `bearing_wear_alert.png` & `component_graph.png` (fault alert + causal trace)
+   4. `cavitation_alert.png` (independent multi-session fault)
+   5. `whatif.png` (counterfactual + sensitivity band + optimizer curve)
+   6. `replay_view.png` (historical replay audit)
+   7. `evidence_page.png` (measured metrics & S1–S7)
+   Then play the backup recording linked in [submission/demo_video_link.md](../submission/demo_video_link.md) and close on the selectable-text [submission/performance_evidence.pdf](../submission/performance_evidence.pdf).
 
 ## Prepared Judge Q&A
 
-- **How is the twin updated?** Each incoming batch is validated, compared with Ridge expected values, scored, and written through one causal `update()` function.
-- **How do you decide abnormal?** Residual from expected behaviour for the current load/ambient, scaled by healthy validation spread $\sigma$, persisting for `10` samples.
-- **How is risk estimated?** Robust `Theil-Sen` trend of the trailing degradation index toward `1.0`; slope uncertainty gives a heuristic RUL range and horizon risk score.
-- **Did ground truth leak?** No — `ingest/schema.py` strips truth columns and `data/truth/` is read only by `evaluate/`.
-- **Can you give the exact failure time?** No — we report an estimate and heuristic range under stated continuation conditions.
+- **What forecaster actually runs at inference?** When `models/rul_forecaster.joblib` is loaded (default), `trend.forecast()` gates positive degradation with a trailing Theil-Sen regression (`window=240`, `min_samples=60`, `min_index=0.15`), then invokes **`RULForecaster`** — a 27-feature ensemble of a 2-state local-linear-trend Kalman filter (`ensemble_kf_weight=0.1`) and four `HistGradientBoostingRegressor` quantile models (`q=0.38`, `p20`, `0.05`, `0.95`) with CQR calibration (`confidence=0.92`, `cqr_scale=0.2315`) and `ConformalRiskCalibrator` for 24 h risk. Theil-Sen + Kalman is only the fallback when the artifact is missing.
+- **How do you detect anomalies without false-alarming on high load?** Per-signal `RidgeCV` predicts expected healthy values from 8 load/ambient features. Residuals are scored using Ledoit-Wolf Mahalanobis distance + chi-square threshold (`target_FAR=3e-5`), causal EWMA (`alpha=0.15`), bounded two-sided CUSUM (`k=0.75`), median smoothing (`smooth=10`), and persistence gating (`persist=4`).
+- **Did ground truth leak into training or runtime?** No. `ingest/schema.py` strips `damage`, `fault`, and `failed` at ingestion; `data/truth/` is read only by `evaluate/`; `models/manifest.json` records `heldout_test_used=false` and `truth_used_in_training=false`.
+- **What happens under shifted physics / a real rig?** Zero-shot on shifted-physics OOD regimes (`results/metrics_ood.json`, 120 eps), healthy FAR is `93.0%` (precision `58.9%`, coverage `70.2%`). After running `Engine.calibrate()` on a disjoint stationary healthy window, healthy FAR drops to `0.0%` (precision `97.4%`, coverage `81.6%`, MAE `3.29 h`). On real NASA IMS Set 2 bearing data (no retraining), earliest warning is `63.67 h` before failure with `62.9%` CQR coverage and `12.36 h` overall MAE (`7.27 h` in the final 24 h).
+- **Are there any known open issues?** Yes — disclosed in `results/final_verification.md`: slow linear `sensor_drift` can trigger brief pre-suppression alarms before the drift detector latches (`22` ticks in tracked 5-seed `live_metrics.json`; `31` ticks in 10-seed QA run; `30` in fresh-clone robustness `5/6`), `insufficient_load_span` is not yet rejected by `Engine.calibrate()`, and `bearing_wear` / `overheating` live MAE exceeded `2×` offline MAE on the 10-seed QA run.

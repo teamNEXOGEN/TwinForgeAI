@@ -7,14 +7,14 @@
 
 | # | Requirement | Status | Workspace Path |
 | --- | --- | --- | --- |
-| 1 | Working AI/ML pipeline & Digital Twin codebase | Complete | [src/twinforge/](file:///home/deba/Desktop/TwinForgeAI/src/twinforge/) |
-| 2 | Asset profile, thresholds, costs, scenarios & policies | Complete | [config/](file:///home/deba/Desktop/TwinForgeAI/config/) |
-| 3 | Trained baseline model & serialized artifacts | Complete | [models/](file:///home/deba/Desktop/TwinForgeAI/models/) |
-| 4 | Technical explanation document (`PDF` & `MD`) | Complete | [submission/technical_explanation.pdf](file:///home/deba/Desktop/TwinForgeAI/submission/technical_explanation.pdf), [docs/technical_explanation.md](file:///home/deba/Desktop/TwinForgeAI/docs/technical_explanation.md) |
-| 5 | Performance evidence document (`PDF` & `MD`) | Complete | [submission/performance_evidence.pdf](file:///home/deba/Desktop/TwinForgeAI/submission/performance_evidence.pdf), [docs/performance_evidence.md](file:///home/deba/Desktop/TwinForgeAI/docs/performance_evidence.md) |
-| 6 | Verification & test suite (unit + integration + stress) | Complete | [tests/](file:///home/deba/Desktop/TwinForgeAI/tests/), [results/stress_test_report.md](file:///home/deba/Desktop/TwinForgeAI/results/stress_test_report.md) |
-| 7 | Architecture, replay, metrics & screenshot evidence | Complete | [submission/evidence/](file:///home/deba/Desktop/TwinForgeAI/submission/evidence/) |
-| 8 | Backup demo video reference & live script | Pending capture | [submission/demo_video_link.md](file:///home/deba/Desktop/TwinForgeAI/submission/demo_video_link.md), [docs/demo_script.md](file:///home/deba/Desktop/TwinForgeAI/docs/demo_script.md) |
+| 1 | Working AI/ML pipeline & Digital Twin codebase | Complete | [src/twinforge/](../src/twinforge/) |
+| 2 | Asset profile, thresholds, costs, scenarios & policies | Complete | [config/](../config/) |
+| 3 | Trained baseline model & serialized artifacts | Complete | [models/](../models/) |
+| 4 | Technical explanation document (`PDF` & `MD`) | Complete | [submission/technical_explanation.pdf](technical_explanation.pdf), [docs/technical_explanation.md](../docs/technical_explanation.md) |
+| 5 | Performance evidence document (`PDF` & `MD`) | Complete | [submission/performance_evidence.pdf](performance_evidence.pdf), [docs/performance_evidence.md](../docs/performance_evidence.md) |
+| 6 | Verification & test suite (unit + integration + stress) | Complete | [tests/](../tests/), [results/stress_test_report.md](../results/stress_test_report.md) |
+| 7 | Architecture, replay, metrics & screenshot evidence | Complete | [submission/evidence/](evidence/) |
+| 8 | Backup demo video reference & live script | Pending capture | [submission/demo_video_link.md](demo_video_link.md), [docs/demo_script.md](../docs/demo_script.md) |
 
 ## Verification Gate Summary
 

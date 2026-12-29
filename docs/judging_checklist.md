@@ -24,7 +24,7 @@
 
 ## Final QA Sign-Off (`2026-12-27`)
 
-- **Full Verification Report:** [final_verification.md](file:///home/deba/Desktop/TwinForgeAI/results/final_verification.md) (fresh clone `/tmp/twinforge-qa-clone` + production `vite build` on `:5179` -> `:8019`)
+- **Full Verification Report:** [final_verification.md](../results/final_verification.md) (fresh clone `/tmp/twinforge-qa-clone` + production `vite build` on `:5179` -> `:8019`)
 - **Live Screenshots:** `submission/evidence/screenshots/` (`dashboard.png`, `judge_console.png`, `bearing_wear_alert.png`, `alert_view.png`, `component_graph.png`, `cavitation_alert.png`, `whatif.png`, `evidence_page.png`, `replay_view.png`)
 - **Honest Known Gaps Logged in Report:**
   - `bearing_wear` live 10-seed RUL MAE (`4.50h`, cov `76.5%`) & `overheating` (`4.23h`, cov `100%`) exceed `2x` offline MAE (`1.53h`, `2.01h`); `cavitation` (`3.07h`, cov `96.5%`) & `seal_leakage` (`1.90h`, cov `98.5%`) pass.

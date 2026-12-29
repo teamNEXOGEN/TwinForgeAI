@@ -1,38 +1,224 @@
-# Performance Evidence (`PS §10 Item 5`)
+# Performance & Verification Evidence — TwinForgeAI (`GITACVPS002`)
 
-All metrics below are directly measured from TwinForgeAI code runs (`models/training_report.json` and executed `notebooks/` checks). Synthetic runs carry ±15% per-run effect variation; no held-out test runs or ground truth are used during training or tuning.
+> **Generated deterministically** by `scripts/generate_submission_docs.py` from current `models/*.json` and `results/*.json` (`manifest generated_at_utc = 2026-12-28T05:38:56.654170+00:00`). Every number maps directly to a tracked JSON or report file in this repository.
 
-## 1. State Estimation Validation (`seed = 101`, `2,880` samples)
+## 1. Verification Gate Summary
 
-Trained on healthy pump runs (`seeds = [1, 2, 3]`, `17,280` samples, `load_range = [0.2647, 1.3533]` pu):
+| Verification Suite | Scope | Measured Result | Status | Source File |
+| --- | --- | --- | --- | --- |
+| Mandatory Stress Matrix (`S1`–`S7`) | Early warning, degradation, sensor loss, high load, stuck/OOR, stale timestamp, extreme what-if | **7 / 7 passed** | PASS | `results/stress_test_report.md` |
+| Fault Localization Accuracy | 9 single faults + `multi_fault` (10 runs) | **10 / 10 exact** (`9/9` single, micro-F1 `1.0000`) | PASS | `results/fault_localization_accuracy.json` |
+| Disruption Robustness | 6 sensor/loss scenarios | **6 / 6 passed**, `0` crashes, score `0.9951`, disruption alarms `0` | PASS* | `results/metrics_robustness.json` |
+| Historical Replay Audit | Pre-failure warning lead time vs `12.0 h` target | **`23.38 h` early** (`warned_earlier = True`) | PASS | `results/historical_failure_audit.json` |
+| Sync Cycle Latency (`n = 100`) | Target `<= 1000 ms` | median **`69.91 ms`**, p95 **`95.75 ms`**, worst `138.90 ms` | PASS | `results/latency_benchmark.json` |
+| What-If Response Latency (`n = 100`) | Target `<= 2000 ms` | median **`19.52 ms`**, p95 **`23.57 ms`**, worst `27.20 ms` | PASS | `results/latency_benchmark.json` |
+| Classifier Calibration | 302 held-out samples, `T = 1.9336` | Top-class Brier `0.01102 -> 0.01058`, ECE **`0.00776`** | PASS | `results/metrics_diagnosis_calibration.json` |
 
-| Signal | Unit | Val MAE | Val RMSE | Val $R^2$ | Residual $\sigma$ |
-|---|---|---:|---:|---:|---:|
-| `vibration` | `mm/s` | `0.0644` | `0.0808` | `0.9277` | `0.0808` |
-| `bearing_temp` | `degC` | `0.3564` | `0.4458` | `0.9990` | `0.4458` |
-| `motor_temp` | `degC` | `0.5994` | `0.7584` | `0.9980` | `0.7583` |
-| `suction_pressure` | `bar` | `0.0242` | `0.0301` | `0.5256` | `0.0301` |
-| `discharge_pressure` | `bar` | `0.0621` | `0.0775` | `0.9336` | `0.0775` |
-| `flow_rate` | `m3/h` | `0.6714` | `0.8362` | `0.9994` | `0.8364` |
-| `rpm` | `rev/min` | `3.1810` | `4.0086` | `0.9889` | `4.0093` |
-| `motor_current` | `A` | `0.2094` | `0.2639` | `0.9974` | `0.2639` |
-| `seal_leakage` | `mL/min` | `0.0400` | `0.0499` | `0.4783` | `0.0499` |
+*\*Fresh-clone QA caveat (`results/final_verification.md`, 2026-12-27): when re-run on a fresh clone, `scripts/run_robustness_tests.py` reported `5/6` passed (`30` pre-suppression `sensor_drift` alarms, score `0.9118`, `all_passed=False`) without overwriting `results/metrics_robustness.json`; `make test` reported `73/74` passed; `make integration` reported `6/7` passed. Full details are preserved without filtering in `results/final_verification.md`.*
 
-## 2. A1 Monitoring & Disruption Robustness (`03_error_analysis.ipynb`)
+## 2. Baseline State Estimation (`models/training_report.json`)
 
-- `normal_operation`: `0.0` false alarms/day
-- `high_load_normal`: `0.0` false alarms/day (heavy load alone raises no alert)
-- `extreme_weather`: `0.0` false alarms/day
-- `sensor_dropout`: `crashed = False`, quality flagged `missing`
-- `sensor_stuck`: `crashed = False`, quality flagged `stuck`
+Trained strictly on healthy runs (`train_seeds = [1, 2, 3]`, `17,280` samples, `load_range = [0.2647, 1.3533] pu`) and validated on disjoint healthy `seed = 101` (`2,880` samples). Mean validation `R^2 = 0.8725`, mean MAE `0.5788`.
 
-## 3. A2 Degradation & RUL (`04_rul_evaluation.ipynb`, seeds `201, 202, 203`)
+| Signal | Unit | Val MAE | Val RMSE | Val R² | Residual σ |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `vibration` | `mm/s` | 0.0644 | 0.0808 | 0.9277 | 0.0804 |
+| `bearing_temp` | `degC` | 0.3563 | 0.4448 | 0.9990 | 0.4494 |
+| `motor_temp` | `degC` | 0.5998 | 0.7580 | 0.9980 | 0.7448 |
+| `suction_pressure` | `bar` | 0.0241 | 0.0300 | 0.5297 | 0.0302 |
+| `discharge_pressure` | `bar` | 0.0621 | 0.0775 | 0.9336 | 0.0781 |
+| `flow_rate` | `m3/h` | 0.6716 | 0.8366 | 0.9994 | 0.8406 |
+| `rpm` | `rev/min` | 3.1812 | 4.0090 | 0.9889 | 3.9688 |
+| `motor_current` | `A` | 0.2093 | 0.2638 | 0.9974 | 0.2632 |
+| `seal_leakage` | `mL/min` | 0.0400 | 0.0499 | 0.4785 | 0.0501 |
 
-- `bearing_wear` warning lead times: `35.77 h` (`linear`), `29.77 h` (`power`), `22.73 h` (`load_driven`) — all actionable relative to `12 h` maintenance lead time
-- RUL MAE (`30` forecast points): `5.98 h` overall (`6.83 h` early vs. `5.48 h` late), `RMSE = 7.66 h`
-- Risk calibration: `Brier = 0.076`, `ECE = 0.0857`
+## 3. Challenge A1 — Monitoring & Fault Detection (`results/metrics_a1_monitoring.json`)
 
-## 4. A3 What-If & Pump Fault Localization (`05_pump_failure_modes.ipynb`)
+| Scenario | Precision | Recall | F1 | Delay (min) | False Alarms / Day |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `healthy` | N/A | N/A | N/A | N/A | 0.0000 |
+| `bearing_wear` | 0.9558 | 1.0000 | 0.9774 | 0.0 | 1.5534 |
+| `cavitation` | 0.9378 | 1.0000 | 0.9679 | 0.0 | 0.7930 |
+| `overheating` | 0.9780 | 1.0000 | 0.9889 | 0.0 | 0.8727 |
+| `seal_leakage` | 0.9870 | 0.9764 | 0.9817 | 10.0 | 1.4509 |
+| `suction_blockage` | 0.9704 | 1.0000 | 0.9850 | 0.0 | 1.8023 |
+| `shaft_misalignment` | 0.9873 | 0.9431 | 0.9647 | 0.0 | 1.7122 |
+| `coupling_looseness` | 0.9932 | 0.8802 | 0.9333 | 15.0 | 0.7934 |
+| `volute_erosion` | 0.9886 | 0.9859 | 0.9873 | 7.0 | 1.7062 |
+| `wear_ring_clearance` | 0.9821 | 0.9882 | 0.9851 | 0.0 | 3.2524 |
+| `multi_fault` | 0.9532 | 1.0000 | 0.9760 | 0.0 | 3.2451 |
 
-- Localization matched `bearing_wear → bearing`, `cavitation → impeller`, `overheating → motor`, `seal_leakage → mechanical_seal`
-- Mid-degradation `bearing` (`index = 0.5193`): baseline `hours_to_limit = 21 h`, `load_x1.3 = 10 h`, `ambient_+12C = 17 h`, `repair_at_12h = None` (`peak_index = 0.7731`)
+- **Detector Ablation** (`results/detector_ablation.json`): ARL calibration chose `target_false_alarm_rate = 0.0003`, `ewma_alpha = 0.2`, `persist = 4`, `empirical_arl0 = 77760.0`, `false_alarms = 0`.
+
+| Fault | Component | Legacy Delay (min) | Mahalanobis+EWMA/CUSUM Delay (min) | Saved (min / %) | Legacy F1 | New F1 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `bearing_wear` | `bearing` | 449 | 299 | 150 (33.41%) | 0.9957 | 0.9774 |
+| `cavitation` | `impeller` | 374 | 224 | 150 (40.11%) | 0.9942 | 0.9679 |
+| `overheating` | `motor` | 314 | 164 | 150 (47.77%) | 0.9799 | 0.9889 |
+| `seal_leakage` | `mechanical_seal` | 569 | 434 | 135 (23.73%) | 0.9680 | 0.9817 |
+| `suction_blockage` | `suction_line` | 179 | 74 | 105 (58.66%) | 0.9987 | 0.9850 |
+| `shaft_misalignment` | `shaft` | 299 | 179 | 120 (40.13%) | 0.9620 | 0.9647 |
+| `coupling_looseness` | `coupling` | 494 | 344 | 150 (30.36%) | 0.9329 | 0.9333 |
+| `volute_erosion` | `volute_casing` | 404 | 194 | 210 (51.98%) | 0.9632 | 0.9873 |
+| `wear_ring_clearance` | `wear_rings` | 419 | 209 | 210 (50.12%) | 0.9699 | 0.9851 |
+
+## 4. Challenge A2 — Prognostics & RUL (`results/metrics_a2_prediction.json`)
+
+Runtime forecaster (`RULForecaster` Kalman + GBDT CQR ensemble): mean MAE across 10 fault scenarios = **`2.55 h`**, mean 90% CQR interval coverage = **`91.4%`**.
+
+| Scenario | Lead Time (h) | RUL MAE (h) | Early MAE (h) | Late MAE (h) | Coverage | Brier | ECE | Missed Rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `bearing_wear` | 29.77 | 1.53 | 2.52 | 1.04 | 100.00% | 0.0523 | 0.0945 | 0.0% |
+| `cavitation` | 31.77 | 2.24 | 1.26 | 2.83 | 84.38% | 0.0257 | 0.0943 | 0.0% |
+| `overheating` | 33.77 | 2.01 | 1.87 | 2.11 | 100.00% | 0.0853 | 0.1559 | 0.0% |
+| `seal_leakage` | 27.77 | 1.88 | 1.41 | 2.07 | 100.00% | 0.0143 | 0.0566 | 0.0% |
+| `suction_blockage` | 36.77 | 6.02 | 6.88 | 5.29 | 51.35% | 0.1576 | 0.2030 | 0.0% |
+| `shaft_misalignment` | 32.77 | 2.15 | 1.83 | 2.36 | 100.00% | 0.0396 | 0.0829 | 0.0% |
+| `coupling_looseness` | 30.77 | 2.72 | 2.72 | 2.72 | 100.00% | 0.1014 | 0.0792 | 0.0% |
+| `volute_erosion` | 32.77 | 3.03 | 2.62 | 3.30 | 100.00% | 0.1342 | 0.1697 | 0.0% |
+| `wear_ring_clearance` | 31.77 | 1.77 | 0.92 | 2.29 | 78.12% | 0.0558 | 0.0715 | 0.0% |
+| `multi_fault` | 31.77 | 2.18 | 1.60 | 2.52 | 100.00% | 0.0756 | 0.1635 | 0.0% |
+
+### Prognostics Ensemble & Conformal Ablation (`results/ablation_prognostics.json`, 36 held-out episodes)
+
+| Stage | MAE (h) | Signed Err (h) | Late Frac | Cov 90% | ECE | Brier | Late Decisions |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `0_baseline_gbdt_p50_isotonic` | 2.52 | +0.89 | 0.623 | 93.7% | 0.0612 | 0.0747 | 10/36 |
+| `1_kalman_state_space_only` | 5.22 | -1.58 | 0.255 | 49.3% | 0.0299 | 0.0736 | 1/36 |
+| `2_ensemble_gbdt_plus_kalman` | 2.41 | +0.48 | 0.565 | 93.7% | 0.0592 | 0.0655 | 8/36 |
+| `3_plus_asymmetric_loss_bias` | 2.45 | -0.69 | 0.385 | 93.0% | 0.0522 | 0.0638 | 5/36 |
+| `4_plus_p20_decision_rul` | 2.45 | -0.69 | 0.385 | 93.0% | 0.0522 | 0.0638 | 3/36 |
+| `5_plus_conformal_risk_cal` | 2.45 | -0.69 | 0.385 | 93.0% | 0.0493 | 0.0661 | 3/36 |
+
+### Live Replay Evaluation (`results/live_metrics.json`, seeds `[201, 202, 203, 204, 205]`, `30` samples/tick)
+
+Overall: Precision `0.9610`, Recall `0.9882`, F1 `0.9744`, Non-fault FAR `0.018333` (`normal_operation = 0.0`, `high_load_normal = 0.0`, `sensor_stuck = 0.0`, `sensor_dropout = 0.0`, `sensor_drift = 0.0917` pre-suppression). Mean RUL MAE `5.19 h`, mean coverage `79.0%`.
+
+| Fault Mode | Offline MAE | Offline Cov | Live MAE [95% CI] | Live Cov [95% CI] | Live Prec | Live Rec |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `bearing_wear` | 1.53 h | 100.0% | 4.68 h [3.80, 5.56] | 73.5% [65.7, 81.3] | 0.9477 | 1.0000 |
+| `cavitation` | 2.24 h | 84.4% | 3.46 h [2.89, 4.03] | 94.9% [88.5, 101.3] | 0.9348 | 1.0000 |
+| `overheating` | 2.01 h | 100.0% | 4.70 h [2.16, 7.24] | 100.0% [100.0, 100.0] | 0.9887 | 1.0000 |
+| `seal_leakage` | 1.88 h | 100.0% | 1.98 h [1.54, 2.42] | 99.2% [97.6, 100.8] | 0.9905 | 0.9905 |
+
+## 5. Fault Localization Accuracy (`results/fault_localization_accuracy.json`)
+
+| Scenario | True Component(s) | Predicted Component(s) | F1 | Exact Match |
+| --- | --- | --- | ---: | --- |
+| `bearing_wear` | `bearing` | `bearing` | 1.00 | YES |
+| `cavitation` | `impeller` | `impeller` | 1.00 | YES |
+| `overheating` | `motor` | `motor` | 1.00 | YES |
+| `seal_leakage` | `mechanical_seal` | `mechanical_seal` | 1.00 | YES |
+| `suction_blockage` | `suction_line` | `suction_line` | 1.00 | YES |
+| `shaft_misalignment` | `shaft` | `shaft` | 1.00 | YES |
+| `coupling_looseness` | `coupling` | `coupling` | 1.00 | YES |
+| `volute_erosion` | `volute_casing` | `volute_casing` | 1.00 | YES |
+| `wear_ring_clearance` | `wear_rings` | `wear_rings` | 1.00 | YES |
+| `multi_fault` | `bearing`, `motor` | `bearing`, `motor` | 1.00 | YES |
+
+## 6. Challenge A3 — What-If Counterfactuals & Maintenance Policies (`results/metrics_a3_whatif.json`)
+
+### Counterfactual Scenario Comparison (bearing, seed 202 at hour 42)
+
+| What-If Scenario | Load | Ambient | Hours to Limit | Peak Index | Hours > 1.0 | Accel Factor | P(Fail in 24h) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `baseline` | 0.460 pu | 22.26 C | 20 | 1.2272 | 29 | 1.000x | 0.999 |
+| `whatif_load_increase` | 0.597 pu | 22.26 C | 9 | 1.5000 | 40 | 2.197x | 1.000 |
+| `whatif_temperature_rise` | 0.460 pu | 34.26 C | 16 | 1.3184 | 33 | 1.240x | 1.000 |
+| `whatif_delayed_maintenance` | 0.460 pu | 30.26 C | 17 | 1.1686 | 19 | 1.160x | 0.998 |
+
+- **Optimal Schedule**: `optimal_repair_at_h = 0 h`, `hours_to_limit = 5.87 h`, `expected_cost = 5.05`, `expected_downtime_h = 4.02 h`, `downtime_avoided_h = 19.98 h`.
+- **Decision Metrics**: `outcome_mae = 0.1317`, `failure_occurred = False`, `cost_saved_vs_run_to_failure = 45.0`, `timing_margin_h = 9.35 h`, `response_time_ms = 23.02 ms`.
+- **Sensitivity Band (`load_exponent in [2.0, 3.0, 4.0]`, `ambient_rate in [0.01, 0.02, 0.03]`)**: `hours_to_limit` spans `5..11 h` (baseline `8 h`); `rul_hours` spans `1.5..3.1 h` (baseline `2.2 h`).
+
+### Maintenance Policy Comparison (Held-Out Test Seeds)
+
+| Policy | Episodes | Total Cost | Avg Cost | Total Downtime (h) | Unplanned Failures | Preventive Repairs | Unnecessary Repairs | Prevented Failure Rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `run_to_failure` | 10 | 400.00 | 40.00 | 192.0 | 8 | 0 | 0 | 0.0% |
+| `fixed_interval` | 10 | 60.00 | 6.00 | 48.0 | 0 | 12 | 4 | 100.0% |
+| `predictive` | 10 | 40.00 | 4.00 | 32.0 | 0 | 8 | 0 | 100.0% |
+
+Savings vs. `run_to_failure`: cost `-90.0%` (`360` units), downtime `-83.3%` (`160 h`). Savings vs. `fixed_interval`: cost `-33.3%`, downtime `-33.3%`.
+
+## 7. Stress Test Matrix (`S1`–`S7`, `results/stress_test_report.md`)
+
+| ID | Description | Passed | Full Details |
+| --- | --- | --- | --- |
+| `S1` | Abnormal condition: sudden offset on one component -> Alert on that component | **True** | `bearing alert=True` |
+| `S2` | Degradation sequence -> Index, risk rise; RUL falls before failure | **True** | `rul_40h=19.8h, rul_50h=10.8h, index=0.8104` |
+| `S3` | Sensor/data disruption: sensor lost -> Unknown and CHECK_SENSORS, not healthy | **True** | `quality=unknown, action=CHECK_SENSORS` |
+| `S4` | Heavy load, healthy -> No alert | **True** | `alerts=[]` |
+| `S5` | Stuck and out-of-range values -> Flagged and ignored | **True** | `vib=stuck, temp=out_of_range` |
+| `S6` | Old timestamps -> Rejected | **True** | `old_timestamp_rejected=True` |
+| `S7` | Extreme ambient what-if -> Consistent change, extrapolation noted | **True** | `load=1.608, extrapolating=True, peak=1.5` |
+
+## 8. Disruption Robustness (`results/metrics_robustness.json`)
+
+| Scenario | Injected | Flagged | Flag Recall | Disruption Alarms | Status |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `sensor_dropout` | 120 | 120 | 100.00% | 0 | PASS |
+| `sensor_stuck` | 120 | 113 | 94.17% | 0 | PASS |
+| `sensor_out_of_range` | 120 | 120 | 100.00% | 0 | PASS |
+| `sensor_spike` | 1 | 1 | 100.00% | 0 | PASS |
+| `sensor_drift` | 120 | 120 | 100.00% | 0 | PASS |
+| `total_bearing_loss` | 120 | 120 | 100.00% | 0 | PASS |
+
+## 9. Limitations, Domain Shift & Public Benchmark Coverage
+
+### 9.1 Shifted-Physics OOD — Zero-Shot (No Adaptation, `results/metrics_ood.json`)
+
+| Regime | Healthy FAR [95% CI] | Precision [95% CI] | Recall [95% CI] | Delay (min) [95% CI] | RUL MAE (h) [95% CI] | 90% Coverage [95% CI] | Loc Acc [95% CI] |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `noise_x15` | 100.0% [100.0, 100.0] | 57.5% [56.2, 58.8] | 100.0% [100.0, 100.0] | 0.00 [0.00, 0.00] | 5.30 [4.07, 6.70] | 80.1% [72.4, 87.6] | 85.0% [70.0, 100.0] |
+| `noise_x20` | 100.0% [100.0, 100.0] | 57.1% [56.1, 58.3] | 100.0% [100.0, 100.0] | 0.00 [0.00, 0.00] | 6.10 [4.41, 8.07] | 70.5% [57.4, 83.0] | 75.0% [55.0, 90.0] |
+| `sensor_bias` | 100.0% [100.0, 100.0] | 58.6% [57.3, 59.6] | 100.0% [100.0, 100.0] | 0.00 [0.00, 0.00] | 6.88 [5.38, 8.26] | 68.9% [60.4, 77.6] | 60.0% [40.0, 80.0] |
+| `load_ood_high` | 57.9% [57.4, 58.4] | 67.3% [67.0, 67.7] | 62.9% [62.3, 63.4] | 244.05 [238.05, 250.05] | 13.20 [11.86, 14.78] | 51.8% [50.0, 54.5] | 90.0% [75.0, 100.0] |
+| `severity_ramp` | 100.0% [100.0, 100.0] | 55.5% [55.5, 55.5] | 100.0% [100.0, 100.0] | 0.00 [0.00, 0.00] | 3.81 [2.88, 4.97] | 73.8% [60.5, 85.9] | 90.0% [75.0, 100.0] |
+| `mixed_faults` | 100.0% [100.0, 100.0] | 57.5% [56.3, 58.7] | 100.0% [100.0, 100.0] | 0.00 [0.00, 0.00] | 5.05 [4.08, 5.97] | 65.0% [54.3, 76.0] | 60.0% [40.0, 80.0] |
+| **Overall (120 eps)** | **93.0% [89.9, 95.4]** | **58.9% [58.2, 59.7]** | **93.8% [91.2, 96.3]** | **40.67 [25.88, 57.13]** | **6.00 [5.27, 6.73]** | **70.2% [65.6, 74.7]** | **76.7% [69.2, 84.2]** |
+
+### 9.2 Shifted-Physics OOD — Healthy-Window Calibrated (`Engine.calibrate`, Disjoint Seeds)
+
+| Regime | Healthy FAR [95% CI] | Precision [95% CI] | Recall [95% CI] | Delay (min) [95% CI] | RUL MAE (h) [95% CI] | 90% Coverage [95% CI] | Loc Acc [95% CI] |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `noise_x15` | 0.0% [0.0, 0.0] | 98.3% [97.5, 99.0] | 96.0% [92.4, 98.9] | 16.90 [4.04, 35.10] | 2.55 [2.24, 2.87] | 92.2% [84.2, 97.8] | 95.0% [85.0, 100.0] |
+| `noise_x20` | 0.0% [0.0, 0.0] | 99.2% [98.7, 99.7] | 94.1% [90.4, 96.9] | 54.35 [30.00, 81.21] | 2.62 [2.20, 3.07] | 89.1% [77.2, 97.0] | 80.0% [60.0, 95.0] |
+| `sensor_bias` | 0.0% [0.0, 0.0] | 96.9% [96.1, 97.7] | 97.9% [95.8, 99.6] | 12.25 [0.00, 30.01] | 2.49 [2.11, 2.95] | 90.8% [84.0, 96.5] | 90.0% [75.0, 100.0] |
+| `load_ood_high` | 0.0% [0.0, 0.0] | 100.0% [100.0, 100.0] | 62.9% [62.3, 63.4] | 244.05 [238.05, 250.05] | N/A | N/A | 100.0% [100.0, 100.0] |
+| `severity_ramp` | 0.0% [0.0, 0.0] | 96.0% [95.0, 96.9] | 97.4% [94.8, 99.6] | 15.90 [0.00, 36.10] | 2.90 [2.57, 3.32] | 77.8% [66.6, 87.8] | 95.0% [85.0, 100.0] |
+| `mixed_faults` | 0.0% [0.0, 0.0] | 94.1% [93.0, 95.1] | 100.0% [100.0, 100.0] | 0.00 [0.00, 0.00] | 5.91 [4.40, 7.46] | 58.2% [44.4, 72.9] | 55.0% [30.0, 75.0] |
+| **Overall (120 eps)** | **0.0% [0.0, 0.0]** | **97.4% [96.9, 97.9]** | **91.4% [88.8, 93.7]** | **57.24 [42.05, 73.94]** | **3.29 [2.89, 3.73]** | **81.6% [76.1, 86.4]** | **85.8% [79.2, 91.7]** |
+
+### 9.3 Calibration Guard Under Fault / Sensor Contamination
+
+| Condition in Calibration Window | Guard Refused? | Reason / Explanation | Forced FAR | Forced Prec | Forced Rec |
+| --- | --- | --- | ---: | ---: | ---: |
+| `active_fault_bearing_wear` | YES | Calibration refused: non-stationary or faulty calibration window (vibration shifted 1.58σ across window; bearing_temp shifted 1.59σ across window; drift on vibration (trend_z=25.59); drift on bearing_temp (trend_z=23.74)). | 100.0% | 47.1% | 51.7% |
+| `sensor_drift_bearing_temp` | YES | Calibration refused: non-stationary or faulty calibration window (bearing_temp shifted 1.59σ across window; drift on bearing_temp (trend_z=21.87)). | 40.6% | 74.1% | 56.1% |
+| `sensor_stuck_vibration` | YES | Calibration refused: sensor quality problems detected in vibration ({'stuck': 1593}). | 0.0% | 98.0% | 100.0% |
+| `sensor_dropout_flow_rate` | YES | Calibration refused: sensor quality problems detected in flow_rate ({'missing': 1000}). | 0.0% | 98.0% | 100.0% |
+| `static_sensor_bias_ood` | NO | Accepted stationary window | 0.0% | 95.5% | 100.0% |
+| `insufficient_load_span` | NO | Accepted stationary window | 60.4% | 75.9% | 100.0% |
+
+### 9.4 Public Run-to-Failure Coverage — NASA IMS Bearing Set 2 (`results/metrics_public_bearing.json`)
+
+- **Dataset**: NASA IMS Bearing Run-to-Failure (Set 2, Bearing 1) (`982` snapshots, `10 min` interval, `163.5 h`, **zero retraining**)
+- **Earliest Twin Warning**: `2004-02-16 14:22:39` (**`63.67 h`** before failure; `actionable = True`)
+- **Overall RUL MAE [95% CI]** (`n = 35`): **`12.36 h [8.79, 16.03]`**
+- **Late-Horizon (`<= 24 h`) RUL MAE [95% CI]** (`n = 18`): **`7.27 h [4.39, 10.36]`**
+- **90% CQR Interval Coverage [95% CI]**: **`62.9% [45.7, 77.1]`**
+- **Scope Note**: NASA IMS Set 2 logs 10-minute vibration snapshots on a constant-load (6,000 lbs, 2,000 rpm) shaft bearing rig and lacks temperature, pressure, flow, and current sensors; unobserved channels remain missing ('reduced' quality) and stationary context uses minimal micro-jitter (0.002 pu / 0.02 °C) to satisfy continuous context checks. Without retraining on 164-hour industrial trajectories, CQR uncertainty bounds calibrated on shorter 72h synthetic pumps undercover long-horizon (>24h) true RUL early in wear while tightening in the final 24h.
+
+### 9.5 Synthetic Data & Assumed What-If Laws
+
+- All training/validation/held-out pump episodes use synthetic affinity and thermal physics equations (`src/twinforge/simulate/pump_model.py`, `generator.py`). Real plant noise and unmodeled operating regimes require field recalibration.
+- What-if acceleration (`load_factor^3.0`, `+2%/degC`), functional limit `D = 1.0`, and cost units (`repair = 5`, `failure = 50`) are **explicit engineering assumptions**, not learned laws or currency.
+
+## 10. Diagnostic Figures (`results/figures/`)
+
+- `results/figures/anomaly_scores.png` — Smoothed anomaly scores (`normal_operation`, `high_load_normal`, `bearing_wear`)
+- `results/figures/rul_vs_truth.png` — Predicted RUL & interval bounds vs. held-out evaluation truth
+- `results/figures/risk_calibration.png` — Horizon failure probability calibration reliability curve
+- `results/figures/classifier_reliability.png` — Multi-class fault classifier reliability curve
+- `results/figures/whatif_comparison.png` — Counterfactual what-if degradation trajectories
