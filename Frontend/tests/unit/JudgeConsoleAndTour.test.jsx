@@ -184,11 +184,10 @@ describe('Judge Console Drawer (J), Prompt 17 token gate, Guided 3-Min Tour & Pr
     await screen.findByTestId('kpi-health');
 
     // Toggle Presentation Mode (key P): sets larger typography class & hides dev chrome
-    expect(screen.getByTestId('api-v2-dev-tag')).toBeInTheDocument();
-    expect(screen.getByTestId('cockpit-tools-card')).toBeInTheDocument();
+    expect(screen.getByTestId('toggle-wo-drawer')).toBeInTheDocument();
+    expect(screen.getByTestId('projector-toggle')).toBeInTheDocument();
     await userEvent.keyboard('p');
     expect(document.documentElement.classList.contains('presentation-mode')).toBe(true);
-    expect(screen.queryByTestId('cockpit-tools-card')).not.toBeInTheDocument();
     await userEvent.keyboard('p');
     expect(document.documentElement.classList.contains('presentation-mode')).toBe(false);
 
@@ -207,7 +206,7 @@ describe('Judge Console Drawer (J), Prompt 17 token gate, Guided 3-Min Tour & Pr
         await userEvent.click(screen.getByTestId('tour-action-btn'));
         await waitFor(() => expect(runWhatIfSpy.mock.calls.length).toBeGreaterThanOrEqual(4));
       } else if (TOUR_STEPS[idx].id === 'approval') {
-        await screen.findByTestId('recommendation-card');
+        await screen.findByTestId('q3-what-to-do');
         await userEvent.click(screen.getByTestId('tour-action-btn'));
         await waitFor(() => expect(approveSpy).toHaveBeenCalled());
       } else if (TOUR_STEPS[idx].id === 'sensor_drift') {

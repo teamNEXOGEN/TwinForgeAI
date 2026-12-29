@@ -26,12 +26,54 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('Honest null RUL, Calibrated badge, and Zero Numeric Fallback Displays', () => {
-  it('renders Healthy, not estimable or No trend yet for null RUL', () => {
+  it('renders Healthy, not estimable or No trend yet for null RUL, and supports RUL reliability modes', () => {
     const { rerender } = render(<ConfidenceBand p10={null} p50={null} p90={null} reason="healthy" />);
     expect(screen.getByTestId('rul-null-label')).toHaveTextContent('Healthy, not estimable');
 
     rerender(<RiskRulChart history={[]} rul={{ p10: null, p50: null, p90: null }} rulReason="no_trend" />);
     expect(screen.getByTestId('rul-null-label')).toHaveTextContent('No trend yet');
+
+    rerender(
+      <ConfidenceBand
+        p10={null}
+        p50={null}
+        p90={null}
+        reason="not_reliable"
+        display_mode="withheld"
+        reliable={false}
+        out_of_envelope_score={1.92}
+      />,
+    );
+    expect(screen.getByTestId('rul-not-reliable-label')).toHaveTextContent('RUL not reliable');
+    expect(screen.getByTestId('rul-not-reliable-label')).toHaveTextContent('1.92');
+
+    rerender(
+      <ConfidenceBand
+        p10={18.5}
+        p50={null}
+        p90={null}
+        reason="beyond_training_range"
+        display_mode="lower_bound"
+        reliable
+      />,
+    );
+    expect(screen.getByTestId('rul-lower-bound-label')).toHaveTextContent(/RUL .*19 h.*lower bound/i);
+
+    rerender(
+      <ConfidenceBand
+        p10={null}
+        p50={null}
+        p90={null}
+        reason="beyond_training_range"
+        display_mode="trend"
+        rate_per_h={0.0055}
+        reliable
+      />,
+    );
+    expect(screen.getByTestId('rul-trend-only-label')).toHaveTextContent('+0.55%/h');
+
+    rerender(<ConfidenceBand p10={8} p25={14} p50={20} p90={42} widening_factor={1.65} />);
+    expect(screen.getByTestId('confidence-band')).toHaveTextContent('Widened ×1.65');
   });
 
   it('shows Calibrated badge only when backend confirms calibrated 24h risk and non-fallback engine', () => {
@@ -66,7 +108,7 @@ describe('Honest null RUL, Calibrated badge, and Zero Numeric Fallback Displays'
     const { rerender } = render(<MemoryRouter><Dashboard /></MemoryRouter>);
     expect(screen.getByTestId('calibrated-risk-badge')).toHaveTextContent('Calibrated');
     expect(screen.queryByTestId('uncalibrated-risk-badge')).not.toBeInTheDocument();
-    expect(screen.getByTestId('rul-null-label')).toHaveTextContent('Healthy, not estimable');
+    expect(screen.getAllByTestId('rul-null-label')[0]).toHaveTextContent('Healthy, not estimable');
 
     useTwin.mockReturnValue({
       state: {

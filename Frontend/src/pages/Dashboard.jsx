@@ -270,8 +270,13 @@ export function Dashboard({ presentationMode = false } = {}) {
         <article className="card triage-card" data-testid="q3-what-to-do">
           <div className="triage-step" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
             <span>3. What to do</span>
-            <span className={`badge ${decision ? (decision.decision === 'reject' ? 'critical' : 'ok') : 'warning'}`} data-testid="approval-state-badge">
-              {decision ? `${decision.decision.toUpperCase()}${decision.ts ? ` · ${formatTime(decision.ts)}` : ''}` : 'Pending Review'}
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <span className="badge ok" data-testid="rec-selected-comp">
+                Focus: {COMPONENT_META_V2[selectedComponent]?.label || selectedComponent}
+              </span>
+              <span className={`badge ${decision ? (decision.decision === 'reject' ? 'critical' : 'ok') : 'warning'}`} data-testid="approval-state-badge">
+                {decision ? `${decision.decision.toUpperCase()}${decision.ts ? ` · ${formatTime(decision.ts)}` : ''}` : 'Pending Review'}
+              </span>
             </span>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 6 }}>
@@ -302,7 +307,7 @@ export function Dashboard({ presentationMode = false } = {}) {
             {riskIsCalibrated ? (
               <span className="badge ok" data-testid="calibrated-risk-badge">Calibrated · 24h</span>
             ) : (
-              <span className="badge warning" data-testid="uncalibrated-risk-badge">Heuristic</span>
+              <span className="badge warning" data-testid="uncalibrated-risk-badge">Uncalibrated</span>
             )}
             <span className={`badge ${badSensors.length === 0 ? 'ok' : 'warning'}`}>
               {badSensors.length === 0 ? 'Sensors ok' : `${badSensors.length} ${badSensors[0][1]}`}

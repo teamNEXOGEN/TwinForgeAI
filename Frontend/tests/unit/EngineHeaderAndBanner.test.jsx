@@ -42,7 +42,7 @@ describe('Engine & Model Header Badge + Fallback Red Banner + Stale Guard', () =
     );
 
     expect(screen.getByTestId('engine-mode-badge')).toHaveTextContent('AI/ML Engine');
-    expect(screen.getByTestId('model-versions-badge')).toHaveTextContent('RidgeCV@2026-12-21');
+    expect(screen.getByTestId('models-loaded-badge').getAttribute('title')).toContain('RidgeCV@2026-12-21');
     expect(screen.getByTestId('forecaster-loaded-badge')).toHaveTextContent('forecaster loaded');
     expect(screen.getByTestId('twin-clock-badge')).toHaveTextContent('Twin 2027-01-01 00:12:00 UTC · 2×');
     expect(screen.getByTestId('ws-pill')).toHaveTextContent('Live');

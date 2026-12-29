@@ -160,6 +160,14 @@ export function Header({
         : 'Connecting';
   const engineTone = isFallback ? 'critical' : (engineMode ? 'ok' : 'warning');
 
+  const modelsHoverTitle = healthModels.length > 0
+    ? healthModels
+        .map((m) => `${m.name}: ${m.loaded ? 'loaded' : 'missing'}${m.version ? ` (${m.version})` : ''}${m.sha256 ? ` sha256:${String(m.sha256).slice(0, 12)}` : ''}`)
+        .join('\n')
+    : (modelEntries.length > 0
+        ? modelEntries.map(([k, v]) => `${k}: ${v}`).join('\n')
+        : 'Inspect model versions and SHA-256 hashes in Diagnostics');
+
   const calMeta = state?.calibration || healthMeta?.calibration || null;
   const isCalibrated = Boolean(state?.calibrated ?? calMeta?.calibrated ?? healthMeta?.calibrated);
   const outsideEnvelope = Boolean(state?.outside_calibrated_envelope);
@@ -262,7 +270,7 @@ export function Header({
       </div>
 
       {/* Control-room status bar with text + icon + colour for every status */}
-      <div className="header-status-bar" data-testid="header-status-bar">
+      <div className="header-status-bar" data-testid="header-status-bar" style={{ fontSize: '14px' }}>
         <span className={`status-chip ${engineTone}`} data-testid="engine-mode-badge">
           <StatusIcon kind={engineTone} />
           <span>Engine: <strong>{modeLabel}</strong></span>
@@ -272,7 +280,7 @@ export function Header({
           <span
             className={`status-chip ${modelsLoaded === modelsTotal ? 'ok' : 'critical'}`}
             data-testid="models-loaded-badge"
-            title="Inspect model versions and SHA-256 hashes in Diagnostics"
+            title={modelsHoverTitle}
           >
             <StatusIcon kind="models" />
             <span>
