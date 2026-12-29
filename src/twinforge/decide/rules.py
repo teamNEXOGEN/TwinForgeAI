@@ -52,12 +52,16 @@ def evaluate_action_rules(
     failure_cost = float(maintenance_cfg["failure_cost"])
 
     if index_val >= 1.0 or (
-        status == "degrading" and decision_rul is not None and float(decision_rul) <= lead_time_h
+        status == "degrading"
+        and forecast.get("rul_reliable", True) is not False
+        and decision_rul is not None
+        and float(decision_rul) <= lead_time_h
     ):
         return ACTION_REDUCE_LOAD_AND_REPAIR_NOW
 
     if (
         status == "degrading"
+        and forecast.get("rul_reliable", True) is not False
         and risk is not None
         and float(risk) * failure_cost > repair_cost
     ):

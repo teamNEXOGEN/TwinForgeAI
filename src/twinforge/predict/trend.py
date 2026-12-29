@@ -9,6 +9,13 @@ from typing import Any
 import pandas as pd
 
 from ..anomaly.detector import mask_residuals
+from .envelope import (
+    DEFAULT_TRAINING_ENVELOPE,
+    DEFAULT_WIDENING_RULE,
+    compute_index_roughness_and_reversals,
+    compute_out_of_envelope_score,
+    widening_multiplier,
+)
 from .forecaster import RULForecaster
 from .risk import failure_risk_in_horizon
 from .rul import estimate_rul, fit_theilsen_trend
@@ -90,11 +97,14 @@ def forecast(
     seed: int = 0,
     forecaster: RULForecaster | None = None,
     use_pretrained: bool = True,
+    context_info: Mapping[str, Any] | None = None,
+    apply_envelope_guard: bool = True,
 ) -> dict[str, Any]:
     """Forecast RUL (hours + calibrated CQR range) and horizon risk from causal past trend.
 
     Returns ``None`` RUL fields with ``reason`` equal to ``'healthy'`` or ``'no_trend'``
-    whenever no positive degradation trend exists.
+    whenever no positive degradation trend exists, ``'not_reliable'`` when severely out of
+    envelope, and ``rul_display_mode`` ``'lower_bound'`` / ``'trend'`` beyond training range.
     """
     cfg = profile["predict"]
     min_index = float(cfg["min_index"])
@@ -120,6 +130,8 @@ def forecast(
         out: dict[str, Any] = {
             "status": "no_trend",
             "reason": reason,
+            "rul_display_mode": "no_trend",
+            "rul_reliable": True,
             "rul_h": None,
             "rul_p20_h": None,
             "rul_p25_h": None,
@@ -127,6 +139,8 @@ def forecast(
             "rul_high_h": None,
             "risk_in_horizon": risk,
             "rate_per_h": 0.0,
+            "out_of_envelope_score": 0.0,
+            "widening_factor": 1.0,
         }
         if prior_rul is not None:
             out["prior_rul"] = prior_rul
@@ -157,9 +171,33 @@ def forecast(
             component=comp_name,
             min_index=min_index,
             min_samples=min_samples,
+            context_info=dict(context_info) if context_info is not None else None,
+            apply_envelope_guard=apply_envelope_guard,
         )
-        if pred.get("rul_h") is None:
+        if pred.get("status") != "degrading":
             return _no_rul(str(pred.get("reason") or "no_trend"), risk=pred.get("risk_in_horizon"))
+        dmode = str(pred.get("rul_display_mode") or ("point" if pred.get("rul_h") is not None else "withheld"))
+        if pred.get("rul_h") is None:
+            out_nonpoint: dict[str, Any] = {
+                "status": "degrading",
+                "reason": str(pred.get("reason") or "not_reliable"),
+                "rul_display_mode": dmode,
+                "rul_reliable": bool(pred.get("rul_reliable", dmode != "withheld")),
+                "rul_h": None,
+                "rul_p20_h": None,
+                "rul_p25_h": None,
+                "rul_low_h": pred.get("rul_low_h"),
+                "rul_high_h": pred.get("rul_high_h"),
+                "risk_in_horizon": pred.get("risk_in_horizon"),
+                "rate_per_h": float(pred.get("rate_per_h") if pred.get("rate_per_h") is not None else slope),
+                "out_of_envelope_score": float(pred.get("out_of_envelope_score", 0.0)),
+                "envelope_breakdown": pred.get("envelope_breakdown"),
+                "widening_factor": float(pred.get("widening_factor", 1.0)),
+            }
+            if pred.get("prior_rul") is not None:
+                out_nonpoint["prior_rul"] = pred["prior_rul"]
+            return out_nonpoint
+
         rul_p50 = float(pred["rul_h"])
         rul_lo = float(pred["rul_low_h"])
         rul_p20 = float(pred.get("rul_p20_h") if pred.get("rul_p20_h") is not None else (0.72 * rul_p50 + 0.28 * rul_lo))
@@ -167,6 +205,8 @@ def forecast(
         out = {
             "status": "degrading",
             "reason": str(pred.get("reason") or "degrading"),
+            "rul_display_mode": dmode,
+            "rul_reliable": bool(pred.get("rul_reliable", True)),
             "rul_h": rul_p50,
             "rul_p20_h": round(min(rul_p20, rul_p50), 4),
             "rul_p25_h": round(min(max(rul_p20, rul_p25), rul_p50), 4),
@@ -174,6 +214,9 @@ def forecast(
             "rul_high_h": pred["rul_high_h"],
             "risk_in_horizon": pred["risk_in_horizon"],
             "rate_per_h": float(slope),
+            "out_of_envelope_score": float(pred.get("out_of_envelope_score", 0.0)),
+            "envelope_breakdown": pred.get("envelope_breakdown"),
+            "widening_factor": float(pred.get("widening_factor", 1.0)),
         }
         if pred.get("prior_rul") is not None:
             out["prior_rul"] = pred["prior_rul"]
@@ -219,14 +262,40 @@ def forecast(
 
     p20_fallback = round(min(rul_p20_val, rul_h_val), 4)
     p25_fallback = round(min(max(p20_fallback, 0.65 * rul_h_val + 0.35 * rul_low_val), rul_h_val), 4)
+    ctx = dict(context_info or {})
+    rough = compute_index_roughness_and_reversals(y_full.values, sample_seconds=float(profile["sample_seconds"]))
+    env_fb = compute_out_of_envelope_score(
+        load_values=ctx.get("load_values"),
+        ambient_values=ctx.get("ambient_values"),
+        signal_noise=ctx.get("signal_noise"),
+        missing_signal_frac=float(ctx.get("missing_signal_frac", 0.0) or 0.0),
+        index_series=y_full.values,
+        resid_std=rough["resid_std"],
+        reversal_fraction=rough["reversal_fraction"],
+        rate_per_h=slope,
+        kf_rate_std=float(kf_pred.get("rate_std_per_h", 0.0) or 0.0),
+        horizon_est_h=rul_h_val,
+        sample_seconds=float(profile["sample_seconds"]),
+        training_envelope=DEFAULT_TRAINING_ENVELOPE,
+        calibrated_load_range=ctx.get("calibrated_load_range"),
+        calibrated_ambient_range=ctx.get("calibrated_ambient_range"),
+    )
+    widen_fb = widening_multiplier(env_fb["score"], DEFAULT_WIDENING_RULE) if apply_envelope_guard else 1.0
+    low_adj = max(0.0, rul_h_val - widen_fb * max(0.0, rul_h_val - rul_low_val))
+    high_adj = max(rul_h_val, rul_h_val + widen_fb * max(0.0, rul_high_val - rul_h_val))
     return {
         "status": "degrading",
         "reason": "degrading",
+        "rul_display_mode": "point",
+        "rul_reliable": True,
         "rul_h": round(rul_h_val, 4),
-        "rul_p20_h": p20_fallback,
-        "rul_p25_h": p25_fallback,
-        "rul_low_h": round(min(rul_low_val, p20_fallback), 4),
-        "rul_high_h": round(max(rul_high_val, rul_h_val), 4),
+        "rul_p20_h": min(p20_fallback, round(rul_h_val, 4)),
+        "rul_p25_h": min(p25_fallback, round(rul_h_val, 4)),
+        "rul_low_h": round(min(low_adj, p20_fallback), 4),
+        "rul_high_h": round(high_adj, 4),
         "risk_in_horizon": risk,
         "rate_per_h": float(slope),
+        "out_of_envelope_score": float(env_fb["score"]),
+        "envelope_breakdown": env_fb,
+        "widening_factor": round(float(widen_fb), 3),
     }

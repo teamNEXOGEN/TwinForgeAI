@@ -158,12 +158,44 @@ def optimize_maintenance_timing(
     }
 
 
+def _bootstrap_ci(
+    values: Sequence[float],
+    *,
+    n_resamples: int = 1000,
+    seed: int = 42,
+) -> dict[str, Any]:
+    """Compute mean and 95% percentile bootstrap confidence interval."""
+    import numpy as np
+
+    arr = np.asarray([float(v) for v in values if v is not None], dtype=float)
+    n = len(arr)
+    if n == 0:
+        return {"mean": None, "std": None, "ci95_low": None, "ci95_high": None, "n": 0}
+    mean = float(np.mean(arr))
+    std = float(np.std(arr, ddof=1)) if n > 1 else 0.0
+    if n == 1:
+        return {"mean": round(mean, 4), "std": 0.0, "ci95_low": round(mean, 4), "ci95_high": round(mean, 4), "n": 1}
+    rng = np.random.default_rng(int(seed))
+    idx = rng.integers(0, n, size=(int(n_resamples), n))
+    means = np.mean(arr[idx], axis=1)
+    lo, hi = np.percentile(means, [2.5, 97.5])
+    return {
+        "mean": round(mean, 4),
+        "std": round(std, 4),
+        "ci95_low": round(float(lo), 4),
+        "ci95_high": round(float(hi), 4),
+        "n": int(n),
+    }
+
+
 def compare_maintenance_policies(
     episodes: Sequence[Mapping[str, Any]],
     maintenance_cfg: Mapping[str, Any],
     fixed_interval_h: int = 36,
     downtime_planned_h: float = 4.0,
     downtime_failure_h: float = 24.0,
+    n_bootstrap: int = 1000,
+    bootstrap_seed: int = 42,
 ) -> dict[str, Any]:
     """Compare run-to-failure, fixed-interval, and predictive maintenance over episodes.
 
@@ -173,14 +205,17 @@ def compare_maintenance_policies(
       - ``true_fail_h`` (float | None): hour asset reaches functional limit, or None if healthy
       - ``predictive_repair_at_h`` (float | None): causal hour when predictive policy completes
         maintenance (trigger_h + optimal_repair_at_h), or None if no maintenance triggered
+      - optional ``false_alarm_count`` (int): false-alarm inspection events (healthy or pre-onset)
     """
     if not episodes:
         raise ValueError("episodes must be non-empty")
 
+    inspect_cost = float(maintenance_cfg.get("inspect_cost", 1.0))
     repair_cost = float(maintenance_cfg.get("repair_cost", 5.0))
     failure_cost = float(maintenance_cfg.get("failure_cost", 50.0))
     interval = max(1, int(fixed_interval_h))
 
+    policies = ("run_to_failure", "fixed_interval", "predictive")
     stats: dict[str, dict[str, Any]] = {
         policy: {
             "policy": policy,
@@ -188,19 +223,25 @@ def compare_maintenance_policies(
             "faulty_episodes": 0,
             "healthy_episodes": 0,
             "total_cost": 0.0,
+            "false_alarm_cost": 0.0,
+            "false_alarm_inspections": 0,
             "total_downtime_h": 0.0,
             "unplanned_failures": 0,
             "preventive_repairs": 0,
             "unnecessary_repairs": 0,
             "prevented_failures": 0,
         }
-        for policy in ("run_to_failure", "fixed_interval", "predictive")
+        for policy in policies
     }
+    per_ep_cost: dict[str, list[float]] = {p: [] for p in policies}
+    per_ep_dt: dict[str, list[float]] = {p: [] for p in policies}
+    per_ep_prev: dict[str, list[float]] = {p: [] for p in policies}
 
     for ep in episodes:
         horizon_h = float(ep.get("horizon_h", 72.0))
         true_fail = ep.get("true_fail_h")
         pred_rep = ep.get("predictive_repair_at_h")
+        fa_count = max(0, int(ep.get("false_alarm_count", 0) or 0))
         is_faulty = true_fail is not None and float(true_fail) <= horizon_h
 
         for pol in stats.values():
@@ -212,36 +253,51 @@ def compare_maintenance_policies(
 
         # 1. Run-to-failure
         rtf = stats["run_to_failure"]
+        rtf_c, rtf_dt = 0.0, 0.0
         if is_faulty:
-            rtf["total_cost"] += failure_cost
-            rtf["total_downtime_h"] += downtime_failure_h
+            rtf_c += failure_cost
+            rtf_dt += downtime_failure_h
             rtf["unplanned_failures"] += 1
+            per_ep_prev["run_to_failure"].append(0.0)
+        rtf["total_cost"] += rtf_c
+        rtf["total_downtime_h"] += rtf_dt
+        per_ep_cost["run_to_failure"].append(rtf_c)
+        per_ep_dt["run_to_failure"].append(rtf_dt)
 
         # 2. Fixed-interval preventive maintenance every `interval` hours
         fix = stats["fixed_interval"]
+        fix_c, fix_dt = 0.0, 0.0
         if is_faulty:
             fail_h = float(true_fail)
-            # Repairs that happened before failure_h + any failure event if no PM beat fail_h
             pms_before = [h for h in range(interval, int(horizon_h) + 1, interval) if h < fail_h]
             if pms_before:
-                # Overhaul at first interval catches degradation before fail_h
                 fix["preventive_repairs"] += 1
                 fix["prevented_failures"] += 1
-                fix["total_cost"] += repair_cost
-                fix["total_downtime_h"] += downtime_planned_h
+                fix_c += repair_cost
+                fix_dt += downtime_planned_h
+                per_ep_prev["fixed_interval"].append(1.0)
             else:
                 fix["unplanned_failures"] += 1
-                fix["total_cost"] += failure_cost
-                fix["total_downtime_h"] += downtime_failure_h
+                fix_c += failure_cost
+                fix_dt += downtime_failure_h
+                per_ep_prev["fixed_interval"].append(0.0)
         else:
             n_scheduled = int(horizon_h) // interval
             fix["preventive_repairs"] += n_scheduled
             fix["unnecessary_repairs"] += n_scheduled
-            fix["total_cost"] += n_scheduled * repair_cost
-            fix["total_downtime_h"] += n_scheduled * downtime_planned_h
+            fix_c += n_scheduled * repair_cost
+            fix_dt += n_scheduled * downtime_planned_h
+        fix["total_cost"] += fix_c
+        fix["total_downtime_h"] += fix_dt
+        per_ep_cost["fixed_interval"].append(fix_c)
+        per_ep_dt["fixed_interval"].append(fix_dt)
 
-        # 3. Predictive maintenance (causal online detection + MC RUL optimizer)
+        # 3. Predictive maintenance (causal online detection + MC RUL optimizer + false-alarm cost)
         prd = stats["predictive"]
+        fa_cost = fa_count * inspect_cost
+        prd["false_alarm_inspections"] += fa_count
+        prd["false_alarm_cost"] += fa_cost
+        prd_c, prd_dt = fa_cost, 0.0
         if pred_rep is not None:
             rep_h = float(pred_rep)
             if is_faulty:
@@ -249,21 +305,28 @@ def compare_maintenance_policies(
                 if rep_h < fail_h:
                     prd["preventive_repairs"] += 1
                     prd["prevented_failures"] += 1
-                    prd["total_cost"] += repair_cost
-                    prd["total_downtime_h"] += downtime_planned_h
+                    prd_c += repair_cost
+                    prd_dt += downtime_planned_h
+                    per_ep_prev["predictive"].append(1.0)
                 else:
                     prd["unplanned_failures"] += 1
-                    prd["total_cost"] += repair_cost + failure_cost
-                    prd["total_downtime_h"] += downtime_failure_h
+                    prd_c += repair_cost + failure_cost
+                    prd_dt += downtime_failure_h
+                    per_ep_prev["predictive"].append(0.0)
             else:
                 prd["preventive_repairs"] += 1
                 prd["unnecessary_repairs"] += 1
-                prd["total_cost"] += repair_cost
-                prd["total_downtime_h"] += downtime_planned_h
+                prd_c += repair_cost
+                prd_dt += downtime_planned_h
         elif is_faulty:
             prd["unplanned_failures"] += 1
-            prd["total_cost"] += failure_cost
-            prd["total_downtime_h"] += downtime_failure_h
+            prd_c += failure_cost
+            prd_dt += downtime_failure_h
+            per_ep_prev["predictive"].append(0.0)
+        prd["total_cost"] += prd_c
+        prd["total_downtime_h"] += prd_dt
+        per_ep_cost["predictive"].append(prd_c)
+        per_ep_dt["predictive"].append(prd_dt)
 
     table: list[dict[str, Any]] = []
     policies_out: dict[str, dict[str, Any]] = {}
@@ -273,10 +336,14 @@ def compare_maintenance_policies(
         row = {
             **s,
             "total_cost": round(s["total_cost"], 2),
+            "false_alarm_cost": round(s["false_alarm_cost"], 2),
             "avg_cost_per_episode": round(s["total_cost"] / n, 2),
+            "avg_cost_ci95": _bootstrap_ci(per_ep_cost[name], n_resamples=n_bootstrap, seed=bootstrap_seed),
             "total_downtime_h": round(s["total_downtime_h"], 2),
             "avg_downtime_h": round(s["total_downtime_h"] / n, 2),
+            "avg_downtime_ci95": _bootstrap_ci(per_ep_dt[name], n_resamples=n_bootstrap, seed=bootstrap_seed),
             "prevented_failure_rate": round(s["prevented_failures"] / nf, 4),
+            "prevented_failure_rate_ci95": _bootstrap_ci(per_ep_prev[name], n_resamples=n_bootstrap, seed=bootstrap_seed),
         }
         policies_out[name] = row
         table.append(row)
@@ -288,14 +355,18 @@ def compare_maintenance_policies(
     winner_cost = min(table, key=lambda r: (r["total_cost"], r["total_downtime_h"]))["policy"]
     winner_dt = min(table, key=lambda r: (r["total_downtime_h"], r["total_cost"]))["policy"]
 
-    def _diff(baseline_row: dict[str, Any]) -> dict[str, float]:
+    def _diff(baseline_name: str, baseline_row: dict[str, Any]) -> dict[str, Any]:
         dc = baseline_row["total_cost"] - prd_out["total_cost"]
         ddt = baseline_row["total_downtime_h"] - prd_out["total_downtime_h"]
+        paired_cost = [b - p for b, p in zip(per_ep_cost[baseline_name], per_ep_cost["predictive"])]
+        paired_dt = [b - p for b, p in zip(per_ep_dt[baseline_name], per_ep_dt["predictive"])]
         return {
             "cost_saved": round(dc, 2),
             "cost_saved_pct": round(100.0 * dc / max(1e-6, baseline_row["total_cost"]), 1),
+            "cost_saved_per_episode_ci95": _bootstrap_ci(paired_cost, n_resamples=n_bootstrap, seed=bootstrap_seed),
             "downtime_avoided_h": round(ddt, 2),
             "downtime_avoided_pct": round(100.0 * ddt / max(1e-6, baseline_row["total_downtime_h"]), 1),
+            "downtime_avoided_per_episode_ci95": _bootstrap_ci(paired_dt, n_resamples=n_bootstrap, seed=bootstrap_seed),
         }
 
     return {
@@ -303,12 +374,12 @@ def compare_maintenance_policies(
         "table": table,
         "winner_cost": winner_cost,
         "winner_downtime": winner_dt,
-        "savings_vs_run_to_failure": _diff(rtf_out),
-        "savings_vs_fixed_interval": _diff(fix_out),
+        "savings_vs_run_to_failure": _diff("run_to_failure", rtf_out),
+        "savings_vs_fixed_interval": _diff("fixed_interval", fix_out),
         "assumptions": [
-            f"repair_cost={repair_cost}, failure_cost={failure_cost}",
+            f"inspect_cost={inspect_cost}, repair_cost={repair_cost}, failure_cost={failure_cost}",
             f"planned_downtime_h={downtime_planned_h}, failure_downtime_h={downtime_failure_h}",
             f"fixed_interval schedules preventive maintenance every {interval}h regardless of condition",
-            "predictive policy schedules single preventive repair only when causal detector + MC optimizer cross actionable risk threshold",
+            "predictive policy charges inspect_cost for every false-alarm inspection event and repair_cost + planned_downtime for unnecessary repairs",
         ],
     }

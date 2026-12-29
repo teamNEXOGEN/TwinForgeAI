@@ -16,7 +16,7 @@ from .anomaly.diagnose import DiagnosisHysteresis, diagnose_fault
 from .anomaly.sensor_fault import classify_sensor_vs_asset, detect_sensor_drift
 from .decide.recommend import recommend
 from .ingest.schema import strip_truth_columns
-from .predict import trend
+from .predict import clear_forecaster_cache, compute_signal_noise_stats, trend
 from .predict.forecaster import RULForecaster
 from .preprocess.validate import validate
 from .profile import load_profile
@@ -339,6 +339,7 @@ class Engine:
         self.latest_z_std: dict[str, float] = {}
         self.latest_drift_signals: list[str] = []
         self.latest_diagnosis: dict[str, Any] = {}
+        self._latest_context_info: dict[str, Any] = {}
         self.state = TwinState(self.profile["asset_id"])
         self.state_history.clear()
         self.diagnosis_hysteresis.reset()
@@ -505,6 +506,28 @@ class Engine:
         self.latest_flags = raw_flags
         self.latest_z_std = dict(z_std_raw)
         self.latest_drift_signals = list(drift_signals)
+        sig_noise_stats, miss_frac = compute_signal_noise_stats(
+            resid, self.baseline.signals, flags=flags
+        )
+        load_win = (
+            pd.to_numeric(self.buffer["load"].iloc[-min(len(self.buffer), 60) :], errors="coerce").to_numpy(dtype=float)
+            if "load" in self.buffer.columns
+            else None
+        )
+        amb_col = "ambient_temp" if "ambient_temp" in self.buffer.columns else ("ambient" if "ambient" in self.buffer.columns else None)
+        amb_win = (
+            pd.to_numeric(self.buffer[amb_col].iloc[-min(len(self.buffer), 60) :], errors="coerce").to_numpy(dtype=float)
+            if amb_col is not None
+            else None
+        )
+        self._latest_context_info = {
+            "load_values": load_win,
+            "ambient_values": amb_win,
+            "signal_noise": sig_noise_stats,
+            "missing_signal_frac": miss_frac,
+            "calibrated_load_range": self.calibration.get("load_range") if self.calibration.get("calibrated") else None,
+            "calibrated_ambient_range": self.calibration.get("ambient_range") if self.calibration.get("calibrated") else None,
+        }
         effective_flags = dict(raw_flags)
         for s in masked_sensors:
             if effective_flags.get(s, "ok") == "ok":
@@ -624,6 +647,7 @@ class Engine:
             self.index[component],
             self.profile,
             forecaster=self.rul_forecaster,
+            context_info=self._latest_context_info,
         )
 
     def advise(self, component: str, failure_mode: str | None = None) -> dict[str, Any]:

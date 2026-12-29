@@ -56,7 +56,17 @@ def build_reasons(
             )
         if rul_p20 is not None:
             reasons.append(f"decision RUL (P20): {float(rul_p20):.1f} h")
-        if rul_h is not None and rul_lo is not None and rul_hi is not None:
+        dmode = fc.get("rul_display_mode")
+        if dmode == "withheld" or fc.get("rul_reliable") is False or fc.get("reason") == "not_reliable":
+            ooe = fc.get("out_of_envelope_score")
+            ooe_txt = f" (out-of-envelope score {float(ooe):.2f})" if ooe is not None else ""
+            reasons.append(f"RUL not reliable{ooe_txt}; inspect component directly")
+        elif dmode == "lower_bound" and rul_lo is not None:
+            reasons.append(f"RUL >= {float(rul_lo):.0f} h (lower bound; horizon beyond training range)")
+        elif dmode == "trend":
+            rate_h = fc.get("rate_per_h")
+            reasons.append(f"beyond training horizon; trend rate +{float(rate_h or 0.0)*100:.2f}%/h")
+        elif rul_h is not None and rul_lo is not None and rul_hi is not None:
             reasons.append(
                 f"estimated RUL {float(rul_h):.0f} h (range {float(rul_lo):.0f}-{float(rul_hi):.0f})"
             )

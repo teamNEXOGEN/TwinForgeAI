@@ -13,6 +13,14 @@ from sklearn.ensemble import HistGradientBoostingRegressor
 
 from ..utils.model_io import safe_joblib_load
 from .calibration import ConformalRiskCalibrator, RiskCalibrator
+from .envelope import (
+    DEFAULT_TRAINING_ENVELOPE,
+    DEFAULT_WIDENING_RULE,
+    compute_index_roughness_and_reversals,
+    compute_out_of_envelope_score,
+    fit_validation_widening_rule,
+    widening_multiplier,
+)
 from .state_space import KalmanDegradationFilter
 
 
@@ -215,6 +223,8 @@ class RULForecaster:
         self.bias_correction_by_comp: dict[int, float] = {}
         # Optional empirical prior from training degradation runs (not healthy asset lifetime).
         self.prior_rul_h: float | None = None
+        self.training_envelope: dict[str, Any] = dict(DEFAULT_TRAINING_ENVELOPE)
+        self.widening_rule: dict[str, Any] = dict(DEFAULT_WIDENING_RULE)
         self.is_fitted = False
 
     def _raw_horizon_prob(
@@ -255,6 +265,12 @@ class RULForecaster:
         y_rul_train: np.ndarray,
         X_val: np.ndarray | None = None,
         y_rul_val: np.ndarray | None = None,
+        *,
+        training_envelope: dict[str, Any] | None = None,
+        X_val_stress: np.ndarray | None = None,
+        y_val_stress: np.ndarray | None = None,
+        val_env_scores: np.ndarray | None = None,
+        val_reliability_scores: np.ndarray | None = None,
     ) -> RULForecaster:
         """Fit quantile RUL models on training runs and calibrate ensemble, bias, CQR, and risk on validation runs."""
         X_tr = np.asarray(X_train, dtype=float)
@@ -384,6 +400,72 @@ class RULForecaster:
                     raw_tr, (y_tr <= self.horizon_h).astype(int)
                 )
 
+        # 5. Record empirical training envelope bounds & fit widening rule strictly on validation data
+        train_max_h = float(np.quantile(y_tr, 0.99)) if len(y_tr) >= 10 else float(DEFAULT_TRAINING_ENVELOPE["train_max_horizon_h"])
+        train_idx_noise = (
+            float(np.median(X_tr[:, 18]))
+            if X_tr.shape[1] >= 19 and len(X_tr) >= 5 and float(np.median(X_tr[:, 18])) > 1e-4
+            else float(DEFAULT_TRAINING_ENVELOPE["train_index_noise_ref"])
+        )
+        env_base = dict(DEFAULT_TRAINING_ENVELOPE)
+        if training_envelope:
+            env_base.update(training_envelope)
+        env_base["train_max_horizon_h"] = round(max(12.0, train_max_h), 2)
+        env_base["train_index_noise_ref"] = round(train_idx_noise, 5)
+        self.training_envelope = env_base
+
+        X_env = np.asarray(X_val_stress, dtype=float) if X_val_stress is not None else X_cal
+        y_env = np.maximum(0.0, np.asarray(y_val_stress, dtype=float)) if y_val_stress is not None else y_cal
+        if X_env is not None and len(X_env) >= 15:
+            ev_lo = np.maximum(0.0, self.model_low.predict(X_env))
+            ev_gbdt = np.maximum(0.0, self.model_med.predict(X_env))
+            ev_hi = np.maximum(ev_gbdt, self.model_high.predict(X_env))
+            ev_cids = np.rint(X_env[:, -1]).astype(int) if X_env.shape[1] >= 22 else np.full(len(y_env), -1, dtype=int)
+            ev_kf = np.clip(X_env[:, -2], 0.0, 150.0) if X_env.shape[1] >= 27 else ev_gbdt
+            ev_ens = np.empty_like(ev_gbdt)
+            for idx_row in range(len(y_env)):
+                cid = int(ev_cids[idx_row])
+                w = float(self.ensemble_kf_weight_by_comp.get(cid, self.ensemble_kf_weight)) if self.use_kalman_ensemble else 0.0
+                shift = float(self.bias_correction_by_comp.get(cid, self.global_bias_correction_h)) if self.use_bias_correction else 0.0
+                ev_ens[idx_row] = max(0.0, ((1.0 - w) * ev_gbdt[idx_row] + w * ev_kf[idx_row]) - shift)
+            ev_lo = np.minimum(ev_lo, ev_ens)
+            ev_hi = np.maximum(ev_hi, ev_ens)
+            ev_denom = np.maximum.reduce([ev_hi - ev_lo, 0.15 * ev_ens, np.full_like(ev_ens, 2.5)])
+            ev_pad = np.array([
+                max(0.5, float(self.cqr_scale_by_comp.get(int(ev_cids[i]), self.cqr_scale)) * float(ev_denom[i]))
+                for i in range(len(y_env))
+            ])
+            miss_dist = np.maximum(0.0, np.maximum(ev_lo - y_env, y_env - ev_hi))
+            req_mults = np.maximum(1.0, miss_dist / ev_pad)
+            rel_errs = np.abs(ev_ens - y_env) / np.maximum(y_env, 4.0)
+            if val_env_scores is not None and len(val_env_scores) == len(y_env):
+                scores_for_rule = np.asarray(val_env_scores, dtype=float)
+                rels_for_rule = (
+                    np.asarray(val_reliability_scores, dtype=float)
+                    if val_reliability_scores is not None and len(val_reliability_scores) == len(y_env)
+                    else scores_for_rule
+                )
+            else:
+                # Derive endogenous validation out-of-envelope scores from feature matrix
+                scores_for_rule = np.array([
+                    compute_out_of_envelope_score(
+                        resid_std=float(X_env[i, 18]) if X_env.shape[1] >= 19 else None,
+                        rate_per_h=float(X_env[i, 10]) if X_env.shape[1] >= 11 else None,
+                        kf_rate_std=float(X_env[i, 24]) if X_env.shape[1] >= 25 else None,
+                        horizon_est_h=float(X_env[i, 19]) if X_env.shape[1] >= 20 else None,
+                        training_envelope=self.training_envelope,
+                    )["score"]
+                    for i in range(len(y_env))
+                ])
+                rels_for_rule = scores_for_rule
+            self.widening_rule = fit_validation_widening_rule(
+                scores_for_rule,
+                req_mults,
+                confidence=self.confidence,
+                rel_errors=rel_errs,
+                reliability_scores=rels_for_rule,
+            )
+
         self.is_fitted = True
         return self
 
@@ -394,12 +476,17 @@ class RULForecaster:
         component: str | None = None,
         min_index: float = 0.15,
         min_samples: int = 60,
+        context_info: dict[str, Any] | None = None,
+        apply_envelope_guard: bool = True,
     ) -> dict[str, Any]:
-        """Predict ensembled RUL, P20 decision RUL, CQR range, and calibrated horizon risk.
+        """Predict ensembled RUL, P20 decision RUL, CQR range, and out-of-envelope reliability.
 
-        When the series is healthy (below ``min_index``) or has insufficient/non-positive
-        degradation slope, RUL quantiles are returned as ``None`` with ``reason`` set to
-        ``'healthy'`` or ``'no_trend'`` rather than returning a default numeric RUL.
+        Computes an out-of-envelope score across load, ambient, residual noise, and horizon:
+        - Healthy or non-positive slope: returns ``None`` with ``reason`` 'healthy' or 'no_trend'.
+        - Long horizon beyond training range: returns ``rul_display_mode`` 'lower_bound' (with
+          ``rul_low_h`` and ``rul_high_h = None``) or 'trend' instead of a clamped point estimate.
+        - High out-of-envelope score: widens intervals using the validation-fitted widening rule,
+          or withholds point + interval with ``reason = 'not_reliable'`` ("RUL not reliable").
         """
         if not self.is_fitted:
             raise RuntimeError("RULForecaster must be fitted before predict()")
@@ -411,6 +498,8 @@ class RULForecaster:
             return {
                 "status": "no_trend",
                 "reason": "healthy",
+                "rul_display_mode": "no_trend",
+                "rul_reliable": True,
                 "rul_h": None,
                 "rul_p20_h": None,
                 "rul_p25_h": None,
@@ -419,6 +508,8 @@ class RULForecaster:
                 "risk_in_horizon": 0.0
                 if getattr(self.risk_calibrator, "is_fitted", False)
                 else None,
+                "out_of_envelope_score": 0.0,
+                "widening_factor": 1.0,
                 "prior_rul": getattr(self, "prior_rul_h", None),
             }
 
@@ -428,12 +519,16 @@ class RULForecaster:
             return {
                 "status": "no_trend",
                 "reason": "no_trend",
+                "rul_display_mode": "no_trend",
+                "rul_reliable": True,
                 "rul_h": None,
                 "rul_p20_h": None,
                 "rul_p25_h": None,
                 "rul_low_h": None,
                 "rul_high_h": None,
                 "risk_in_horizon": None,
+                "out_of_envelope_score": 0.0,
+                "widening_factor": 1.0,
                 "prior_rul": getattr(self, "prior_rul_h", None),
             }
 
@@ -493,7 +588,34 @@ class RULForecaster:
 
         scale_denom = max(q_hi - q_lo, 0.15 * q_med, 2.5)
         cqr_scale = float(self.cqr_scale_by_comp.get(comp_key, self.cqr_scale))
-        pad = cqr_scale * scale_denom
+        base_pad = cqr_scale * scale_denom
+
+        ctx = dict(context_info or {})
+        roughness = compute_index_roughness_and_reversals(arr, sample_seconds=sample_seconds)
+        eff_rate_h = max(0.65 * slope + 0.35 * max(float(kf_pred["rate_per_h"]), 0.0), 1e-4)
+        horizon_est_h = max(0.0, (1.0 - y_now) / eff_rate_h) if y_now < 1.0 else 0.0
+        env_info = compute_out_of_envelope_score(
+            load_values=ctx.get("load_values"),
+            ambient_values=ctx.get("ambient_values"),
+            signal_noise=ctx.get("signal_noise"),
+            missing_signal_frac=float(ctx.get("missing_signal_frac", 0.0) or 0.0),
+            index_series=arr,
+            resid_std=roughness["resid_std"],
+            reversal_fraction=roughness["reversal_fraction"],
+            rate_per_h=slope,
+            kf_rate_std=float(kf_pred["rate_std_per_h"]),
+            horizon_est_h=horizon_est_h,
+            sample_seconds=sample_seconds,
+            training_envelope=getattr(self, "training_envelope", DEFAULT_TRAINING_ENVELOPE),
+            calibrated_load_range=ctx.get("calibrated_load_range"),
+            calibrated_ambient_range=ctx.get("calibrated_ambient_range"),
+        )
+        w_rule = getattr(self, "widening_rule", DEFAULT_WIDENING_RULE) or DEFAULT_WIDENING_RULE
+        widen = widening_multiplier(env_info["score"], w_rule) if apply_envelope_guard else 1.0
+        unrel_thr = float(w_rule.get("unreliable_threshold", 1.45))
+        trend_noise_thr = float(w_rule.get("trend_only_noise_threshold", 1.10))
+
+        pad = widen * base_pad
         rul_low = float(max(0.0, q_lo - pad))
         rul_high = float(max(q_med, q_hi + pad))
 
@@ -524,18 +646,81 @@ class RULForecaster:
             rul_low = 0.0
             risk = 1.0
 
+        common_env = {
+            "rate_per_h": round(float(slope), 5),
+            "out_of_envelope_score": float(env_info["score"]),
+            "envelope_breakdown": env_info,
+            "widening_factor": round(float(widen), 3),
+            "kf_rul_h": round(float(kf_pred["kf_rul_est"]), 4),
+            "gbdt_rul_h": round(q_gbdt, 4),
+            "prior_rul": getattr(self, "prior_rul_h", None),
+        }
+
+        if apply_envelope_guard and y_now < 1.25:
+            # 1. Severely out of envelope (context/noise/reversal): withhold unreliable prediction
+            is_severe_ood = float(env_info["reliability_score"]) >= unrel_thr
+            if is_severe_ood:
+                return {
+                    "status": "degrading",
+                    "reason": "not_reliable",
+                    "rul_display_mode": "withheld",
+                    "rul_reliable": False,
+                    "rul_h": None,
+                    "rul_p20_h": None,
+                    "rul_p25_h": None,
+                    "rul_low_h": None,
+                    "rul_high_h": None,
+                    "risk_in_horizon": round(risk, 4),
+                    **common_env,
+                }
+
+            # 2. Long horizon beyond training range: show lower bound or trend instead of a point
+            if env_info["horizon_beyond_training"] and y_now < 0.85:
+                if float(env_info["noise_score"]) >= trend_noise_thr or eff_rate_h <= 1e-4:
+                    return {
+                        "status": "degrading",
+                        "reason": "beyond_training_range",
+                        "rul_display_mode": "trend",
+                        "rul_reliable": True,
+                        "rul_h": None,
+                        "rul_p20_h": None,
+                        "rul_p25_h": None,
+                        "rul_low_h": None,
+                        "rul_high_h": None,
+                        "risk_in_horizon": round(risk, 4),
+                        **common_env,
+                    }
+                train_max_h = float(env_info["train_max_horizon_h"])
+                upper_rate = eff_rate_h + 1.65 * max(float(kf_pred["rate_std_per_h"]), 0.25 * eff_rate_h) * math.sqrt(widen)
+                phys_lower = max(0.0, (1.0 - y_now) / max(upper_rate, 1e-4))
+                cqr_lower = max(0.0, q_lo - 0.5 * base_pad)
+                lb = float(min(max(cqr_lower, 0.25 * train_max_h), phys_lower, 0.85 * train_max_h))
+                return {
+                    "status": "degrading",
+                    "reason": "beyond_training_range",
+                    "rul_display_mode": "lower_bound",
+                    "rul_reliable": True,
+                    "rul_h": None,
+                    "rul_p20_h": None,
+                    "rul_p25_h": None,
+                    "rul_low_h": round(max(0.0, lb), 4),
+                    "rul_high_h": None,
+                    "risk_in_horizon": round(risk, 4),
+                    **common_env,
+                }
+
         return {
             "status": "degrading",
             "reason": "degrading",
+            "rul_display_mode": "point",
+            "rul_reliable": True,
             "rul_h": round(q_med, 4),
             "rul_p20_h": round(min(q_p20, q_med), 4),
             "rul_p25_h": round(min(q_p25, q_med), 4),
             "rul_low_h": round(min(rul_low, min(q_p20, q_med)), 4),
             "rul_high_h": round(max(q_med, rul_high), 4),
             "risk_in_horizon": round(risk, 4),
-            "kf_rul_h": round(float(kf_pred["kf_rul_est"]), 4),
-            "gbdt_rul_h": round(q_gbdt, 4),
-            "prior_rul": getattr(self, "prior_rul_h", None),
+            **common_env,
         }
 
     def save(self, model_dir: str | Path) -> Path:
@@ -564,6 +749,8 @@ class RULForecaster:
                 "global_bias_correction_h": self.global_bias_correction_h,
                 "bias_correction_by_comp": self.bias_correction_by_comp,
                 "prior_rul_h": self.prior_rul_h,
+                "training_envelope": self.training_envelope,
+                "widening_rule": self.widening_rule,
             },
             out_path,
         )
@@ -607,5 +794,7 @@ class RULForecaster:
             for k, v in payload.get("bias_correction_by_comp", {}).items()
         }
         obj.prior_rul_h = payload.get("prior_rul_h")
+        obj.training_envelope = dict(payload.get("training_envelope") or DEFAULT_TRAINING_ENVELOPE)
+        obj.widening_rule = dict(payload.get("widening_rule") or DEFAULT_WIDENING_RULE)
         obj.is_fitted = True
         return obj
