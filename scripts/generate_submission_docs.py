@@ -392,8 +392,8 @@ Each `{p['sample_seconds']} s` telemetry batch flows strictly causally through `
 | --- | --- | --- | ---: | ---: | ---: |
 {cal_contam_rows}
 
-   Note: `insufficient_load_span` is currently **not refused** by the validator and produces `{100.0 * next(r['forced_healthy_far'] for r in ood['calibration_contamination'] if r['condition']=='insufficient_load_span'):.1f}%` healthy FAR if calibrated on a narrow-load window.
-3. **Public run-to-failure dataset coverage — NASA IMS Bearing Set 2 (Bearing 1)** (`results/metrics_public_bearing.json`, `{nasa['samples']}` snapshots at `{nasa['sample_interval_min']} min` intervals over `{nasa['duration_hours']} h`, **no retraining**): earliest warning at `{nasa['first_warning_timestamp']}` (`{nasa['warning_lead_time_h']:.2f} h` before failure), overall RUL MAE **`{_fmt_ci(nasa['rul_mae_h'], 2, ' h')}`** (`n = {nasa['n_rul_predictions']}`), late-horizon (`<= 24 h`) MAE **`{_fmt_ci(nasa['late_horizon_mae_h'], 2, ' h')}`**, **90% CQR interval coverage `{_fmt_pct_ci(nasa['rul_coverage'], 1)}`** (`{nasa['rul_coverage']['n']}` predictions). Limitations: {nasa['limitations']}
+   Note: `insufficient_load_span` guard status: `{'REFUSED' if next(r['refused'] for r in ood['calibration_contamination'] if r['condition']=='insufficient_load_span') else 'NOT REFUSED'}` (`{100.0 * next(r['forced_healthy_far'] for r in ood['calibration_contamination'] if r['condition']=='insufficient_load_span'):.1f}%` healthy FAR if forced on a narrow-load window).
+3. **Public run-to-failure dataset coverage — NASA IMS Bearing Set 2 (Bearing 1)** (`results/metrics_public_bearing.json`, `{nasa['samples']}` snapshots at `{nasa['sample_interval_min']} min` intervals over `{nasa['duration_hours']} h`, **no retraining**): earliest warning at `{nasa['first_warning_timestamp']}` (`{nasa['warning_lead_time_h']:.2f} h` before failure), overall RUL MAE **`{_fmt_ci(nasa['rul_mae_h'], 2, ' h')}`** (`n = {nasa['n_rul_predictions']}`), late-horizon (`<= 24 h`) MAE **`{_fmt_ci(nasa['late_horizon_mae_h'], 2, ' h')}`**, **90% interval coverage `{_fmt_pct_ci(nasa['rul_coverage_before'], 1)}` -> `{_fmt_pct_ci(nasa['rul_coverage'], 1)}`** (`{100.0 * (nasa.get('withheld_share_after') or 0.0):.1f}%` withheld as `RUL not reliable`; `{100.0 * (nasa.get('lower_bound_share_after') or 0.0):.1f}%` lower-bound/trend beyond training horizon). Limitations: {nasa['limitations']}
 4. **Assumed what-if laws & dimensionless cost/limit weights**: What-if acceleration parameters (`load_factor^{wi['load_exponent']}`, `{100.0 * wi['ambient_rate_per_degC']:.0f}%/degC` ambient delta), functional deviation limit `D = {th['degradation']['functional_limit_index']}`, and maintenance cost units (`inspect = {costs['cost_units']['inspect_cost']}`, `repair = {costs['cost_units']['repair_cost']}`, `failure = {costs['cost_units']['failure_cost']}`) are **explicit engineering assumptions**, not learned causal laws or currency amounts. They must be recalibrated on real plant failure logs before deployment.
 5. **Known runtime caveats**: See `results/final_verification.md` and `docs/performance_evidence.md` for honest reporting of pre-suppression `sensor_drift` alarms during slow initial drift buildup, `bearing_wear` / `overheating` live-vs-offline RUL MAE gap, and `shaft_misalignment` detection latency on `seed=42`.
 6. **Abrupt step shocks & safety scope**: Data-driven causal trend extrapolation cannot predict sudden unheralded mechanical shocks before onset; all recommendations require human engineer review (`{pol['human_review']['default_status']}`).
@@ -512,7 +512,8 @@ def _build_performance_md(ctx: dict[str, Any]) -> str:
     ood_zs_rows = "\n".join(
         f"| `{reg}` | {_fmt_pct_ci(m['healthy_false_alarm_rate'])} | {_fmt_pct_ci(m['precision'])} | "
         f"{_fmt_pct_ci(m['recall'])} | {_fmt_ci(m['delay_min'], 2)} | "
-        f"{_fmt_ci(m['rul_mae_h'], 2)} | {_fmt_pct_ci(m['rul_coverage'])} | "
+        f"{_fmt_ci(m['rul_mae_h'], 2)} | {_fmt_pct_ci(m.get('rul_coverage_before', m['rul_coverage']))} -> {_fmt_pct_ci(m['rul_coverage'])} "
+        f"(w={_fmt_ci(m.get('rul_interval_width_after_h', {}), 1, 'h')}, withh={_fmt_pct_ci(m.get('withheld_share_after', {}), 1)}) | "
         f"{_fmt_pct_ci(m['localization_accuracy'])} |"
         for reg, m in ood["zero_shot"]["per_regime"].items()
     )
@@ -521,13 +522,15 @@ def _build_performance_md(ctx: dict[str, Any]) -> str:
         f"\n| **Overall ({ood['total_fault_episodes']} eps)** | **{_fmt_pct_ci(zso['healthy_false_alarm_rate'])}** | "
         f"**{_fmt_pct_ci(zso['precision'])}** | **{_fmt_pct_ci(zso['recall'])}** | "
         f"**{_fmt_ci(zso['delay_min'], 2)}** | **{_fmt_ci(zso['rul_mae_h'], 2)}** | "
-        f"**{_fmt_pct_ci(zso['rul_coverage'])}** | **{_fmt_pct_ci(zso['localization_accuracy'])}** |"
+        f"**{_fmt_pct_ci(zso.get('rul_coverage_before', zso['rul_coverage']))} -> {_fmt_pct_ci(zso['rul_coverage'])} "
+        f"(w={_fmt_ci(zso.get('rul_interval_width_after_h', {}), 1, 'h')}, withh={_fmt_pct_ci(zso.get('withheld_share_after', {}), 1)})** | **{_fmt_pct_ci(zso['localization_accuracy'])}** |"
     )
 
     ood_cal_rows = "\n".join(
         f"| `{reg}` | {_fmt_pct_ci(m['healthy_false_alarm_rate'])} | {_fmt_pct_ci(m['precision'])} | "
         f"{_fmt_pct_ci(m['recall'])} | {_fmt_ci(m['delay_min'], 2)} | "
-        f"{_fmt_ci(m['rul_mae_h'], 2)} | {_fmt_pct_ci(m['rul_coverage'])} | "
+        f"{_fmt_ci(m['rul_mae_h'], 2)} | {_fmt_pct_ci(m.get('rul_coverage_before', m['rul_coverage']))} -> {_fmt_pct_ci(m['rul_coverage'])} "
+        f"(w={_fmt_ci(m.get('rul_interval_width_after_h', {}), 1, 'h')}, withh={_fmt_pct_ci(m.get('withheld_share_after', {}), 1)}) | "
         f"{_fmt_pct_ci(m['localization_accuracy'])} |"
         for reg, m in ood["calibrated"]["per_regime"].items()
     )
@@ -536,7 +539,8 @@ def _build_performance_md(ctx: dict[str, Any]) -> str:
         f"\n| **Overall ({ood['total_fault_episodes']} eps)** | **{_fmt_pct_ci(calo['healthy_false_alarm_rate'])}** | "
         f"**{_fmt_pct_ci(calo['precision'])}** | **{_fmt_pct_ci(calo['recall'])}** | "
         f"**{_fmt_ci(calo['delay_min'], 2)}** | **{_fmt_ci(calo['rul_mae_h'], 2)}** | "
-        f"**{_fmt_pct_ci(calo['rul_coverage'])}** | **{_fmt_pct_ci(calo['localization_accuracy'])}** |"
+        f"**{_fmt_pct_ci(calo.get('rul_coverage_before', calo['rul_coverage']))} -> {_fmt_pct_ci(calo['rul_coverage'])} "
+        f"(w={_fmt_ci(calo.get('rul_interval_width_after_h', {}), 1, 'h')}, withh={_fmt_pct_ci(calo.get('withheld_share_after', {}), 1)})** | **{_fmt_pct_ci(calo['localization_accuracy'])}** |"
     )
 
     contam_rows = "\n".join(
@@ -721,7 +725,9 @@ Savings vs. `fixed_interval`: cost `{policy_50['savings_vs_fixed_interval']['cos
 - **Earliest Twin Warning**: `{nasa['first_warning_timestamp']}` (**`{nasa['warning_lead_time_h']:.2f} h`** before failure; `actionable = {nasa['actionable']}`)
 - **Overall RUL MAE [95% CI]** (`n = {nasa['n_rul_predictions']}`): **`{_fmt_ci(nasa['rul_mae_h'], 2, ' h')}`**
 - **Late-Horizon (`<= 24 h`) RUL MAE [95% CI]** (`n = {nasa['late_horizon_mae_h']['n']}`): **`{_fmt_ci(nasa['late_horizon_mae_h'], 2, ' h')}`**
-- **90% CQR Interval Coverage [95% CI]**: **`{_fmt_pct_ci(nasa['rul_coverage'], 1)}`**
+- **90% Interval Coverage Before -> After [95% CI]**: **`{_fmt_pct_ci(nasa.get('rul_coverage_before', nasa['rul_coverage']), 1)}`** -> **`{_fmt_pct_ci(nasa['rul_coverage'], 1)}`**
+- **Bounded Interval Width Before -> After**: **`{_fmt_ci(nasa.get('rul_interval_width_before_h', {}), 2, ' h')}`** -> **`{_fmt_ci(nasa.get('rul_interval_width_after_h', {}), 2, ' h')}`**
+- **Withheld Share (`RUL not reliable`)**: **`{100.0 * (nasa.get('withheld_share_before') or 0.0):.1f}%`** -> **`{100.0 * (nasa.get('withheld_share_after') or 0.0):.1f}%`** (`{nasa.get('n_withheld', 0)}/{nasa.get('n_degrading_checkpoints', nasa['n_rul_predictions'])}`) | **Lower-Bound / Trend Share**: **`{100.0 * (nasa.get('lower_bound_share_after') or 0.0):.1f}%`** (`{nasa.get('n_lower_bound', 0)} LB / {nasa.get('n_trend_only', 0)} trend`)
 - **Scope Note**: {nasa['limitations']}
 
 ### 9.5 Synthetic Data & Assumed What-If Laws
