@@ -375,7 +375,7 @@ def _evaluate_whatif_vs_simulator(
     engine: Engine,
     *,
     seed: int = 202,
-    split_h: float = 42.0,
+    split_h: float = 50.0,
     total_h: float = 120.0,
     onset_h: float = 18.0,
     fail_h: float = 66.0,
@@ -439,10 +439,10 @@ def _evaluate_whatif_vs_simulator(
         },
         {
             "case": "delayed_repair",
-            "label": "Delayed repair (@ +30 h)",
+            "label": "Delayed repair (@ +24 h)",
             "load_delta_pct": 0.0,
             "ambient_delta_c": 0.0,
-            "repair_at_h": 30.0,
+            "repair_at_h": 24.0,
             "extra_damage_pct": 0.0,
         },
         {

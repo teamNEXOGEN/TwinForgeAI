@@ -7,73 +7,73 @@
     "false_alarms_per_day": 0.0
   },
   "bearing_wear": {
-    "precision": 0.9558139534883721,
+    "precision": 0.9614035087719298,
     "recall": 1.0,
-    "f1": 0.9774078478002378,
+    "f1": 0.9803220035778175,
     "delay_min": 0.0,
-    "false_alarms_per_day": 1.5533980582524272
+    "false_alarms_per_day": 0.7766990291262136
   },
   "cavitation": {
-    "precision": 0.9378277153558052,
+    "precision": 0.9877712031558186,
     "recall": 1.0,
-    "f1": 0.9679165056049478,
+    "f1": 0.9938479857114507,
     "delay_min": 0.0,
     "false_alarms_per_day": 0.7929515418502203
   },
   "overheating": {
-    "precision": 0.978021978021978,
-    "recall": 1.0,
-    "f1": 0.9888888888888889,
-    "delay_min": 0.0,
+    "precision": 0.9942857142857143,
+    "recall": 0.9775280898876404,
+    "f1": 0.9858356940509915,
+    "delay_min": 60.0,
     "false_alarms_per_day": 0.8727272727272728
   },
   "seal_leakage": {
-    "precision": 0.987012987012987,
-    "recall": 0.9764453961456103,
-    "f1": 0.9817007534983854,
-    "delay_min": 10.0,
-    "false_alarms_per_day": 1.45088161209068
+    "precision": 1.0,
+    "recall": 0.9507494646680942,
+    "f1": 0.9747530186608123,
+    "delay_min": 100.0,
+    "false_alarms_per_day": 0.0
   },
   "suction_blockage": {
-    "precision": 0.9704099821746881,
-    "recall": 1.0,
-    "f1": 0.9849828116518907,
-    "delay_min": 0.0,
-    "false_alarms_per_day": 1.8022528160200249
+    "precision": 0.9944444444444445,
+    "recall": 0.9864070536370316,
+    "f1": 0.9904094430099595,
+    "delay_min": 37.0,
+    "false_alarms_per_day": 0.9011264080100124
   },
   "shaft_misalignment": {
-    "precision": 0.9873015873015873,
-    "recall": 0.9431387414708112,
-    "f1": 0.9647150058162078,
-    "delay_min": 0.0,
-    "false_alarms_per_day": 1.7122473246135552
+    "precision": 1.0,
+    "recall": 0.9268385140257771,
+    "f1": 0.9620302970686603,
+    "delay_min": 58.0,
+    "false_alarms_per_day": 0.0
   },
   "coupling_looseness": {
-    "precision": 0.9932432432432432,
-    "recall": 0.8802395209580839,
-    "f1": 0.9333333333333333,
-    "delay_min": 15.0,
-    "false_alarms_per_day": 0.793388429752066
+    "precision": 1.0,
+    "recall": 0.8502994011976048,
+    "f1": 0.919093851132686,
+    "delay_min": 300.0,
+    "false_alarms_per_day": 0.0
   },
   "volute_erosion": {
-    "precision": 0.9885714285714285,
-    "recall": 0.9859422492401215,
-    "f1": 0.9872550884534906,
-    "delay_min": 7.0,
-    "false_alarms_per_day": 1.7061611374407581
+    "precision": 1.0,
+    "recall": 0.9460486322188449,
+    "f1": 0.972276454509957,
+    "delay_min": 52.0,
+    "false_alarms_per_day": 0.0
   },
   "wear_ring_clearance": {
-    "precision": 0.9820662768031189,
-    "recall": 0.9882306786975285,
-    "f1": 0.9851388345717638,
-    "delay_min": 0.0,
-    "false_alarms_per_day": 3.2523997741389046
+    "precision": 1.0,
+    "recall": 0.9650843468026677,
+    "f1": 0.9822319824316231,
+    "delay_min": 74.0,
+    "false_alarms_per_day": 0.0
   },
   "multi_fault": {
-    "precision": 0.9531835205992509,
+    "precision": 0.9922027290448343,
     "recall": 1.0,
-    "f1": 0.9760306807286673,
+    "f1": 0.9960861056751468,
     "delay_min": 0.0,
-    "false_alarms_per_day": 3.2450704225352114
+    "false_alarms_per_day": 0.8112676056338028
   }
 }

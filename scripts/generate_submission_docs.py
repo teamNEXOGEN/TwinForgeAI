@@ -196,6 +196,9 @@ def _collect_context() -> dict[str, Any]:
     live = _load_json("results/live_metrics.json")
     det_abl = _load_json("results/detector_ablation.json")
     prog_abl = _load_json("results/ablation_prognostics.json")
+    state_est = _load_json("results/metrics_state_estimation.json")
+    whatif_con = _load_json("results/metrics_whatif_consistency.json")
+    policy_50 = _load_json("results/metrics_policy_50plus.json")
     stress_rows = _parse_md_table("results/stress_test_report.md")
 
     ctx_sigs = list(profile.get("context", []))
@@ -234,6 +237,9 @@ def _collect_context() -> dict[str, Any]:
         "live": live,
         "det_abl": det_abl,
         "prog_abl": prog_abl,
+        "state_est": state_est,
+        "whatif_con": whatif_con,
+        "policy_50": policy_50,
         "stress_rows": stress_rows,
         "context_signals": ctx_sigs,
         "health_signals": hlth_sigs,
@@ -412,7 +418,29 @@ def _build_performance_md(ctx: dict[str, Any]) -> str:
     live = ctx["live"]
     det_abl = ctx["det_abl"]
     prog_abl = ctx["prog_abl"]
+    state_est = ctx["state_est"]
+    whatif_con = ctx["whatif_con"]
+    policy_50 = ctx["policy_50"]
     stress_rows = ctx["stress_rows"]
+
+    se_rows = "\n".join(
+        f"| `{sig}` | `{m['unit']}` | {m['mae']:.4f} | {m['rmse']:.4f} | "
+        f"{m['nmae_limit_pct']:.2f}% | {m['nmae_sigma']:.3f}x | {m['nmae_range_pct']:.2f}% | {m['r2']:.4f} |"
+        for sig, m in state_est["per_signal"].items()
+    )
+    wic_rows = "\n".join(
+        f"| `{c['case']}` | {_fmt_num(c['twin_rul_h'], 1, ' h')} | {_fmt_num(c['simulator_rul_h'], 2, ' h')} | "
+        f"{_fmt_num(c['abs_rul_error_h'], 2, ' h')} | {_fmt_num(c['twin_fail_h'], 2, ' h')} | "
+        f"{_fmt_num(c['simulator_fail_h'], 2, ' h')} | "
+        f"{_fmt_num(c['sensitivity_band']['rul_hours']['min'], 1)}–{_fmt_num(c['sensitivity_band']['rul_hours']['max'], 1)} h |"
+        for c in whatif_con["cases"]
+    )
+    p50_rows = "\n".join(
+        f"| `{r['policy']}` | {r['episodes']} | {_fmt_ci(r['avg_cost_ci95'], 2)} | "
+        f"{r['false_alarm_cost']:.1f} ({r['false_alarm_inspections']}) | {r['unnecessary_repairs']} | "
+        f"{_fmt_ci(r['avg_downtime_ci95'], 2, ' h')} | {_fmt_pct_ci(r['prevented_failure_rate_ci95'], 1)} | {r['unplanned_failures']} |"
+        for r in policy_50["table"]
+    )
 
     ds = tr["data_split"]
     val_rows = "\n".join(
@@ -571,6 +599,14 @@ Trained strictly on healthy runs (`train_seeds = {ds['train_seeds']}`, `{ds['tra
 | --- | --- | ---: | ---: | ---: | ---: |
 {val_rows}
 
+### Healthy Held-Out State-Estimation Error (`results/metrics_state_estimation.json`, seeds `{state_est['seeds']}`, `{state_est['n_samples']:,}` samples)
+
+Mean MAE `{state_est['summary']['mean_mae']:.4f}`, Mean Norm. MAE (`% limit_delta`) `{state_est['summary']['mean_nmae_limit_pct']:.2f}%`, Mean Norm. MAE (`x sigma`) `{state_est['summary']['mean_nmae_sigma']:.3f}x`, Mean Held-Out `R^2` `{state_est['summary']['mean_r2']:.4f}`.
+
+| Signal | Unit | MAE | RMSE | Norm. MAE (% Limit) | Norm. MAE (×σ) | Norm. MAE (% Range) | Held-Out R² |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+{se_rows}
+
 ## 3. Challenge A1 — Monitoring & Fault Detection (`results/metrics_a1_monitoring.json`)
 
 | Scenario | Precision | Recall | F1 | Delay (min) | False Alarms / Day |
@@ -630,6 +666,22 @@ Overall: Precision `{live['overall']['precision']:.4f}`, Recall `{live['overall'
 {pol_rows}
 
 Savings vs. `run_to_failure`: cost `-{a3['policy_comparison']['savings_vs_run_to_failure']['cost_saved_pct']:.1f}%` (`{a3['policy_comparison']['savings_vs_run_to_failure']['cost_saved']:.0f}` units), downtime `-{a3['policy_comparison']['savings_vs_run_to_failure']['downtime_avoided_pct']:.1f}%` (`{a3['policy_comparison']['savings_vs_run_to_failure']['downtime_avoided_h']:.0f} h`). Savings vs. `fixed_interval`: cost `-{a3['policy_comparison']['savings_vs_fixed_interval']['cost_saved_pct']:.1f}%`, downtime `-{a3['policy_comparison']['savings_vs_fixed_interval']['downtime_avoided_pct']:.1f}%`.
+
+### What-If Twin vs. Simulator Consistency & Exponent Sensitivity (`results/metrics_whatif_consistency.json`)
+
+> **Assumed-Law Disclosure**: {whatif_con['disclosure']}
+
+| Case | Twin RUL | Simulator RUL | `|Δ RUL|` | Twin Fail Hour | Simulator Fail Hour | RUL Sensitivity Band (`p∈{{2,3,4}}, α∈{{1,2,3%}}`) |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+{wic_rows}
+
+### Policy Comparison Over {policy_50['n_episodes']} Held-Out Episodes (`results/metrics_policy_50plus.json`, 95% CIs & False-Alarm Costs)
+
+| Policy | Eps | Avg Cost [95% CI] | False-Alarm Cost (Insp.) | Unnec. Repairs | Avg Downtime [95% CI] | Prevented Rate [95% CI] | Unplanned Failures |
+| --- | ---: | --- | ---: | ---: | --- | --- | ---: |
+{p50_rows}
+
+Savings vs. `fixed_interval`: cost `{policy_50['savings_vs_fixed_interval']['cost_saved_pct']:.1f}%` (`{_fmt_ci(policy_50['savings_vs_fixed_interval']['cost_saved_per_episode_ci95'], 2)}` / ep), downtime `{policy_50['savings_vs_fixed_interval']['downtime_avoided_pct']:.1f}%` (`{_fmt_ci(policy_50['savings_vs_fixed_interval']['downtime_avoided_per_episode_ci95'], 2, ' h')}` / ep).
 
 ## 7. Stress Test Matrix (`S1`–`S7`, `results/stress_test_report.md`)
 
@@ -1124,6 +1176,9 @@ def _build_performance_html(ctx: dict[str, Any], *, include_architecture_intro: 
     live = ctx["live"]
     det_abl = ctx["det_abl"]
     prog_abl = ctx["prog_abl"]
+    state_est = ctx["state_est"]
+    whatif_con = ctx["whatif_con"]
+    policy_50 = ctx["policy_50"]
     stress_rows = ctx["stress_rows"]
 
     ds = tr["data_split"]
@@ -1188,6 +1243,34 @@ def _build_performance_html(ctx: dict[str, Any], *, include_architecture_intro: 
         f"<td class='num'>{r['unplanned_failures']}</td><td class='num'>{r['preventive_repairs']}</td>"
         f"<td class='num'>{r['unnecessary_repairs']}</td><td class='num'>{100.0*r['prevented_failure_rate']:.1f}%</td></tr>"
         for r in a3["policy_comparison"]["table"]
+    )
+    se_rows_html = "".join(
+        f"<tr><td><code>{_esc(sig)}</code></td><td>{_esc(m['unit'])}</td>"
+        f"<td class='num'>{m['mae']:.4f}</td><td class='num'>{m['rmse']:.4f}</td>"
+        f"<td class='num'>{m['nmae_limit_pct']:.2f}%</td><td class='num'>{m['nmae_sigma']:.3f}×</td>"
+        f"<td class='num'>{m['nmae_range_pct']:.2f}%</td><td class='num'>{m['r2']:.4f}</td></tr>"
+        for sig, m in state_est["per_signal"].items()
+    )
+    wic_rows_html = "".join(
+        f"<tr><td><code>{_esc(c['case'])}</code></td>"
+        f"<td class='num'>{_esc(_fmt_num(c['twin_rul_h'], 1, ' h'))}</td>"
+        f"<td class='num'>{_esc(_fmt_num(c['simulator_rul_h'], 2, ' h'))}</td>"
+        f"<td class='num'>{_esc(_fmt_num(c['abs_rul_error_h'], 2, ' h'))}</td>"
+        f"<td class='num'>{_esc(_fmt_num(c['twin_fail_h'], 2, ' h'))}</td>"
+        f"<td class='num'>{_esc(_fmt_num(c['simulator_fail_h'], 2, ' h'))}</td>"
+        f"<td>{_esc(_fmt_num(c['sensitivity_band']['rul_hours']['min'], 1))}–{_esc(_fmt_num(c['sensitivity_band']['rul_hours']['max'], 1))} h</td></tr>"
+        for c in whatif_con["cases"]
+    )
+    p50_rows_html = "".join(
+        f"<tr{' class=\"highlight\"' if r['policy']=='predictive' else ''}>"
+        f"<td><code>{_esc(r['policy'])}</code></td><td class='num'>{r['episodes']}</td>"
+        f"<td>{_esc(_fmt_ci(r['avg_cost_ci95'], 2))}</td>"
+        f"<td class='num'>{r['false_alarm_cost']:.1f} ({r['false_alarm_inspections']})</td>"
+        f"<td class='num'>{r['unnecessary_repairs']}</td>"
+        f"<td>{_esc(_fmt_ci(r['avg_downtime_ci95'], 2, ' h'))}</td>"
+        f"<td>{_esc(_fmt_pct_ci(r['prevented_failure_rate_ci95'], 1))}</td>"
+        f"<td class='num'>{r['unplanned_failures']}</td></tr>"
+        for r in policy_50["table"]
     )
 
     stress_html = "".join(
@@ -1362,6 +1445,13 @@ def _build_performance_html(ctx: dict[str, Any], *, include_architecture_intro: 
   <tbody>{val_rows_html}</tbody>
 </table>
 
+<h3>Healthy Held-Out State-Estimation Error (Seeds {state_est['seeds']}, {state_est['n_samples']:,} Samples)</h3>
+<p style="font-size:6.8pt;color:#475569;margin-top:-2px;">Mean MAE = <b>{state_est['summary']['mean_mae']:.4f}</b> · Mean Norm. MAE = <b>{state_est['summary']['mean_nmae_limit_pct']:.2f}%</b> of limit_delta (<b>{state_est['summary']['mean_nmae_sigma']:.3f}×</b> σ) · Mean R² = <b>{state_est['summary']['mean_r2']:.4f}</b></p>
+<table class="compact">
+  <thead><tr><th style="width:20%">Signal</th><th style="width:9%">Unit</th><th style="width:11%" class="num">MAE</th><th style="width:11%" class="num">RMSE</th><th style="width:14%" class="num">Norm (% Limit)</th><th style="width:11%" class="num">Norm (×σ)</th><th style="width:13%" class="num">Norm (% Rng)</th><th style="width:11%" class="num">R²</th></tr></thead>
+  <tbody>{se_rows_html}</tbody>
+</table>
+
 <h2>{s_a1}. Challenge A1 — Monitoring &amp; Detector Ablation</h2>
 <table class="compact">
   <thead><tr><th style="width:27%">Scenario</th><th style="width:14%" class="num">Precision</th><th style="width:14%" class="num">Recall</th><th style="width:14%" class="num">F1</th><th style="width:15%" class="num">Delay (min)</th><th style="width:16%" class="num">False Alarms/Day</th></tr></thead>
@@ -1410,6 +1500,19 @@ def _build_performance_html(ctx: dict[str, Any], *, include_architecture_intro: 
 <table class="compact">
   <thead><tr><th style="width:19%">Policy</th><th style="width:7%" class="num">Eps</th><th style="width:10%" class="num">Total Cost</th><th style="width:10%" class="num">Avg Cost</th><th style="width:11%" class="num">Downtime (h)</th><th style="width:10%" class="num">Unpl. Fail</th><th style="width:11%" class="num">Prev. Rep</th><th style="width:11%" class="num">Unnec. Rep</th><th style="width:11%" class="num">Prevented</th></tr></thead>
   <tbody>{pol_rows_html}</tbody>
+</table>
+
+<h3>What-If Twin vs. Simulator Consistency &amp; Sensitivity Band</h3>
+<div class="note-box" style="margin:3px 0 5px 0;"><b>Assumed-Law Disclosure:</b> {_esc(whatif_con['disclosure'])}</div>
+<table class="compact">
+  <thead><tr><th style="width:20%">Case</th><th style="width:12%" class="num">Twin RUL</th><th style="width:12%" class="num">Sim RUL</th><th style="width:11%" class="num">|Δ RUL|</th><th style="width:13%" class="num">Twin Fail h</th><th style="width:13%" class="num">Sim Fail h</th><th style="width:19%">RUL Sens. Band</th></tr></thead>
+  <tbody>{wic_rows_html}</tbody>
+</table>
+
+<h3>{policy_50['n_episodes']}-Episode Policy Comparison (95% CIs &amp; False-Alarm Costs)</h3>
+<table class="compact">
+  <thead><tr><th style="width:14%">Policy</th><th style="width:6%" class="num">Eps</th><th style="width:18%">Avg Cost [95% CI]</th><th style="width:13%" class="num">FA Cost (n)</th><th style="width:9%" class="num">Unnec.</th><th style="width:17%">Avg DT [95% CI]</th><th style="width:15%">Prevented [95% CI]</th><th style="width:8%" class="num">Fail</th></tr></thead>
+  <tbody>{p50_rows_html}</tbody>
 </table>
 
 <h2>{s_stress}. Stress Test Matrix (S1–S7) &amp; Disruption Robustness</h2>

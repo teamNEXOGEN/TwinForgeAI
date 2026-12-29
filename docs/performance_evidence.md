@@ -1,6 +1,6 @@
 # Performance & Verification Evidence — TwinForgeAI (`GITACVPS002`)
 
-> **Generated deterministically** by `scripts/generate_submission_docs.py` from current `models/*.json` and `results/*.json` (`manifest generated_at_utc = 2026-12-28T05:38:56.654170+00:00`). Every number maps directly to a tracked JSON or report file in this repository.
+> **Generated deterministically** by `scripts/generate_submission_docs.py` from current `models/*.json` and `results/*.json` (`manifest generated_at_utc = 2026-12-29T05:12:23.449364+00:00`). Every number maps directly to a tracked JSON or report file in this repository.
 
 ## 1. Verification Gate Summary
 
@@ -32,21 +32,37 @@ Trained strictly on healthy runs (`train_seeds = [1, 2, 3]`, `17,280` samples, `
 | `motor_current` | `A` | 0.2093 | 0.2638 | 0.9974 | 0.2632 |
 | `seal_leakage` | `mL/min` | 0.0400 | 0.0499 | 0.4785 | 0.0501 |
 
+### Healthy Held-Out State-Estimation Error (`results/metrics_state_estimation.json`, seeds `[201, 212, 213]`, `12,960` samples)
+
+Mean MAE `0.5767`, Mean Norm. MAE (`% limit_delta`) `2.48%`, Mean Norm. MAE (`x sigma`) `0.791x`, Mean Held-Out `R^2` `0.8049`.
+
+| Signal | Unit | MAE | RMSE | Norm. MAE (% Limit) | Norm. MAE (×σ) | Norm. MAE (% Range) | Held-Out R² |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `vibration` | `mm/s` | 0.0636 | 0.0799 | 2.12% | 0.791x | 5.61% | 0.8544 |
+| `bearing_temp` | `degC` | 0.3615 | 0.4534 | 2.41% | 0.804x | 1.11% | 0.9978 |
+| `motor_temp` | `degC` | 0.5770 | 0.7275 | 2.88% | 0.775x | 1.48% | 0.9956 |
+| `suction_pressure` | `bar` | 0.0237 | 0.0296 | 2.37% | 0.784x | 7.80% | 0.3347 |
+| `discharge_pressure` | `bar` | 0.0621 | 0.0779 | 3.45% | 0.794x | 6.26% | 0.8013 |
+| `flow_rate` | `m3/h` | 0.6641 | 0.8314 | 3.32% | 0.790x | 0.80% | 0.9986 |
+| `rpm` | `rev/min` | 3.1952 | 4.0137 | 2.13% | 0.805x | 3.07% | 0.9756 |
+| `motor_current` | `A` | 0.2035 | 0.2555 | 3.39% | 0.773x | 1.56% | 0.9943 |
+| `seal_leakage` | `mL/min` | 0.0400 | 0.0502 | 0.27% | 0.799x | 9.46% | 0.2918 |
+
 ## 3. Challenge A1 — Monitoring & Fault Detection (`results/metrics_a1_monitoring.json`)
 
 | Scenario | Precision | Recall | F1 | Delay (min) | False Alarms / Day |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `healthy` | N/A | N/A | N/A | N/A | 0.0000 |
-| `bearing_wear` | 0.9558 | 1.0000 | 0.9774 | 0.0 | 1.5534 |
-| `cavitation` | 0.9378 | 1.0000 | 0.9679 | 0.0 | 0.7930 |
-| `overheating` | 0.9780 | 1.0000 | 0.9889 | 0.0 | 0.8727 |
-| `seal_leakage` | 0.9870 | 0.9764 | 0.9817 | 10.0 | 1.4509 |
-| `suction_blockage` | 0.9704 | 1.0000 | 0.9850 | 0.0 | 1.8023 |
-| `shaft_misalignment` | 0.9873 | 0.9431 | 0.9647 | 0.0 | 1.7122 |
-| `coupling_looseness` | 0.9932 | 0.8802 | 0.9333 | 15.0 | 0.7934 |
-| `volute_erosion` | 0.9886 | 0.9859 | 0.9873 | 7.0 | 1.7062 |
-| `wear_ring_clearance` | 0.9821 | 0.9882 | 0.9851 | 0.0 | 3.2524 |
-| `multi_fault` | 0.9532 | 1.0000 | 0.9760 | 0.0 | 3.2451 |
+| `bearing_wear` | 0.9614 | 1.0000 | 0.9803 | 0.0 | 0.7767 |
+| `cavitation` | 0.9878 | 1.0000 | 0.9938 | 0.0 | 0.7930 |
+| `overheating` | 0.9943 | 0.9775 | 0.9858 | 60.0 | 0.8727 |
+| `seal_leakage` | 1.0000 | 0.9507 | 0.9748 | 100.0 | 0.0000 |
+| `suction_blockage` | 0.9944 | 0.9864 | 0.9904 | 37.0 | 0.9011 |
+| `shaft_misalignment` | 1.0000 | 0.9268 | 0.9620 | 58.0 | 0.0000 |
+| `coupling_looseness` | 1.0000 | 0.8503 | 0.9191 | 300.0 | 0.0000 |
+| `volute_erosion` | 1.0000 | 0.9460 | 0.9723 | 52.0 | 0.0000 |
+| `wear_ring_clearance` | 1.0000 | 0.9651 | 0.9822 | 74.0 | 0.0000 |
+| `multi_fault` | 0.9922 | 1.0000 | 0.9961 | 0.0 | 0.8113 |
 
 - **Detector Ablation** (`results/detector_ablation.json`): ARL calibration chose `target_false_alarm_rate = 0.0003`, `ewma_alpha = 0.2`, `persist = 4`, `empirical_arl0 = 77760.0`, `false_alarms = 0`.
 
@@ -64,20 +80,20 @@ Trained strictly on healthy runs (`train_seeds = [1, 2, 3]`, `17,280` samples, `
 
 ## 4. Challenge A2 — Prognostics & RUL (`results/metrics_a2_prediction.json`)
 
-Runtime forecaster (`RULForecaster` Kalman + GBDT CQR ensemble): mean MAE across 10 fault scenarios = **`2.55 h`**, mean 90% CQR interval coverage = **`91.4%`**.
+Runtime forecaster (`RULForecaster` Kalman + GBDT CQR ensemble): mean MAE across 10 fault scenarios = **`2.55 h`**, mean 90% CQR interval coverage = **`92.6%`**.
 
 | Scenario | Lead Time (h) | RUL MAE (h) | Early MAE (h) | Late MAE (h) | Coverage | Brier | ECE | Missed Rate |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `bearing_wear` | 29.77 | 1.53 | 2.52 | 1.04 | 100.00% | 0.0523 | 0.0945 | 0.0% |
-| `cavitation` | 31.77 | 2.24 | 1.26 | 2.83 | 84.38% | 0.0257 | 0.0943 | 0.0% |
-| `overheating` | 33.77 | 2.01 | 1.87 | 2.11 | 100.00% | 0.0853 | 0.1559 | 0.0% |
-| `seal_leakage` | 27.77 | 1.88 | 1.41 | 2.07 | 100.00% | 0.0143 | 0.0566 | 0.0% |
+| `bearing_wear` | 29.77 | 1.33 | 2.07 | 1.04 | 100.00% | 0.0523 | 0.0945 | 0.0% |
+| `cavitation` | 31.77 | 2.31 | 1.36 | 2.83 | 100.00% | 0.0257 | 0.0943 | 0.0% |
+| `overheating` | 33.77 | 1.98 | 1.78 | 2.11 | 100.00% | 0.0853 | 0.1559 | 0.0% |
+| `seal_leakage` | 27.77 | 1.85 | 1.10 | 2.07 | 100.00% | 0.0143 | 0.0566 | 0.0% |
 | `suction_blockage` | 36.77 | 6.02 | 6.88 | 5.29 | 51.35% | 0.1576 | 0.2030 | 0.0% |
 | `shaft_misalignment` | 32.77 | 2.15 | 1.83 | 2.36 | 100.00% | 0.0396 | 0.0829 | 0.0% |
 | `coupling_looseness` | 30.77 | 2.72 | 2.72 | 2.72 | 100.00% | 0.1014 | 0.0792 | 0.0% |
 | `volute_erosion` | 32.77 | 3.03 | 2.62 | 3.30 | 100.00% | 0.1342 | 0.1697 | 0.0% |
-| `wear_ring_clearance` | 31.77 | 1.77 | 0.92 | 2.29 | 78.12% | 0.0558 | 0.0715 | 0.0% |
-| `multi_fault` | 31.77 | 2.18 | 1.60 | 2.52 | 100.00% | 0.0756 | 0.1635 | 0.0% |
+| `wear_ring_clearance` | 31.77 | 1.96 | 1.12 | 2.29 | 75.00% | 0.0558 | 0.0715 | 0.0% |
+| `multi_fault` | 31.77 | 2.19 | 1.59 | 2.52 | 100.00% | 0.0756 | 0.1635 | 0.0% |
 
 ### Prognostics Ensemble & Conformal Ablation (`results/ablation_prognostics.json`, 36 held-out episodes)
 
@@ -140,6 +156,28 @@ Overall: Precision `0.9610`, Recall `0.9882`, F1 `0.9744`, Non-fault FAR `0.0183
 | `predictive` | 10 | 40.00 | 4.00 | 32.0 | 0 | 8 | 0 | 100.0% |
 
 Savings vs. `run_to_failure`: cost `-90.0%` (`360` units), downtime `-83.3%` (`160 h`). Savings vs. `fixed_interval`: cost `-33.3%`, downtime `-33.3%`.
+
+### What-If Twin vs. Simulator Consistency & Exponent Sensitivity (`results/metrics_whatif_consistency.json`)
+
+> **Assumed-Law Disclosure**: Both the what-if twin model and the synthetic simulator use the same assumed degradation laws (wear rate proportional to load_factor^3.0 and +2% per +1 degC ambient rise); therefore, agreement between twin predictions and simulator failure times demonstrates internal mathematical consistency under those assumed laws, NOT empirical real-world validity.
+
+| Case | Twin RUL | Simulator RUL | `|Δ RUL|` | Twin Fail Hour | Simulator Fail Hour | RUL Sensitivity Band (`p∈{2,3,4}, α∈{1,2,3%}`) |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `baseline` | 13.3 h | 9.78 h | 3.52 h | 63.30 h | 59.78 h | 13.4–13.4 h |
+| `load_plus_30pct` | 6.1 h | 4.30 h | 1.80 h | 56.10 h | 54.30 h | 4.7–7.9 h |
+| `ambient_plus_8c` | 11.5 h | 8.10 h | 3.40 h | 61.50 h | 58.10 h | 10.8–12.4 h |
+| `delayed_repair` | 13.4 h | 9.78 h | 3.62 h | 63.40 h | 59.78 h | 13.4–13.4 h |
+| `extra_damage` | 4.8 h | 3.83 h | 0.97 h | 54.80 h | 53.83 h | 4.8–4.8 h |
+
+### Policy Comparison Over 60 Held-Out Episodes (`results/metrics_policy_50plus.json`, 95% CIs & False-Alarm Costs)
+
+| Policy | Eps | Avg Cost [95% CI] | False-Alarm Cost (Insp.) | Unnec. Repairs | Avg Downtime [95% CI] | Prevented Rate [95% CI] | Unplanned Failures |
+| --- | ---: | --- | ---: | ---: | --- | --- | ---: |
+| `run_to_failure` | 60 | 37.50 [31.67, 42.50] | 0.0 (0) | 0 | 18.00 h [15.20, 20.40] | 0.0% [0.0, 0.0] | 45 |
+| `fixed_interval` | 60 | 12.25 [8.83, 16.08] | 0.0 (0) | 30 | 7.67 h [6.13, 9.40] | 82.2% [68.9, 93.3] | 8 |
+| `predictive` | 60 | 10.42 [5.92, 15.25] | 0.0 (0) | 0 | 5.67 h [3.80, 7.67] | 82.2% [71.1, 93.3] | 8 |
+
+Savings vs. `fixed_interval`: cost `15.0%` (`1.83 [-1.59, 5.17]` / ep), downtime `26.1%` (`2.00 h [0.40, 3.67]` / ep).
 
 ## 7. Stress Test Matrix (`S1`–`S7`, `results/stress_test_report.md`)
 

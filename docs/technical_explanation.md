@@ -1,6 +1,6 @@
 # Technical Explanation — TwinForgeAI (`GITACVPS002`)
 
-> **Generated deterministically** by `scripts/generate_submission_docs.py` directly from `config/*.yaml`, `models/*.json`, `src/twinforge/anomaly/failure_rules.py`, and `results/*.json` (`generated_at_utc = 2026-12-28T05:38:56.654170+00:00`). Do not edit numbers by hand.
+> **Generated deterministically** by `scripts/generate_submission_docs.py` directly from `config/*.yaml`, `models/*.json`, `src/twinforge/anomaly/failure_rules.py`, and `results/*.json` (`generated_at_utc = 2026-12-29T05:12:23.449364+00:00`). Do not edit numbers by hand.
 
 ## 1. Selected Asset & Complete Signal Ontology
 
@@ -88,7 +88,7 @@ Each `60 s` telemetry batch flows strictly causally through `src/twinforge/engin
 | --- | --- | ---: | --- |
 | `baseline_ridge.joblib` | `707c8654ba80` | 11,451 B | `joblib` |
 | `fault_classifier.joblib` | `d617548dec83` | 1,860,422 B | `joblib` |
-| `rul_forecaster.joblib` | `f52c3ed09bb8` | 3,515,639 B | `joblib` |
+| `rul_forecaster.joblib` | `578fd69fa0d7` | 3,516,609 B | `joblib` |
 
 - **Data split**: `train_seeds = [1, 2, 3]` (`17,280` healthy rows), `validation_seed = 101` (`2,880` healthy rows), `heldout_test_used = False`, `truth_used_in_training = False`.
 - **RUL forecaster validation**: `rul_train_samples = 6,930`, `rul_val_samples = 3,456`, `rul_val_mae_h = 2.6333 h`, `rul_val_cqr_coverage = 89.29%`.
