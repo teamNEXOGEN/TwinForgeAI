@@ -98,8 +98,12 @@ class Baseline:
         X = features(healthy, profile=profile)
         self.feature_names = list(X.columns)
 
+        from sklearn.base import clone
+        from sklearn.model_selection import KFold, cross_val_predict
+
         val_resids: dict[str, pd.Series] = {}
         alphas = tuple(sorted({self.alpha, 1e-4, 1e-3, 1e-2, 1e-1, 1.0, 5.0, 20.0}))
+        adapt_alphas = (0.1, 1.0, 5.0, 20.0, 50.0)
 
         for sig in self.signals:
             if sig not in healthy.columns:
@@ -109,14 +113,23 @@ class Baseline:
             if not ok.any():
                 raise ValueError(f"No valid training rows available for signal '{sig}'")
 
-            if self.auto_tune and int(ok.sum()) >= 20:
-                reg = RidgeCV(alphas=alphas)
+            X_ok = X.loc[ok].to_numpy(dtype=float)
+            y_ok = target.loc[ok].to_numpy(dtype=float)
+            n_ok = int(ok.sum())
+            cv = (
+                KFold(n_splits=min(5, max(2, n_ok // 30)), shuffle=False)
+                if (validation_healthy is None and self.auto_tune and n_ok >= 60)
+                else None
+            )
+
+            if self.auto_tune and n_ok >= 20:
+                reg = RidgeCV(
+                    alphas=adapt_alphas if cv is not None else alphas,
+                    cv=cv,
+                )
             else:
                 reg = Ridge(alpha=self.alpha)
-            model = Pipeline([("scaler", StandardScaler()), ("reg", reg)]).fit(
-                X.loc[ok].to_numpy(dtype=float),
-                target.loc[ok].to_numpy(dtype=float),
-            )
+            model = Pipeline([("scaler", StandardScaler()), ("reg", reg)]).fit(X_ok, y_ok)
             self.models[sig] = model
 
             if validation_healthy is not None and sig in validation_healthy.columns:
@@ -131,10 +144,13 @@ class Baseline:
                     Xv.loc[ok_v].to_numpy(dtype=float)
                 )
                 resid = pd.Series(resid_arr, index=yv.loc[ok_v].index)
+            elif cv is not None:
+                # Use chronological out-of-fold residuals so single-window calibration sigma
+                # reflects true out-of-block thermal lag and load-inference error.
+                resid_arr = y_ok - cross_val_predict(clone(model), X_ok, y_ok, cv=cv)
+                resid = pd.Series(resid_arr, index=target.loc[ok].index)
             else:
-                resid_arr = target.loc[ok].to_numpy(dtype=float) - model.predict(
-                    X.loc[ok].to_numpy(dtype=float)
-                )
+                resid_arr = y_ok - model.predict(X_ok)
                 resid = pd.Series(resid_arr, index=target.loc[ok].index)
 
             val_resids[sig] = resid

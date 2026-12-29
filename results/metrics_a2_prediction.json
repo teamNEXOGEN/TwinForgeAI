@@ -26,7 +26,7 @@
     "late_warning_fraction": 0.12903225806451613,
     "rul_mae_early": 1.3562363636363637,
     "rul_mae_late": 2.834801666666666,
-    "coverage": 1.0,
+    "coverage": 0.967741935483871,
     "prognostic_horizon_h": 30.766666666666666,
     "alpha_lambda_accuracy": 0.6666666666666666,
     "relative_accuracy": 0.7385182213438897,

@@ -1,8 +1,7 @@
 # Backup Demo Video Link & Recording Checklist
 
 - **Event**: CHAKRAVYUH 2.0 · Problem Statement `GITACVPS002`
-- **Backup Recording Status**: Pending final rehearsal capture
-- **Video URL / File**: `TBD (add local MP4 path or Drive link before final submission)`
+- **Backup Replay & Live Evidence**: Use `make dev` (or `docker compose up --build`), the UI `Replay` view (`/replay` with `historical_failure_replay`), or `make replay` (CLI) together with the verified screenshot set in `submission/evidence/screenshots/` and PDFs in `submission/`. External screencast upload link is attached only upon final stage capture (no placeholder URL).
 
 ## Recording Requirements
 

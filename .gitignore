@@ -40,3 +40,6 @@ logs/**/*.log
 Backend/logs/**/*.log
 .DS_Store
 Thumbs.db
+
+#github authentication
+my_secret.txt
