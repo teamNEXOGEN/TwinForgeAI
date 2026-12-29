@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Route, Routes, useNavigate } from 'react-router-dom';
+import { Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import Header from './components/Header.jsx';
 import Footer from './components/Footer.jsx';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
@@ -24,6 +24,7 @@ function isEditableTarget(el) {
 function AppShell() {
   const { state, healthMeta: ctxHealth } = useTwin();
   const navigate = useNavigate();
+  const location = useLocation();
   const [localHealth, setLocalHealth] = useState(null);
   const [judgeOpen, setJudgeOpen] = useState(false);
   const [tourActive, setTourActive] = useState(false);
@@ -120,7 +121,7 @@ function AppShell() {
   const isFallback = state
     ? Boolean(state.is_fallback || engineMode === 'simulated' || engineMode === 'fallback')
     : Boolean(healthMeta?.is_fallback || (engineMode && engineMode !== 'twinforge'));
-  const forecasterLoaded = state?.forecaster_loaded ?? healthMeta?.forecaster_loaded ?? null;
+  const forecasterLoaded = healthMeta?.forecaster_loaded ?? state?.forecaster_loaded ?? null;
 
   return (
     <div className="app">
@@ -130,13 +131,15 @@ function AppShell() {
         onStartTour={startTour}
         tourActive={tourActive}
       />
-      <EngineModeBanner
-        engineMode={engineMode}
-        isFallback={isFallback}
-        forecasterLoaded={forecasterLoaded}
-        healthStatus={healthMeta?.status ?? null}
-        degradedReasons={healthMeta?.degraded_reasons}
-      />
+      {location.pathname !== '/' && (
+        <EngineModeBanner
+          engineMode={engineMode}
+          isFallback={isFallback}
+          forecasterLoaded={forecasterLoaded}
+          healthStatus={healthMeta?.status ?? null}
+          degradedReasons={healthMeta?.degraded_reasons}
+        />
+      )}
       <GuidedTour
         active={tourActive}
         stepIndex={tourStep}

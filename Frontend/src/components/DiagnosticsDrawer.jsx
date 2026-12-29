@@ -49,7 +49,7 @@ export default function DiagnosticsDrawer({
   const hyd = computePumpHydraulics(t, exp);
 
   const engineMode = state?.engine_mode ?? healthMeta?.engine_mode ?? healthMeta?.mode ?? 'unknown';
-  const forecasterLoaded = state?.forecaster_loaded ?? healthMeta?.forecaster_loaded ?? null;
+  const forecasterLoaded = healthMeta?.forecaster_loaded ?? state?.forecaster_loaded ?? null;
   const healthModels = Array.isArray(healthMeta?.models) ? healthMeta.models : [];
   const modelVersions = state?.model_versions || healthMeta?.model_versions || {};
   const versionEntries = Object.entries(modelVersions);

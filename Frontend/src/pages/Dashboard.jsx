@@ -107,7 +107,8 @@ export function Dashboard({ presentationMode = false } = {}) {
   const t = state.telemetry || {};
   const highLoadNormal = t.load_pct >= 80 && state.status === 'normal';
   const isFallback = Boolean(state.is_fallback || state.engine_mode === 'fallback' || state.engine_mode === 'simulated');
-  const riskIsCalibrated = !isFallback && Boolean(state.forecaster_loaded) && state.risk_24h !== null && state.risk_24h !== undefined;
+  const effectiveForecasterLoaded = healthMeta?.forecaster_loaded ?? state.forecaster_loaded ?? null;
+  const riskIsCalibrated = !isFallback && Boolean(effectiveForecasterLoaded) && state.risk_24h !== null && state.risk_24h !== undefined;
   const displayedRisk = riskIsCalibrated ? state.risk_24h : state.risk;
 
   const primaryCompId = rootCauseV2 || selectedComponent;
@@ -179,6 +180,11 @@ export function Dashboard({ presentationMode = false } = {}) {
   } else if (highLoadNormal) {
     bannerTone = 'normal';
     bannerText = `High load nominal (${formatNumber(t.load_pct, 0)}% load) — elevated temperatures & current match healthy baseline (0 false alarms).`;
+  } else if (isFallback || effectiveForecasterLoaded === false) {
+    bannerTone = 'warning';
+    bannerText = isFallback
+      ? 'AI/ML engine running in degraded fallback mode — inspect Diagnostics for active model status.'
+      : 'CQR forecaster unavailable — risk and RUL running in heuristic fallback mode.';
   }
 
   const createWo = async () => {

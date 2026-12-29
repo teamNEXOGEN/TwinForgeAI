@@ -118,7 +118,7 @@ export function Header({
   const isFallback = state
     ? Boolean(state.is_fallback || isDegraded || engineMode === 'simulated' || engineMode === 'fallback')
     : Boolean(healthMeta?.is_fallback || isDegraded || (engineMode && engineMode !== 'twinforge'));
-  const forecasterLoaded = state?.forecaster_loaded ?? healthMeta?.forecaster_loaded ?? null;
+  const forecasterLoaded = healthMeta?.forecaster_loaded ?? state?.forecaster_loaded ?? null;
   const modelVersions = state?.model_versions || healthMeta?.model_versions || null;
   const modelEntries = modelVersions && typeof modelVersions === 'object' ? Object.entries(modelVersions) : [];
   const healthModels = Array.isArray(healthMeta?.models) ? healthMeta.models : [];
@@ -261,8 +261,8 @@ export function Header({
         </div>
       </div>
 
-      {/* Control-room status bar (>= 14px) with text + icon + colour for every status */}
-      <div className="header-status-bar" data-testid="header-status-bar" style={{ fontSize: '14px' }}>
+      {/* Control-room status bar with text + icon + colour for every status */}
+      <div className="header-status-bar" data-testid="header-status-bar">
         <span className={`status-chip ${engineTone}`} data-testid="engine-mode-badge">
           <StatusIcon kind={engineTone} />
           <span>Engine: <strong>{modeLabel}</strong></span>
