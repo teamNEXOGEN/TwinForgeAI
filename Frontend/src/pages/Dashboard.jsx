@@ -130,7 +130,13 @@ export function Dashboard({ presentationMode = false } = {}) {
   const selectedRul = selectedObj?.rul || state.rul_hours;
   const selectedRulText = selectedRul?.p50 != null
     ? `${formatHours(selectedRul.p50)} (${formatHours(selectedRul.p10)}–${formatHours(selectedRul.p90)})`
-    : (selectedRul?.reason === 'healthy' ? 'Healthy, not estimable' : 'No trend yet');
+    : (selectedRul?.display_mode === 'withheld' || selectedRul?.reliable === false || selectedRul?.reason === 'not_reliable'
+      ? 'RUL not reliable'
+      : (selectedRul?.display_mode === 'lower_bound' && selectedRul?.p10 != null
+        ? `RUL >= ${formatHours(selectedRul.p10)} (lower bound)`
+        : (selectedRul?.display_mode === 'trend' || selectedRul?.reason === 'beyond_training_range'
+          ? 'Beyond training range (trend)'
+          : (selectedRul?.reason === 'healthy' ? 'Healthy, not estimable' : 'No trend yet'))));
 
   return (
     <>

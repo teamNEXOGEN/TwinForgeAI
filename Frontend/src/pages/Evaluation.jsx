@@ -83,6 +83,12 @@ export default function Evaluation() {
   const oodCalRegimes = ood?.calibrated_per_regime ? Object.entries(ood.calibrated_per_regime) : [];
   const oodContamRows = Array.isArray(ood?.calibration_contamination) ? ood.calibration_contamination : [];
   const pubBearing = benchmark?.public_bearing;
+  const stateEst = benchmark?.state_estimation;
+  const stateEstSignals = stateEst?.per_signal ? Object.entries(stateEst.per_signal) : [];
+  const whatifCmp = benchmark?.whatif_consistency;
+  const whatifCases = Array.isArray(whatifCmp?.cases) ? whatifCmp.cases : [];
+  const policy50 = benchmark?.policy_50plus;
+  const policy50Rows = Array.isArray(policy50?.table) ? policy50.table : [];
 
   const fmtCi = (ci, isPct = false, suffix = '') => {
     if (!ci || ci.mean === null || ci.mean === undefined) return '–';
@@ -483,6 +489,182 @@ export default function Evaluation() {
                   </tbody>
                 </table>
               </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {stateEstSignals.length > 0 && (
+        <div className="card" data-testid="state-estimation-card">
+          <h2>
+            <span>Healthy Held-Out State-Estimation Error Per Signal</span>
+            <span className="muted mono">
+              Seeds {Array.isArray(stateEst.seeds) ? stateEst.seeds.join(', ') : '–'} · {stateEst.n_samples ?? 0} samples · Mean norm. MAE {stateEst.summary?.mean_nmae_limit_pct != null ? `${stateEst.summary.mean_nmae_limit_pct.toFixed(2)}%` : '–'} of limit
+            </span>
+          </h2>
+          <div className="kpis" style={{ marginBottom: 10 }}>
+            <div className="kpi">
+              <div className="label">Mean MAE (Physical)</div>
+              <div className="value">{stateEst.summary?.mean_mae != null ? stateEst.summary.mean_mae.toFixed(4) : '–'}</div>
+              <div className="sub">across {stateEstSignals.length} health signals</div>
+            </div>
+            <div className="kpi">
+              <div className="label">Mean Norm. MAE (% Limit)</div>
+              <div className="value">{stateEst.summary?.mean_nmae_limit_pct != null ? `${stateEst.summary.mean_nmae_limit_pct.toFixed(2)}%` : '–'}</div>
+              <div className="sub">max {stateEst.summary?.max_nmae_limit_pct != null ? `${stateEst.summary.max_nmae_limit_pct.toFixed(2)}%` : '–'} of limit_delta</div>
+            </div>
+            <div className="kpi">
+              <div className="label">Mean Norm. MAE (×σ)</div>
+              <div className="value">{stateEst.summary?.mean_nmae_sigma != null ? `${stateEst.summary.mean_nmae_sigma.toFixed(3)}×` : '–'}</div>
+              <div className="sub">MAE / validation residual σ</div>
+            </div>
+            <div className="kpi">
+              <div className="label">Mean Held-Out R²</div>
+              <div className="value">{stateEst.summary?.mean_r2 != null ? stateEst.summary.mean_r2.toFixed(4) : '–'}</div>
+              <div className="sub">norm. range {stateEst.summary?.mean_nmae_range_pct != null ? `${stateEst.summary.mean_nmae_range_pct.toFixed(2)}%` : '–'}</div>
+            </div>
+          </div>
+          <div tabIndex={0} role="region" aria-label="Healthy held-out state-estimation error per signal" className="table-wrapper">
+            <table className="compare-table">
+              <thead>
+                <tr>
+                  <th scope="col">Signal</th>
+                  <th scope="col">Unit</th>
+                  <th scope="col">MAE</th>
+                  <th scope="col">RMSE</th>
+                  <th scope="col">Norm. MAE (% Limit)</th>
+                  <th scope="col">Norm. MAE (×σ)</th>
+                  <th scope="col">Norm. MAE (% Range)</th>
+                  <th scope="col">Held-Out R²</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stateEstSignals.map(([sig, m]) => (
+                  <tr key={sig}>
+                    <th scope="row" className="mono">{sig}</th>
+                    <td className="muted mono">{m.unit}</td>
+                    <td className="mono">{m.mae != null ? Number(m.mae).toFixed(4) : '–'}</td>
+                    <td className="mono">{m.rmse != null ? Number(m.rmse).toFixed(4) : '–'}</td>
+                    <td className="mono">{m.nmae_limit_pct != null ? `${Number(m.nmae_limit_pct).toFixed(2)}%` : '–'}</td>
+                    <td className="mono">{m.nmae_sigma != null ? `${Number(m.nmae_sigma).toFixed(3)}×` : '–'}</td>
+                    <td className="mono">{m.nmae_range_pct != null ? `${Number(m.nmae_range_pct).toFixed(2)}%` : '–'}</td>
+                    <td className="mono">{m.r2 != null ? Number(m.r2).toFixed(4) : '–'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {whatifCases.length > 0 && (
+        <div className="card" data-testid="whatif-consistency-card">
+          <h2>
+            <span>What-If Twin vs. Simulator Consistency &amp; Exponent Sensitivity Band</span>
+            <span className="muted mono">
+              Anchor: seed {whatifCmp.anchor?.seed ?? 202} @ {whatifCmp.anchor?.split_h ?? 42}h · Mean |Δ RUL| {whatifCmp.summary?.mean_abs_rul_error_h != null ? `${Number(whatifCmp.summary.mean_abs_rul_error_h).toFixed(2)} h` : '–'}
+            </span>
+          </h2>
+          {whatifCmp.disclosure && (
+            <div className="extrap-banner" style={{ marginBottom: 10 }} data-testid="whatif-assumed-laws-disclosure">
+              <strong>Assumed-Law Disclosure:</strong> {whatifCmp.disclosure}
+            </div>
+          )}
+          <div tabIndex={0} role="region" aria-label="What-if twin prediction versus simulator failure time and sensitivity band" className="table-wrapper">
+            <table className="compare-table">
+              <thead>
+                <tr>
+                  <th scope="col">What-If Case</th>
+                  <th scope="col">Twin RUL</th>
+                  <th scope="col">Simulator RUL</th>
+                  <th scope="col">|Δ RUL|</th>
+                  <th scope="col">Twin Fail Hour</th>
+                  <th scope="col">Simulator Fail Hour</th>
+                  <th scope="col">RUL Sensitivity Band (p∈&#123;2,3,4&#125;, α∈&#123;1,2,3%&#125;)</th>
+                  <th scope="col">Risk Band</th>
+                </tr>
+              </thead>
+              <tbody>
+                {whatifCases.map((c) => {
+                  const rb = c.sensitivity_band?.rul_hours || {};
+                  const rkb = c.sensitivity_band?.risk || {};
+                  return (
+                    <tr key={c.case}>
+                      <th scope="row">{c.label || c.case}</th>
+                      <td className="mono">{c.twin_rul_h != null ? `${Number(c.twin_rul_h).toFixed(1)} h` : 'Repaired / None'}</td>
+                      <td className="mono">{c.simulator_rul_h != null ? `${Number(c.simulator_rul_h).toFixed(2)} h` : 'Repaired / None'}</td>
+                      <td className="mono">{c.abs_rul_error_h != null ? `${Number(c.abs_rul_error_h).toFixed(2)} h` : '–'}</td>
+                      <td className="mono">{c.twin_fail_h != null ? `${Number(c.twin_fail_h).toFixed(2)} h` : '–'}</td>
+                      <td className="mono">{c.simulator_fail_h != null ? `${Number(c.simulator_fail_h).toFixed(2)} h` : '–'}</td>
+                      <td className="mono">
+                        {rb.min != null && rb.max != null
+                          ? `${Number(rb.min).toFixed(1)}–${Number(rb.max).toFixed(1)} h (base ${Number(rb.baseline).toFixed(1)} h)`
+                          : '–'}
+                      </td>
+                      <td className="mono">
+                        {rkb.min != null && rkb.max != null
+                          ? `${formatPercent(rkb.min)}–${formatPercent(rkb.max)}`
+                          : '–'}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {policy50Rows.length > 0 && (
+        <div className="card" data-testid="policy-50plus-card">
+          <h2>
+            <span>Policy Comparison ({policy50.n_episodes} Held-Out Episodes · 95% CIs &amp; False-Alarm Costs)</span>
+            <span className="muted mono">
+              Fixed interval {policy50.fixed_interval_h ?? 36}h · {policy50.bootstrap_resamples ?? 1000} bootstrap resamples
+            </span>
+          </h2>
+          <div tabIndex={0} role="region" aria-label="Maintenance policy comparison over 50+ episodes with confidence intervals and false-alarm costs" className="table-wrapper">
+            <table className="compare-table">
+              <thead>
+                <tr>
+                  <th scope="col">Policy</th>
+                  <th scope="col">Episodes</th>
+                  <th scope="col">Avg Cost [95% CI]</th>
+                  <th scope="col">False-Alarm Cost (Insp.)</th>
+                  <th scope="col">Unnec. Repairs</th>
+                  <th scope="col">Avg Downtime [95% CI]</th>
+                  <th scope="col">Prevented Rate [95% CI]</th>
+                  <th scope="col">Unplanned Failures</th>
+                </tr>
+              </thead>
+              <tbody>
+                {policy50Rows.map((row) => (
+                  <tr key={row.policy}>
+                    <th scope="row" className="mono">{row.policy}</th>
+                    <td className="mono">{row.episodes}</td>
+                    <td className="mono">{fmtCi(row.avg_cost_ci95, false, '')}</td>
+                    <td className="mono">{row.false_alarm_cost != null ? `${Number(row.false_alarm_cost).toFixed(1)} (${row.false_alarm_inspections ?? 0})` : '0.0 (0)'}</td>
+                    <td className="mono">{row.unnecessary_repairs ?? 0}</td>
+                    <td className="mono">{fmtCi(row.avg_downtime_ci95, false, ' h')}</td>
+                    <td className="mono">{fmtCi(row.prevented_failure_rate_ci95, true)}</td>
+                    <td className="mono">{row.unplanned_failures}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {policy50.savings_vs_fixed_interval && (
+            <div className="residual-bar mono" style={{ marginTop: 10, marginBottom: 0 }}>
+              <span>
+                Predictive vs Fixed-Interval cost saved/ep:{' '}
+                <strong>{fmtCi(policy50.savings_vs_fixed_interval.cost_saved_per_episode_ci95, false, '')}</strong>{' '}
+                ({policy50.savings_vs_fixed_interval.cost_saved_pct}% total)
+              </span>
+              <span>
+                Downtime avoided/ep:{' '}
+                <strong>{fmtCi(policy50.savings_vs_fixed_interval.downtime_avoided_per_episode_ci95, false, ' h')}</strong>{' '}
+                ({policy50.savings_vs_fixed_interval.downtime_avoided_pct}% total)
+              </span>
             </div>
           )}
         </div>

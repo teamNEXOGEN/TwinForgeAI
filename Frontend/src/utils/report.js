@@ -121,6 +121,36 @@ export function buildEvidencePdf({
     push('');
   }
 
+  const se = benchmark?.state_estimation;
+  if (se?.per_signal) {
+    push(`3b. Healthy Held-Out State Estimation (n=${se.n_samples || 0})`, true);
+    for (const [sig, m] of Object.entries(se.per_signal)) {
+      push(`  ${sig.padEnd(20)} MAE=${fmtPdfVal(m.mae, 4)} ${String(m.unit || '').padEnd(7)} NormLimit=${fmtPdfVal(m.nmae_limit_pct, 2, '%')}  NormSigma=${fmtPdfVal(m.nmae_sigma, 3, 'x')}  R2=${fmtPdfVal(m.r2, 4)}`);
+    }
+    push('');
+  }
+
+  const wic = benchmark?.whatif_consistency;
+  if (Array.isArray(wic?.cases) && wic.cases.length > 0) {
+    push('3c. What-If Twin vs Simulator Consistency (Assumed Laws)', true);
+    wrapPush('  Disclosure: ', wic.disclosure || '');
+    for (const c of wic.cases) {
+      const rb = c.sensitivity_band?.rul_hours || {};
+      push(`  ${String(c.case).padEnd(18)} TwinRUL=${fmtPdfVal(c.twin_rul_h, 1, 'h')}  SimRUL=${fmtPdfVal(c.simulator_rul_h, 2, 'h')}  |dRUL|=${fmtPdfVal(c.abs_rul_error_h, 2, 'h')}  SensBand=[${fmtPdfVal(rb.min, 1)}, ${fmtPdfVal(rb.max, 1)}]h`);
+    }
+    push('');
+  }
+
+  const p50 = benchmark?.policy_50plus;
+  if (Array.isArray(p50?.table) && p50.table.length > 0) {
+    push(`3d. Policy Comparison (${p50.n_episodes} Episodes, 95% CIs, False-Alarm Costs)`, true);
+    for (const row of p50.table) {
+      const cc = row.avg_cost_ci95 || {};
+      push(`  ${String(row.policy).padEnd(16)} AvgCost=${fmtPdfVal(cc.mean, 2)} [${fmtPdfVal(cc.ci95_low, 2)}, ${fmtPdfVal(cc.ci95_high, 2)}]  FACost=${fmtPdfVal(row.false_alarm_cost, 1)}  Prev=${fmtPdfVal(row.prevented_failure_rate != null ? row.prevented_failure_rate * 100 : null, 1, '%')}`);
+    }
+    push('');
+  }
+
   const cm = liveEval?.confusion_matrix;
   if (cm) {
     push('4. Live Confusion Matrix & Calibration', true);

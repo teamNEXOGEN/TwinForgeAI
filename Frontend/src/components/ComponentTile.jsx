@@ -29,9 +29,19 @@ function MiniSparkline({ values = [], color = '#22e5a8', id }) {
 }
 
 function formatCompactRul(rul) {
-  if (!rul || rul.p50 === undefined || rul.p50 === null) {
-    if (rul?.reason === 'healthy') return 'Healthy, not estimable';
-    if (rul?.reason === 'tripped') return 'Tripped · 0 h';
+  if (!rul) return 'No trend yet';
+  if (rul.display_mode === 'withheld' || rul.reliable === false || rul.reason === 'not_reliable') {
+    return 'RUL not reliable';
+  }
+  if (rul.p50 === undefined || rul.p50 === null) {
+    if ((rul.display_mode === 'lower_bound' || rul.reason === 'beyond_training_range') && rul.p10 != null) {
+      return `RUL >= ${formatHours(rul.p10)}`;
+    }
+    if (rul.display_mode === 'trend' || rul.reason === 'beyond_training_range') {
+      return 'Beyond train · trend';
+    }
+    if (rul.reason === 'healthy') return 'Healthy, not estimable';
+    if (rul.reason === 'tripped') return 'Tripped · 0 h';
     return 'No trend yet';
   }
   return `RUL ${formatHours(rul.p50)} [${formatHours(rul.p10)}–${formatHours(rul.p90)}]`;
