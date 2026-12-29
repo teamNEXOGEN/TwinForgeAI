@@ -106,16 +106,16 @@ Runtime forecaster (`RULForecaster` Kalman + GBDT CQR ensemble): mean MAE across
 | `4_plus_p20_decision_rul` | 2.45 | -0.69 | 0.385 | 93.0% | 0.0522 | 0.0638 | 3/36 |
 | `5_plus_conformal_risk_cal` | 2.45 | -0.69 | 0.385 | 93.0% | 0.0493 | 0.0661 | 3/36 |
 
-### Live Replay Evaluation (`results/live_metrics.json`, seeds `[201, 202, 203, 204, 205]`, `30` samples/tick)
+### Live Replay Evaluation (`results/live_metrics.json`, seeds `[201, 202, 203, 204, 205, 206, 207, 208, 209, 210]`, `30` samples/tick)
 
-Overall: Precision `0.9610`, Recall `0.9882`, F1 `0.9744`, Non-fault FAR `0.018333` (`normal_operation = 0.0`, `high_load_normal = 0.0`, `sensor_stuck = 0.0`, `sensor_dropout = 0.0`, `sensor_drift = 0.0917` pre-suppression). Mean RUL MAE `5.19 h`, mean coverage `79.0%`.
+Overall: Precision `0.9771`, Recall `0.9639`, F1 `0.9705`, Non-fault FAR `0.000000` (`normal_operation = 0.0`, `high_load_normal = 0.0`, `sensor_stuck = 0.0`, `sensor_dropout = 0.0`, `sensor_drift = 0.0000` pre-suppression). Mean RUL MAE `4.72 h`, mean coverage `80.4%`.
 
 | Fault Mode | Offline MAE | Offline Cov | Live MAE [95% CI] | Live Cov [95% CI] | Live Prec | Live Rec |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `bearing_wear` | 1.53 h | 100.0% | 4.68 h [3.80, 5.56] | 73.5% [65.7, 81.3] | 0.9477 | 1.0000 |
-| `cavitation` | 2.24 h | 84.4% | 3.46 h [2.89, 4.03] | 94.9% [88.5, 101.3] | 0.9348 | 1.0000 |
-| `overheating` | 2.01 h | 100.0% | 4.70 h [2.16, 7.24] | 100.0% [100.0, 100.0] | 0.9887 | 1.0000 |
-| `seal_leakage` | 1.88 h | 100.0% | 1.98 h [1.54, 2.42] | 99.2% [97.6, 100.8] | 0.9905 | 0.9905 |
+| `bearing_wear` | 1.33 h | 100.0% | 4.80 h [4.15, 5.45] | 74.4% [68.3, 80.5] | 0.9558 | 1.0000 |
+| `cavitation` | 2.31 h | 96.8% | 3.02 h [2.57, 3.47] | 96.5% [92.7, 100.4] | 0.9425 | 1.0000 |
+| `overheating` | 1.98 h | 100.0% | 4.23 h [2.44, 6.02] | 100.0% [100.0, 100.0] | 0.9944 | 0.9889 |
+| `seal_leakage` | 1.85 h | 100.0% | 1.90 h [1.56, 2.24] | 98.5% [97.2, 99.9] | 0.9916 | 0.9893 |
 
 ## 5. Fault Localization Accuracy (`results/fault_localization_accuracy.json`)
 

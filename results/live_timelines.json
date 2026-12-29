@@ -1399,7 +1399,7 @@
         "pump_state": "running",
         "sensor_fault": false,
         "failure_mode": "bearing_wear",
-        "rul_p50_h": 35.0
+        "rul_p50_h": null
       },
       {
         "tick": 32,
@@ -1410,7 +1410,7 @@
         "pump_state": "running",
         "sensor_fault": false,
         "failure_mode": "bearing_wear",
-        "rul_p50_h": 31.7
+        "rul_p50_h": null
       },
       {
         "tick": 33,
@@ -2186,7 +2186,7 @@
         "pump_state": "running",
         "sensor_fault": false,
         "failure_mode": "cavitation",
-        "rul_p50_h": 30.5
+        "rul_p50_h": null
       },
       {
         "tick": 28,
@@ -2197,7 +2197,7 @@
         "pump_state": "running",
         "sensor_fault": false,
         "failure_mode": "cavitation",
-        "rul_p50_h": 29.1
+        "rul_p50_h": null
       },
       {
         "tick": 29,
@@ -2967,12 +2967,12 @@
       {
         "tick": 12,
         "twin_hours": 5.5,
-        "status": "normal",
+        "status": "warning",
         "health_index": 0.954,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -2982,15 +2982,15 @@
         "health_index": 0.908,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
         "tick": 14,
         "twin_hours": 6.5,
         "status": "warning",
-        "health_index": 0.917,
+        "health_index": 0.904,
         "risk_24h": null,
         "pump_state": "running",
         "sensor_fault": false,
@@ -3567,45 +3567,45 @@
       {
         "tick": 11,
         "twin_hours": 5.0,
-        "status": "normal",
+        "status": "warning",
         "health_index": 0.963,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
         "tick": 12,
         "twin_hours": 5.5,
-        "status": "normal",
+        "status": "warning",
         "health_index": 0.939,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
         "tick": 13,
         "twin_hours": 6.0,
-        "status": "normal",
+        "status": "warning",
         "health_index": 0.946,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
         "tick": 14,
         "twin_hours": 6.5,
         "status": "warning",
-        "health_index": 0.946,
+        "health_index": 0.932,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -3615,8 +3615,8 @@
         "health_index": 0.932,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -3626,8 +3626,8 @@
         "health_index": 0.902,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -4651,12 +4651,12 @@
       {
         "tick": 13,
         "twin_hours": 6.0,
-        "status": "normal",
+        "status": "warning",
         "health_index": 0.96,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -4673,34 +4673,34 @@
       {
         "tick": 15,
         "twin_hours": 7.0,
-        "status": "normal",
+        "status": "warning",
         "health_index": 0.952,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
         "tick": 16,
         "twin_hours": 7.5,
-        "status": "normal",
-        "health_index": 0.949,
+        "status": "warning",
+        "health_index": 0.945,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
         "tick": 17,
         "twin_hours": 8.0,
-        "status": "normal",
+        "status": "warning",
         "health_index": 0.959,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -4710,19 +4710,19 @@
         "health_index": 0.928,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
         "tick": 19,
         "twin_hours": 9.0,
-        "status": "normal",
+        "status": "warning",
         "health_index": 0.942,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -4732,8 +4732,8 @@
         "health_index": 0.937,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": "suction_blockage",
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -4743,8 +4743,8 @@
         "health_index": 0.937,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": "suction_blockage",
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -4754,15 +4754,15 @@
         "health_index": 0.906,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": "suction_blockage",
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
         "tick": 23,
         "twin_hours": 11.0,
         "status": "warning",
-        "health_index": 0.928,
+        "health_index": 0.895,
         "risk_24h": null,
         "pump_state": "running",
         "sensor_fault": false,
@@ -5548,12 +5548,12 @@
       {
         "tick": 17,
         "twin_hours": 8.0,
-        "status": "normal",
+        "status": "warning",
         "health_index": 0.959,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -5563,8 +5563,8 @@
         "health_index": 0.94,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": "shaft_misalignment",
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -5574,8 +5574,8 @@
         "health_index": 0.954,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": "shaft_misalignment",
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -5585,8 +5585,8 @@
         "health_index": 0.967,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": "shaft_misalignment",
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -5596,8 +5596,8 @@
         "health_index": 0.913,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": "shaft_misalignment",
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -5607,8 +5607,8 @@
         "health_index": 0.967,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": "shaft_misalignment",
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -5618,8 +5618,8 @@
         "health_index": 0.91,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": "shaft_misalignment",
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -5629,8 +5629,8 @@
         "health_index": 0.965,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": "shaft_misalignment",
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -5640,8 +5640,8 @@
         "health_index": 0.886,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": "shaft_misalignment",
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -6214,45 +6214,45 @@
       {
         "tick": 16,
         "twin_hours": 7.5,
-        "status": "normal",
+        "status": "warning",
         "health_index": 0.969,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
         "tick": 17,
         "twin_hours": 8.0,
         "status": "warning",
-        "health_index": 0.943,
+        "health_index": 0.967,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
         "tick": 18,
         "twin_hours": 8.5,
-        "status": "normal",
+        "status": "warning",
         "health_index": 0.953,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
         "tick": 19,
         "twin_hours": 9.0,
         "status": "warning",
-        "health_index": 0.942,
+        "health_index": 0.962,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": "coupling_looseness",
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -6262,19 +6262,19 @@
         "health_index": 0.928,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": "coupling_looseness",
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
         "tick": 21,
         "twin_hours": 10.0,
-        "status": "normal",
+        "status": "warning",
         "health_index": 0.966,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -6284,8 +6284,8 @@
         "health_index": 0.968,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": "coupling_looseness",
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -6295,8 +6295,8 @@
         "health_index": 0.964,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": "coupling_looseness",
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -6306,8 +6306,8 @@
         "health_index": 0.961,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": "coupling_looseness",
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -6317,8 +6317,8 @@
         "health_index": 0.962,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": "coupling_looseness",
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -6405,8 +6405,8 @@
         "health_index": 0.795,
         "risk_24h": 0.4204,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": "coupling_looseness",
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": 30.1
       },
       {
@@ -6414,11 +6414,11 @@
         "twin_hours": 16.5,
         "status": "warning",
         "health_index": 0.786,
-        "risk_24h": 0.3936,
+        "risk_24h": 0.4525,
         "pump_state": "running",
         "sensor_fault": false,
         "failure_mode": "coupling_looseness",
-        "rul_p50_h": 31.2
+        "rul_p50_h": 30.4
       },
       {
         "tick": 35,
@@ -6869,12 +6869,12 @@
       {
         "tick": 13,
         "twin_hours": 6.0,
-        "status": "normal",
+        "status": "warning",
         "health_index": 0.962,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -6884,8 +6884,8 @@
         "health_index": 0.919,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -6895,8 +6895,8 @@
         "health_index": 0.911,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -6906,8 +6906,8 @@
         "health_index": 0.899,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -6917,8 +6917,8 @@
         "health_index": 0.94,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -6928,8 +6928,8 @@
         "health_index": 0.88,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -6939,8 +6939,8 @@
         "health_index": 0.862,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -7921,11 +7921,11 @@
         "tick": 12,
         "twin_hours": 5.5,
         "status": "warning",
-        "health_index": 0.935,
+        "health_index": 0.96,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -7935,8 +7935,8 @@
         "health_index": 0.927,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": "wear_ring_clearance",
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -7965,7 +7965,7 @@
         "tick": 16,
         "twin_hours": 7.5,
         "status": "warning",
-        "health_index": 0.936,
+        "health_index": 0.886,
         "risk_24h": null,
         "pump_state": "running",
         "sensor_fault": false,
@@ -9053,7 +9053,7 @@
         "risk_24h": null,
         "pump_state": "running",
         "sensor_fault": false,
-        "failure_mode": null,
+        "failure_mode": "bearing_wear",
         "rul_p50_h": null
       },
       {
@@ -9064,7 +9064,7 @@
         "risk_24h": null,
         "pump_state": "running",
         "sensor_fault": false,
-        "failure_mode": null,
+        "failure_mode": "bearing_wear",
         "rul_p50_h": null
       },
       {
@@ -9075,7 +9075,7 @@
         "risk_24h": null,
         "pump_state": "running",
         "sensor_fault": false,
-        "failure_mode": null,
+        "failure_mode": "bearing_wear",
         "rul_p50_h": null
       },
       {
@@ -9104,7 +9104,7 @@
         "tick": 23,
         "twin_hours": 11.0,
         "status": "warning",
-        "health_index": 0.902,
+        "health_index": 0.897,
         "risk_24h": null,
         "pump_state": "running",
         "sensor_fault": false,
@@ -9197,7 +9197,7 @@
         "pump_state": "running",
         "sensor_fault": false,
         "failure_mode": "bearing_wear",
-        "rul_p50_h": 35.0
+        "rul_p50_h": null
       },
       {
         "tick": 32,
@@ -9208,7 +9208,7 @@
         "pump_state": "running",
         "sensor_fault": false,
         "failure_mode": "bearing_wear",
-        "rul_p50_h": 31.7
+        "rul_p50_h": null
       },
       {
         "tick": 33,
@@ -10797,30 +10797,30 @@
         "health_index": 0.959,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
         "tick": 5,
         "twin_hours": 2.0,
-        "status": "normal",
+        "status": "warning",
         "health_index": 0.968,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
         "tick": 6,
         "twin_hours": 2.5,
-        "status": "normal",
+        "status": "warning",
         "health_index": 0.969,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": null,
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -10830,8 +10830,8 @@
         "health_index": 0.964,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": "bearing_wear",
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -10841,8 +10841,8 @@
         "health_index": 0.963,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": "bearing_wear",
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -10852,8 +10852,8 @@
         "health_index": 0.96,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": "bearing_wear",
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -10863,8 +10863,8 @@
         "health_index": 0.965,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": "bearing_wear",
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {
@@ -10874,8 +10874,8 @@
         "health_index": 0.97,
         "risk_24h": null,
         "pump_state": "running",
-        "sensor_fault": false,
-        "failure_mode": "bearing_wear",
+        "sensor_fault": true,
+        "failure_mode": "sensor_fault",
         "rul_p50_h": null
       },
       {

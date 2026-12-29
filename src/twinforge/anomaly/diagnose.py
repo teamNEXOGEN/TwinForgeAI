@@ -509,7 +509,6 @@ def diagnose_fault(
     explicit_sensor = bool(
         sensor_check.get("quality_issues")
         or sensor_check.get("spike_signals")
-        or (sensor_check["is_sensor_fault"] and faulty_set)
     )
 
     if sensor_check["is_sensor_fault"]:
