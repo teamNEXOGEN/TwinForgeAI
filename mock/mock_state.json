@@ -1,0 +1,147 @@
+{
+  "asset_id": "centrifugal_pump_01",
+  "asset_type": "centrifugal_water_pump",
+  "timestamp": "2027-01-02T14:30:00",
+  "load": 0.85,
+  "ambient": 29.4,
+  "overall_health": 71.0,
+  "signals": {
+    "load": {
+      "value": 0.85,
+      "quality": "ok",
+      "expected": null
+    },
+    "ambient_temp": {
+      "value": 29.4,
+      "quality": "ok",
+      "expected": null
+    },
+    "vibration": {
+      "value": 4.92,
+      "quality": "ok",
+      "expected": 2.08
+    },
+    "bearing_temp": {
+      "value": 58.6,
+      "quality": "ok",
+      "expected": 49.4
+    },
+    "motor_temp": {
+      "value": 54.1,
+      "quality": "ok",
+      "expected": 53.8
+    },
+    "suction_pressure": {
+      "value": 1.98,
+      "quality": "ok",
+      "expected": 1.98
+    },
+    "discharge_pressure": {
+      "value": 8.21,
+      "quality": "ok",
+      "expected": 8.24
+    },
+    "flow_rate": {
+      "value": 84.1,
+      "quality": "ok",
+      "expected": 84.3
+    },
+    "rpm": {
+      "value": 1463.0,
+      "quality": "ok",
+      "expected": 1462.2
+    },
+    "motor_current": {
+      "value": 15.6,
+      "quality": "ok",
+      "expected": 15.5
+    },
+    "seal_leakage": {
+      "value": 0.52,
+      "quality": "ok",
+      "expected": 0.53
+    }
+  },
+  "components": {
+    "motor": {
+      "health": 97.8,
+      "index": 0.022,
+      "anomaly_score": 0.45,
+      "alert": false,
+      "data_quality": "ok"
+    },
+    "coupling": {
+      "health": 94.5,
+      "index": 0.055,
+      "anomaly_score": 1.2,
+      "alert": false,
+      "data_quality": "ok"
+    },
+    "shaft": {
+      "health": 94.5,
+      "index": 0.055,
+      "anomaly_score": 1.2,
+      "alert": false,
+      "data_quality": "ok"
+    },
+    "bearing": {
+      "health": 71.0,
+      "index": 0.29,
+      "anomaly_score": 5.84,
+      "alert": true,
+      "data_quality": "ok"
+    },
+    "impeller": {
+      "health": 98.2,
+      "index": 0.018,
+      "anomaly_score": 0.38,
+      "alert": false,
+      "data_quality": "ok"
+    },
+    "volute_casing": {
+      "health": 98.5,
+      "index": 0.015,
+      "anomaly_score": 0.31,
+      "alert": false,
+      "data_quality": "ok"
+    },
+    "wear_rings": {
+      "health": 98.5,
+      "index": 0.015,
+      "anomaly_score": 0.31,
+      "alert": false,
+      "data_quality": "ok"
+    },
+    "mechanical_seal": {
+      "health": 99.1,
+      "index": 0.009,
+      "anomaly_score": 0.22,
+      "alert": false,
+      "data_quality": "ok"
+    },
+    "suction_line": {
+      "health": 99.0,
+      "index": 0.01,
+      "anomaly_score": 0.25,
+      "alert": false,
+      "data_quality": "ok"
+    }
+  },
+  "diagnosis": {
+    "status": "alert",
+    "likely_source": "bearing",
+    "likely_failure_mode": "bearing_wear",
+    "faulty_sensors": [],
+    "upstream_roots": ["bearing"],
+    "propagation_chains": [["bearing"]],
+    "top_signals": [
+      { "signal": "vibration", "z_score": 5.84, "abs_z": 5.84, "direction": "high" },
+      { "signal": "bearing_temp", "z_score": 4.92, "abs_z": 4.92, "direction": "high" }
+    ],
+    "reasons": [
+      "likely affected component is 'bearing'",
+      "likely failure mode 'bearing_wear': Vibration and bearing temperature rise while RPM and suction pressure stay steady.",
+      "largest deviations: vibration high (z=+5.84), bearing_temp high (z=+4.92)"
+    ]
+  }
+}

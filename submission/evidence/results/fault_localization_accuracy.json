@@ -1,0 +1,6 @@
+{
+  "total_runs": 4,
+  "detected_faults": 4,
+  "correct_localizations": 4,
+  "accuracy": 1.0
+}

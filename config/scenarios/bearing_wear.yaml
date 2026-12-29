@@ -1,0 +1,20 @@
+name: bearing_wear
+challenge: A2
+description: "Progressive bearing wear: vibration and bearing temperature rise while RPM stays steady."
+hours: 72
+seed: 201
+fault: bearing_wear
+fault_type: bearing_wear
+target_component: bearing
+expected_component: bearing
+expected_lead_time_h: 24.0
+shape: power
+onset_h: 24
+fail_h: 66
+expected_signals:
+  vibration: rise
+  bearing_temp: rise
+  rpm: steady
+expected_outcome:
+  likely_source: bearing
+  likely_failure_mode: bearing_wear

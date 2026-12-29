@@ -1,0 +1,74 @@
+{
+  "component": "bearing",
+  "baseline": {
+    "component": "bearing",
+    "load": 0.85,
+    "ambient": 29.4,
+    "index_path": [
+      0.29, 0.312, 0.334, 0.356, 0.378, 0.4, 0.422, 0.444, 0.466, 0.488,
+      0.51, 0.532, 0.554, 0.576, 0.598, 0.62, 0.642, 0.664, 0.686, 0.708,
+      0.73, 0.752, 0.774, 0.796, 0.818, 0.84, 0.862, 0.884, 0.906, 0.928,
+      0.95, 0.972, 0.994, 1.016, 1.038, 1.06, 1.082, 1.104, 1.126, 1.148,
+      1.17, 1.192, 1.214, 1.236, 1.258, 1.28, 1.302, 1.324, 1.346
+    ],
+    "hours_to_limit": 33,
+    "peak_index": 1.346,
+    "hours_above_limit": 16,
+    "expected_healthy_signals": {
+      "vibration": 2.08,
+      "bearing_temp": 49.4,
+      "motor_temp": 53.8,
+      "suction_pressure": 1.98,
+      "discharge_pressure": 8.24,
+      "flow_rate": 84.3,
+      "rpm": 1462.2,
+      "motor_current": 15.5,
+      "seal_leakage": 0.53
+    },
+    "extrapolating": false,
+    "assumptions": [
+      "degradation rate scales with load^3.0",
+      "+2% rate per +1 degC",
+      "no new fault mode appears"
+    ]
+  },
+  "modified": {
+    "component": "bearing",
+    "load": 1.105,
+    "ambient": 29.4,
+    "index_path": [
+      0.29, 0.3383, 0.3867, 0.435, 0.4833, 0.5317, 0.58, 0.6283, 0.6767, 0.725,
+      0.7733, 0.8217, 0.87, 0.9183, 0.9667, 1.015, 1.0633, 1.1117, 1.16, 1.2083,
+      1.2567, 1.305, 1.3533, 1.4017, 1.45, 1.4983, 1.5, 1.5, 1.5, 1.5,
+      1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5,
+      1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5
+    ],
+    "hours_to_limit": 15,
+    "peak_index": 1.5,
+    "hours_above_limit": 34,
+    "expected_healthy_signals": {
+      "vibration": 2.31,
+      "bearing_temp": 55.2,
+      "motor_temp": 63.1,
+      "suction_pressure": 1.94,
+      "discharge_pressure": 8.51,
+      "flow_rate": 109.6,
+      "rpm": 1487.4,
+      "motor_current": 20.9,
+      "seal_leakage": 0.57
+    },
+    "extrapolating": false,
+    "assumptions": [
+      "degradation rate scales with load^3.0",
+      "+2% rate per +1 degC",
+      "no new fault mode appears"
+    ]
+  },
+  "presets": {
+    "whatif_load_increase": { "load_factor": 1.3, "ambient_delta": 0.0, "extra_damage": 0.0, "repair_at_h": null },
+    "whatif_temperature_rise": { "load_factor": 1.0, "ambient_delta": 12.0, "extra_damage": 0.0, "repair_at_h": null },
+    "whatif_component_degradation": { "load_factor": 1.0, "ambient_delta": 0.0, "extra_damage": 0.25, "repair_at_h": null },
+    "whatif_combined": { "load_factor": 1.3, "ambient_delta": 10.0, "extra_damage": 0.2, "repair_at_h": null },
+    "whatif_delayed_maintenance": { "load_factor": 1.0, "ambient_delta": 8.0, "extra_damage": 0.0, "repair_at_h": 36 }
+  }
+}

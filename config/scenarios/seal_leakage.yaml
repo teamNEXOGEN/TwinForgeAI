@@ -1,0 +1,20 @@
+name: seal_leakage
+challenge: A2
+description: "Mechanical seal leakage: seal leakage rises with a drop in discharge pressure and flow rate."
+hours: 72
+seed: 204
+fault: seal_leakage
+fault_type: seal_leakage
+target_component: mechanical_seal
+expected_component: mechanical_seal
+expected_lead_time_h: 24.0
+shape: linear
+onset_h: 24
+fail_h: 66
+expected_signals:
+  seal_leakage: rise
+  discharge_pressure: fall
+  flow_rate: fall
+expected_outcome:
+  likely_source: mechanical_seal
+  likely_failure_mode: seal_leakage

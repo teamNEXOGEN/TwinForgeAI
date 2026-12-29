@@ -1,0 +1,46 @@
+# Detection, degradation, and what-if lever thresholds
+
+anomaly:
+  method: mahalanobis
+  smooth: 10
+  persist: 4
+  z_alert: 4.0
+  target_false_alarm_rate: 3.0e-5
+  ewma_alpha: 0.15
+  cusum_k: 0.75
+  arl_target: 10000
+  stuck_count: 8
+  signature_z_threshold: 2.0
+  steady_z_threshold: 1.5
+  sensor_isolation_z: 3.0
+
+degradation:
+  onset_damage_threshold: 0.05
+  min_index_for_trend: 0.15
+  functional_limit_index: 1.0
+
+whatif_levers:
+  load_factor:
+    min: 0.3
+    max: 1.5
+    default: 1.0
+  ambient_delta:
+    min: -15.0
+    max: 20.0
+    default: 0.0
+  extra_damage:
+    min: 0.0
+    max: 0.8
+    default: 0.0
+  repair_at_h:
+    min: 0
+    max: 48
+    default: null
+  hours:
+    min: 1
+    max: 168
+    default: 48
+
+nfr_targets:
+  sync_latency_ms: 1000.0
+  whatif_response_ms: 2000.0

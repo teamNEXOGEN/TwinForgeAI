@@ -1,0 +1,20 @@
+name: suction_blockage
+challenge: A2_extended
+description: "Suction line/strainer blockage causing suction pressure drop and secondary cavitation."
+hours: 72
+seed: 205
+fault: suction_blockage
+fault_type: suction_blockage
+target_component: suction_line
+expected_component: suction_line
+expected_lead_time_h: 18.0
+shape: power
+onset_h: 20
+fail_h: 64
+expected_signals:
+  suction_pressure: fall
+  flow_rate: fall
+  vibration: rise
+expected_outcome:
+  likely_source: suction_line
+  likely_failure_mode: suction_blockage
