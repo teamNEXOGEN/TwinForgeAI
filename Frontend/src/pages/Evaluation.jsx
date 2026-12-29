@@ -371,9 +371,10 @@ export default function Evaluation() {
                   <th scope="col">Healthy FAR [95% CI]</th>
                   <th scope="col">Precision [95% CI]</th>
                   <th scope="col">Recall [95% CI]</th>
-                  <th scope="col">Delay (min) [95% CI]</th>
-                  <th scope="col">RUL MAE [95% CI]</th>
-                  <th scope="col">90% Cov [95% CI]</th>
+                  <th scope="col">Cov Before</th>
+                  <th scope="col">90% Cov After [95% CI]</th>
+                  <th scope="col">Width Before / After</th>
+                  <th scope="col">Withheld %</th>
                   <th scope="col">Localization [95% CI]</th>
                 </tr>
               </thead>
@@ -384,9 +385,14 @@ export default function Evaluation() {
                     <td className="mono">{fmtCi(row.healthy_false_alarm_rate, true)}</td>
                     <td className="mono">{fmtCi(row.precision, true)}</td>
                     <td className="mono">{fmtCi(row.recall, true)}</td>
-                    <td className="mono">{fmtCi(row.delay_min, false, 'm')}</td>
-                    <td className="mono">{fmtCi(row.rul_mae_h, false, 'h')}</td>
+                    <td className="mono">{row.rul_coverage_before?.mean != null ? formatPercent(row.rul_coverage_before.mean) : '–'}</td>
                     <td className="mono">{fmtCi(row.rul_coverage, true)}</td>
+                    <td className="mono">
+                      {row.rul_interval_width_before_h?.mean != null ? `${row.rul_interval_width_before_h.mean.toFixed(1)}h` : '–'}
+                      {' / '}
+                      {row.rul_interval_width_after_h?.mean != null ? `${row.rul_interval_width_after_h.mean.toFixed(1)}h` : '–'}
+                    </td>
+                    <td className="mono">{row.withheld_share_after?.mean != null ? formatPercent(row.withheld_share_after.mean) : '0.0%'}</td>
                     <td className="mono">{fmtCi(row.localization_accuracy, true)}</td>
                   </tr>
                 ))}
@@ -396,9 +402,14 @@ export default function Evaluation() {
                     <td className="mono"><strong>{fmtCi(ood.overall.healthy_false_alarm_rate, true)}</strong></td>
                     <td className="mono"><strong>{fmtCi(ood.overall.precision, true)}</strong></td>
                     <td className="mono"><strong>{fmtCi(ood.overall.recall, true)}</strong></td>
-                    <td className="mono"><strong>{fmtCi(ood.overall.delay_min, false, 'm')}</strong></td>
-                    <td className="mono"><strong>{fmtCi(ood.overall.rul_mae_h, false, 'h')}</strong></td>
+                    <td className="mono"><strong>{ood.overall.rul_coverage_before?.mean != null ? formatPercent(ood.overall.rul_coverage_before.mean) : '–'}</strong></td>
                     <td className="mono"><strong>{fmtCi(ood.overall.rul_coverage, true)}</strong></td>
+                    <td className="mono"><strong>
+                      {ood.overall.rul_interval_width_before_h?.mean != null ? `${ood.overall.rul_interval_width_before_h.mean.toFixed(1)}h` : '–'}
+                      {' / '}
+                      {ood.overall.rul_interval_width_after_h?.mean != null ? `${ood.overall.rul_interval_width_after_h.mean.toFixed(1)}h` : '–'}
+                    </strong></td>
+                    <td className="mono"><strong>{ood.overall.withheld_share_after?.mean != null ? formatPercent(ood.overall.withheld_share_after.mean) : '0.0%'}</strong></td>
                     <td className="mono"><strong>{fmtCi(ood.overall.localization_accuracy, true)}</strong></td>
                   </tr>
                 )}
@@ -419,9 +430,10 @@ export default function Evaluation() {
                       <th scope="col">Healthy FAR [95% CI]</th>
                       <th scope="col">Precision [95% CI]</th>
                       <th scope="col">Recall [95% CI]</th>
-                      <th scope="col">Delay (min) [95% CI]</th>
-                      <th scope="col">RUL MAE [95% CI]</th>
-                      <th scope="col">90% Cov [95% CI]</th>
+                      <th scope="col">Cov Before</th>
+                      <th scope="col">90% Cov After [95% CI]</th>
+                      <th scope="col">Width Before / After</th>
+                      <th scope="col">Withheld %</th>
                       <th scope="col">Localization [95% CI]</th>
                     </tr>
                   </thead>
@@ -432,9 +444,14 @@ export default function Evaluation() {
                         <td className="mono">{fmtCi(row.healthy_false_alarm_rate, true)}</td>
                         <td className="mono">{fmtCi(row.precision, true)}</td>
                         <td className="mono">{fmtCi(row.recall, true)}</td>
-                        <td className="mono">{fmtCi(row.delay_min, false, 'm')}</td>
-                        <td className="mono">{fmtCi(row.rul_mae_h, false, 'h')}</td>
+                        <td className="mono">{row.rul_coverage_before?.mean != null ? formatPercent(row.rul_coverage_before.mean) : '–'}</td>
                         <td className="mono">{fmtCi(row.rul_coverage, true)}</td>
+                        <td className="mono">
+                          {row.rul_interval_width_before_h?.mean != null ? `${row.rul_interval_width_before_h.mean.toFixed(1)}h` : '–'}
+                          {' / '}
+                          {row.rul_interval_width_after_h?.mean != null ? `${row.rul_interval_width_after_h.mean.toFixed(1)}h` : '–'}
+                        </td>
+                        <td className="mono">{row.withheld_share_after?.mean != null ? formatPercent(row.withheld_share_after.mean) : '0.0%'}</td>
                         <td className="mono">{fmtCi(row.localization_accuracy, true)}</td>
                       </tr>
                     ))}
@@ -444,9 +461,14 @@ export default function Evaluation() {
                         <td className="mono"><strong>{fmtCi(ood.calibrated_overall.healthy_false_alarm_rate, true)}</strong></td>
                         <td className="mono"><strong>{fmtCi(ood.calibrated_overall.precision, true)}</strong></td>
                         <td className="mono"><strong>{fmtCi(ood.calibrated_overall.recall, true)}</strong></td>
-                        <td className="mono"><strong>{fmtCi(ood.calibrated_overall.delay_min, false, 'm')}</strong></td>
-                        <td className="mono"><strong>{fmtCi(ood.calibrated_overall.rul_mae_h, false, 'h')}</strong></td>
+                        <td className="mono"><strong>{ood.calibrated_overall.rul_coverage_before?.mean != null ? formatPercent(ood.calibrated_overall.rul_coverage_before.mean) : '–'}</strong></td>
                         <td className="mono"><strong>{fmtCi(ood.calibrated_overall.rul_coverage, true)}</strong></td>
+                        <td className="mono"><strong>
+                          {ood.calibrated_overall.rul_interval_width_before_h?.mean != null ? `${ood.calibrated_overall.rul_interval_width_before_h.mean.toFixed(1)}h` : '–'}
+                          {' / '}
+                          {ood.calibrated_overall.rul_interval_width_after_h?.mean != null ? `${ood.calibrated_overall.rul_interval_width_after_h.mean.toFixed(1)}h` : '–'}
+                        </strong></td>
+                        <td className="mono"><strong>{ood.calibrated_overall.withheld_share_after?.mean != null ? formatPercent(ood.calibrated_overall.withheld_share_after.mean) : '0.0%'}</strong></td>
                         <td className="mono"><strong>{fmtCi(ood.calibrated_overall.localization_accuracy, true)}</strong></td>
                       </tr>
                     )}
@@ -693,9 +715,20 @@ export default function Evaluation() {
               <div className="sub">late-stage RUL accuracy</div>
             </div>
             <div className="kpi">
-              <div className="label">90% Interval Coverage [95% CI]</div>
-              <div className="value" style={{ fontSize: '0.96rem' }}>{fmtCi(pubBearing.rul_coverage, true)}</div>
-              <div className="sub">{pubBearing.loader}</div>
+              <div className="label">90% Coverage (Before &rarr; After)</div>
+              <div className="value" style={{ fontSize: '0.96rem' }}>
+                {pubBearing.rul_coverage_before?.mean != null ? formatPercent(pubBearing.rul_coverage_before.mean) : '–'}
+                {' → '}
+                {fmtCi(pubBearing.rul_coverage, true)}
+              </div>
+              <div className="sub">
+                Width {pubBearing.rul_interval_width_before_h?.mean != null ? `${pubBearing.rul_interval_width_before_h.mean.toFixed(1)}h` : '–'}
+                {' → '}
+                {pubBearing.rul_interval_width_after_h?.mean != null ? `${pubBearing.rul_interval_width_after_h.mean.toFixed(1)}h` : '–'}
+                {' · Withheld '}
+                {pubBearing.withheld_share_after != null ? formatPercent(pubBearing.withheld_share_after) : '0.0%'}
+                {pubBearing.lower_bound_share_after ? ` · Lower/Trend ${formatPercent(pubBearing.lower_bound_share_after)}` : ''}
+              </div>
             </div>
           </div>
           {pubBearing.limitations && (

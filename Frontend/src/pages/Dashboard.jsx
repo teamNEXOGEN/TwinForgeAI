@@ -299,6 +299,11 @@ export function Dashboard({ presentationMode = false } = {}) {
               rul={selectedObj?.rul || state.rul_hours}
               rulP25={state.rul_p25_h}
               rulReason={selectedObj?.rul?.reason || state.rul_reason}
+              rulDisplayMode={selectedObj?.rul?.display_mode || state.rul_display_mode}
+              rulReliable={selectedObj?.rul?.reliable ?? state.rul_reliable}
+              outOfEnvelopeScore={selectedObj?.rul?.out_of_envelope_score ?? state.out_of_envelope_score}
+              rulWideningFactor={selectedObj?.rul?.widening_factor ?? state.rul_widening_factor}
+              rulRatePerH={selectedObj?.rul?.rate_per_h ?? state.rul_rate_per_h}
             />
           </div>
 
