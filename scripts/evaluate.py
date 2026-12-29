@@ -11,9 +11,16 @@ if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
 import numpy as np
+import pandas as pd
 
 from twinforge import Engine
 from twinforge.anomaly import DiagnosisHysteresis, diagnose_fault
+from twinforge.decide import (
+    ACTION_INSPECT,
+    ACTION_REDUCE_LOAD_AND_REPAIR_NOW,
+    ACTION_SCHEDULE_REPAIR,
+    compare_maintenance_policies,
+)
 from twinforge.evaluate import (
     brier_score,
     detection,
@@ -25,8 +32,11 @@ from twinforge.evaluate import (
     reliability_bins,
     save_json_report,
 )
+from twinforge.profile import health_signals
 from twinforge.simulate import generate_pump
+from twinforge.simulate.faults import PUMP_FAULT_MODES, degradation_curve
 from twinforge.utils import configure_logging
+from twinforge.whatif import simulate_counterfactual
 
 
 HELD_OUT_CASES: list[tuple[int, str | list[str] | None, str | set[str], str]] = [
@@ -244,11 +254,34 @@ def main() -> None:
             f"cal={diag_eval['top_class_brier_calibrated']} | unseen={diag_eval['unseen_fault_check']['likely_failure_mode']}"
         )
 
+    state_est = _evaluate_healthy_state_estimation(engine, seeds=(201, 212, 213), hours=args.hours)
+    print(
+        f"State Estimation (healthy held-out, n={state_est['n_samples']}): "
+        f"mean_MAE={state_est['summary']['mean_mae']:.4f}, "
+        f"mean_nMAE_limit={state_est['summary']['mean_nmae_limit_pct']:.2f}%"
+    )
+
+    whatif_cmp = _evaluate_whatif_vs_simulator(engine)
+    print(
+        f"What-If vs Simulator ({len(whatif_cmp['cases'])} cases): "
+        f"mean_abs_rul_err={whatif_cmp['summary']['mean_abs_rul_error_h']} h"
+    )
+
+    policy_50 = _evaluate_policy_50plus(engine, n_episodes=60, start_seed=220)
+    print(
+        f"Policy Comparison ({policy_50['n_episodes']} episodes): "
+        f"predictive_avg_cost={policy_50['policies']['predictive']['avg_cost_per_episode']:.2f} vs "
+        f"fixed_interval={policy_50['policies']['fixed_interval']['avg_cost_per_episode']:.2f}"
+    )
+
     if args.save:
         res_dir = ROOT / "results"
         save_json_report(a1_results, res_dir / "metrics_a1_monitoring.json")
         save_json_report(a2_results, res_dir / "metrics_a2_prediction.json")
         save_json_report(loc, res_dir / "fault_localization_accuracy.json")
+        save_json_report(state_est, res_dir / "metrics_state_estimation.json")
+        save_json_report(whatif_cmp, res_dir / "metrics_whatif_consistency.json")
+        save_json_report(policy_50, res_dir / "metrics_policy_50plus.json")
         if diag_eval:
             save_json_report(diag_eval, res_dir / "metrics_diagnosis_calibration.json")
             _save_reliability_plot(
@@ -259,6 +292,373 @@ def main() -> None:
                 ece=diag_eval["ece"],
             )
         logger.info("Saved evaluation JSON reports and figures to %s", res_dir)
+
+
+def _evaluate_healthy_state_estimation(
+    engine: Engine,
+    seeds: tuple[int, ...] = (201, 212, 213),
+    hours: float = 72.0,
+) -> dict[str, object]:
+    """Evaluate per-signal state-estimation MAE and normalized errors on unseen healthy held-out runs."""
+    frames = []
+    for seed in seeds:
+        df_h, _ = generate_pump(hours=hours, seed=seed, fault=None)
+        frames.append(df_h)
+    df_all = pd.concat(frames, ignore_index=True)
+    expected = engine.baseline.expected(df_all)
+
+    sig_cfgs = engine.profile["signals"]
+    per_signal: dict[str, dict[str, object]] = {}
+    maes: list[float] = []
+    nmae_limits: list[float] = []
+    nmae_sigmas: list[float] = []
+    nmae_ranges: list[float] = []
+    r2s: list[float] = []
+
+    for sig in health_signals(engine.profile):
+        y_true = pd.to_numeric(df_all[sig], errors="coerce").to_numpy(dtype=float)
+        y_pred = pd.to_numeric(expected[sig], errors="coerce").to_numpy(dtype=float)
+        err = y_true - y_pred
+        mae = float(np.mean(np.abs(err)))
+        rmse = float(np.sqrt(np.mean(err ** 2)))
+        limit_delta = float(sig_cfgs[sig].get("limit_delta", 1.0))
+        sigma = max(float(engine.baseline.sigma.get(sig, 1.0)), 1e-6)
+        span = max(float(np.max(y_true) - np.min(y_true)), 1e-6)
+        ss_res = float(np.sum(err ** 2))
+        ss_tot = float(np.sum((y_true - np.mean(y_true)) ** 2))
+        r2 = 1.0 - ss_res / ss_tot if ss_tot > 1e-12 else 0.0
+
+        nmae_limit_pct = 100.0 * mae / limit_delta
+        nmae_sigma = mae / sigma
+        nmae_range_pct = 100.0 * mae / span
+
+        per_signal[sig] = {
+            "unit": str(sig_cfgs[sig]["unit"]),
+            "limit_delta": round(limit_delta, 4),
+            "residual_sigma": round(sigma, 4),
+            "mae": round(mae, 4),
+            "rmse": round(rmse, 4),
+            "nmae_limit_pct": round(nmae_limit_pct, 3),
+            "nmae_sigma": round(nmae_sigma, 4),
+            "nmae_range_pct": round(nmae_range_pct, 3),
+            "r2": round(r2, 4),
+        }
+        maes.append(mae)
+        nmae_limits.append(nmae_limit_pct)
+        nmae_sigmas.append(nmae_sigma)
+        nmae_ranges.append(nmae_range_pct)
+        r2s.append(r2)
+
+    return {
+        "seeds": list(seeds),
+        "hours_per_seed": float(hours),
+        "n_samples": int(len(df_all)),
+        "heldout_only": True,
+        "normalization_definitions": {
+            "nmae_limit_pct": "100 * MAE / limit_delta (percentage of stated functional deviation limit)",
+            "nmae_sigma": "MAE / residual_sigma (multiples of validation residual standard deviation)",
+            "nmae_range_pct": "100 * MAE / (max - min) across held-out healthy samples",
+        },
+        "summary": {
+            "mean_mae": round(float(np.mean(maes)), 4),
+            "mean_nmae_limit_pct": round(float(np.mean(nmae_limits)), 3),
+            "max_nmae_limit_pct": round(float(np.max(nmae_limits)), 3),
+            "mean_nmae_sigma": round(float(np.mean(nmae_sigmas)), 4),
+            "mean_nmae_range_pct": round(float(np.mean(nmae_ranges)), 3),
+            "mean_r2": round(float(np.mean(r2s)), 4),
+        },
+        "per_signal": per_signal,
+    }
+
+
+def _evaluate_whatif_vs_simulator(
+    engine: Engine,
+    *,
+    seed: int = 202,
+    split_h: float = 42.0,
+    total_h: float = 120.0,
+    onset_h: float = 18.0,
+    fail_h: float = 66.0,
+) -> dict[str, object]:
+    """Compare twin what-if predictions against counterfactual simulator runs with sensitivity bands."""
+    df_base, truth_base = generate_pump(
+        hours=total_h,
+        seed=seed,
+        fault="bearing_wear",
+        onset_h=onset_h,
+        fail_h=fail_h,
+        load_mean=0.70,
+        load_amp=0.15,
+        ambient_mean=28.0,
+        ambient_amp=4.0,
+        shape="load_driven",
+    )
+    split_step = int(round(split_h * 60))
+
+    engine.reset()
+    for i in range(0, split_step, 30):
+        engine.ingest(df_base.iloc[i : i + 30].to_dict("records"))
+
+    snap = engine.state.snapshot()
+    fc = engine.forecast("bearing")
+    rate = float(fc.get("rate_per_h") or 0.0)
+
+    # Reconstruct exact simulator trajectory for t < split_h, then apply counterfactual levers for t >= split_h.
+    t_arr = np.arange(len(df_base), dtype=float) / 60.0
+    load_base = df_base["load"].to_numpy(dtype=float)
+    amb_base = df_base["ambient_temp"].to_numpy(dtype=float)
+    # Match generator's load_driven damage up to split_step cleanly from truth_base
+    dmg_prefix = truth_base["damage"].to_numpy(dtype=float)[:split_step]
+    dt = np.diff(t_arr, prepend=t_arr[0])
+    base_rate = 1.0 / (fail_h - onset_h)
+
+    specs: list[dict[str, object]] = [
+        {
+            "case": "baseline",
+            "label": "Baseline (no change)",
+            "load_delta_pct": 0.0,
+            "ambient_delta_c": 0.0,
+            "repair_at_h": None,
+            "extra_damage_pct": 0.0,
+        },
+        {
+            "case": "load_plus_30pct",
+            "label": "Load +30%",
+            "load_delta_pct": 30.0,
+            "ambient_delta_c": 0.0,
+            "repair_at_h": None,
+            "extra_damage_pct": 0.0,
+        },
+        {
+            "case": "ambient_plus_8c",
+            "label": "Ambient +8 °C",
+            "load_delta_pct": 0.0,
+            "ambient_delta_c": 8.0,
+            "repair_at_h": None,
+            "extra_damage_pct": 0.0,
+        },
+        {
+            "case": "delayed_repair",
+            "label": "Delayed repair (@ +30 h)",
+            "load_delta_pct": 0.0,
+            "ambient_delta_c": 0.0,
+            "repair_at_h": 30.0,
+            "extra_damage_pct": 0.0,
+        },
+        {
+            "case": "extra_damage",
+            "label": "Extra damage (+20%)",
+            "load_delta_pct": 0.0,
+            "ambient_delta_c": 0.0,
+            "repair_at_h": None,
+            "extra_damage_pct": 20.0,
+        },
+    ]
+
+    cases_out: list[dict[str, object]] = []
+    abs_errors: list[float] = []
+
+    for sp in specs:
+        lf = 1.0 + float(sp["load_delta_pct"]) / 100.0
+        ad = float(sp["ambient_delta_c"])
+        rep_rel = sp["repair_at_h"]
+        ed = float(sp["extra_damage_pct"]) / 100.0
+
+        # 1. Twin prediction (RUL + 48h trajectory + sensitivity over exponents)
+        sim_twin = simulate_counterfactual(
+            snap,
+            component="bearing",
+            rate_per_h=rate,
+            baseline=engine.baseline,
+            profile=engine.profile,
+            load_delta_pct=float(sp["load_delta_pct"]),
+            ambient_delta_c=ad,
+            extra_damage_pct=float(sp["extra_damage_pct"]),
+            repair_at_h=float(rep_rel) if rep_rel is not None else None,
+            rul_h=fc.get("rul_h"),
+            rul_low_h=fc.get("rul_low_h"),
+            rul_high_h=fc.get("rul_high_h"),
+            risk0=fc.get("risk_in_horizon"),
+            hours=48,
+        )
+        sens = sim_twin["sensitivity_band"]
+
+        # 2. Counterfactual simulator trajectory for t >= split_h under the same perturbation
+        load_cf = load_base.copy()
+        amb_cf = amb_base.copy()
+        load_cf[split_step:] = np.clip(load_cf[split_step:] * lf, 0.2, 1.45)
+        amb_cf[split_step:] = amb_cf[split_step:] + ad
+        accel_cf = (load_cf[split_step:] / 0.7) ** 3.0 * np.maximum(0.1, 1.0 + 0.02 * (amb_cf[split_step:] - 28.0))
+        inc_post = base_rate * accel_cf * dt[split_step:]
+        start_dmg = min(1.2, float(dmg_prefix[-1]) + ed)
+        dmg_post = np.clip(start_dmg + np.cumsum(inc_post), 0.0, 1.2)
+        if rep_rel is not None:
+            rep_abs_h = split_h + float(rep_rel)
+            t_post = t_arr[split_step:]
+            dmg_post = np.where(t_post >= rep_abs_h, 0.05, dmg_post)
+
+        cross = np.flatnonzero(dmg_post >= 1.0)
+        sim_rul_h = round(float(cross[0] / 60.0), 2) if len(cross) > 0 else None
+        sim_fail_h = round(float(split_h + sim_rul_h), 2) if sim_rul_h is not None else None
+
+        twin_rul = sim_twin["result"].get("rul_hours")
+        twin_fail_h = round(float(split_h + float(twin_rul)), 2) if twin_rul is not None else None
+        abs_err = round(abs(float(twin_rul) - float(sim_rul_h)), 2) if (twin_rul is not None and sim_rul_h is not None) else None
+        if abs_err is not None:
+            abs_errors.append(abs_err)
+
+        cases_out.append(
+            {
+                "case": sp["case"],
+                "label": sp["label"],
+                "levers": {
+                    "load_delta_pct": sp["load_delta_pct"],
+                    "ambient_delta_c": ad,
+                    "repair_at_h": rep_rel,
+                    "extra_damage_pct": sp["extra_damage_pct"],
+                },
+                "twin_rul_h": twin_rul,
+                "twin_fail_h": twin_fail_h,
+                "twin_hours_to_limit": sim_twin["hours_to_limit"],
+                "twin_risk": sim_twin["result"]["risk"],
+                "simulator_rul_h": sim_rul_h,
+                "simulator_fail_h": sim_fail_h,
+                "abs_rul_error_h": abs_err,
+                "abs_fail_time_error_h": abs_err,
+                "sensitivity_band": {
+                    "load_exponents": sens["load_exponents"],
+                    "ambient_rates_per_degC": sens["ambient_rates_per_degC"],
+                    "rul_hours": sens["rul_hours"],
+                    "hours_to_limit": sens["hours_to_limit"],
+                    "risk": sens["risk"],
+                },
+            }
+        )
+
+    return {
+        "anchor": {
+            "seed": seed,
+            "component": "bearing",
+            "fault": "bearing_wear",
+            "split_h": split_h,
+            "current_index": round(float(snap["components"]["bearing"]["index"]), 4),
+            "twin_baseline_rul_h": round(float(fc["rul_h"]), 2) if fc.get("rul_h") is not None else None,
+            "twin_rate_per_h": round(rate, 5),
+        },
+        "disclosure": (
+            "Both the what-if twin model and the synthetic simulator use the same assumed degradation laws "
+            "(wear rate proportional to load_factor^3.0 and +2% per +1 degC ambient rise); therefore, "
+            "agreement between twin predictions and simulator failure times demonstrates internal mathematical "
+            "consistency under those assumed laws, NOT empirical real-world validity."
+        ),
+        "cases": cases_out,
+        "summary": {
+            "mean_abs_rul_error_h": round(float(np.mean(abs_errors)), 2) if abs_errors else None,
+            "max_abs_rul_error_h": round(float(np.max(abs_errors)), 2) if abs_errors else None,
+            "n_comparable_cases": len(abs_errors),
+        },
+    }
+
+
+def _evaluate_policy_50plus(
+    engine: Engine,
+    *,
+    n_episodes: int = 60,
+    start_seed: int = 220,
+    horizon_h: float = 72.0,
+) -> dict[str, object]:
+    """Compare predictive vs fixed-interval & run-to-failure across >=50 episodes with 95% CIs and false-alarm costs."""
+    episodes: list[dict[str, object]] = []
+    maint_cfg = engine.profile["maintenance"]
+    faults = list(PUMP_FAULT_MODES)
+
+    for idx in range(n_episodes):
+        seed = start_seed + idx
+        # 25% healthy episodes (15/60) to test false-alarm & unnecessary-repair costs; 75% across all 9 pump faults
+        is_healthy = (idx % 4 == 0)
+        if is_healthy:
+            fault = None
+            onset_h = 0.0
+            fail_h = horizon_h
+            shape = "power"
+        else:
+            fault = faults[(idx - idx // 4 - 1) % len(faults)]
+            onset_h = float(12 + (idx % 5) * 2)  # 12..20 h
+            # Span both faster faults (<36h) and slower faults (44..66h) so fixed-interval tradeoffs show honestly
+            fail_h = float(32 + (idx % 7) * 5)  # 32..62 h
+            shape = "load_driven" if fault == "bearing_wear" else "power"
+
+        df, truth = generate_pump(
+            hours=horizon_h,
+            seed=seed,
+            fault=fault,
+            onset_h=onset_h,
+            fail_h=fail_h,
+            shape=shape,
+        )
+        dmg = truth["damage"].to_numpy(dtype=float)
+        fail_steps = np.flatnonzero(dmg >= 1.0)
+        true_fail_h = (float(fail_steps[0]) / 60.0) if (fault is not None and len(fail_steps) > 0) else None
+
+        engine.reset()
+        pred_repair_at_h: float | None = None
+        false_alarm_count = 0
+        # Causal hourly evaluation (60 samples = 1 hour per step)
+        for hour_idx in range(int(horizon_h)):
+            sl = df.iloc[hour_idx * 60 : (hour_idx + 1) * 60]
+            if sl.empty:
+                break
+            snap = engine.ingest(sl.to_dict("records"))
+            worst_comp = max(
+                snap["components"].items(),
+                key=lambda kv: kv[1].get("index", 0.0),
+            )[0]
+            rec = engine.advise(worst_comp)
+            action = rec["action"]
+
+            # Count false-alarm inspections on healthy runs or prior to true fault onset
+            if is_healthy or (hour_idx + 1) < onset_h:
+                if action == ACTION_INSPECT or any(c.get("alert") for c in snap["components"].values()):
+                    false_alarm_count += 1
+
+            if pred_repair_at_h is None and hour_idx >= 6 and action in (
+                ACTION_SCHEDULE_REPAIR,
+                ACTION_REDUCE_LOAD_AND_REPAIR_NOW,
+            ):
+                opt = rec.get("optimal_schedule") or {}
+                opt_h = opt.get("optimal_repair_at_h")
+                if opt_h is not None:
+                    pred_repair_at_h = float(hour_idx + 1) + float(opt_h)
+                    break
+
+        episodes.append(
+            {
+                "episode_id": f"seed_{seed}_{fault or 'healthy'}",
+                "seed": seed,
+                "fault": fault or "healthy",
+                "horizon_h": float(horizon_h),
+                "true_fail_h": round(true_fail_h, 2) if true_fail_h is not None else None,
+                "predictive_repair_at_h": round(pred_repair_at_h, 2) if pred_repair_at_h is not None else None,
+                "false_alarm_count": false_alarm_count,
+            }
+        )
+
+    cmp = compare_maintenance_policies(
+        episodes,
+        maint_cfg,
+        fixed_interval_h=36,
+        n_bootstrap=1000,
+        bootstrap_seed=42,
+    )
+    return {
+        "n_episodes": len(episodes),
+        "seed_range": [start_seed, start_seed + n_episodes - 1],
+        "fixed_interval_h": 36,
+        "horizon_h": float(horizon_h),
+        "bootstrap_resamples": 1000,
+        "includes_false_alarm_costs": True,
+        **cmp,
+    }
 
 
 def _save_reliability_plot(

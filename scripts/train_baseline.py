@@ -26,6 +26,9 @@ from twinforge.predict import (
     KalmanDegradationFilter,
     RULForecaster,
     clear_forecaster_cache,
+    compute_index_roughness_and_reversals,
+    compute_out_of_envelope_score,
+    compute_signal_noise_stats,
     degradation_index,
 )
 from twinforge.predict.forecaster import extract_rul_features
@@ -132,6 +135,129 @@ def _build_rul_dataset(
     return np.vstack(X_list), np.asarray(y_list, dtype=float)
 
 
+def _build_validation_envelope_dataset(
+    baseline: Baseline,
+    profile: dict,
+    val_specs: list[tuple[int, str, float, float, str]],
+    training_envelope: dict,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Build clean + shifted validation samples strictly from validation seeds for widening calibration."""
+    X_list: list[np.ndarray] = []
+    y_list: list[float] = []
+    env_list: list[float] = []
+    rel_list: list[float] = []
+    min_idx = float(profile["predict"]["min_index"])
+    sp_s = float(profile["sample_seconds"])
+    train_max_h = float(training_envelope.get("train_max_horizon_h", 40.0))
+
+    # Validation stress variants applied strictly on validation seeds
+    stress_modes = ("clean", "noise_17", "noise_24_miss", "load_high", "amb_high", "osc_jump")
+
+    for spec_i, (seed, mode, hours, fail_h, shape) in enumerate(val_specs):
+        onset_h = max(4.0, min(hours * 0.30, fail_h * 0.35))
+        variants = ["clean"]
+        if spec_i % 2 == 0:
+            variants.append(stress_modes[1 + (spec_i // 2) % (len(stress_modes) - 1)])
+
+        for vmode in variants:
+            load_mean = 1.18 if vmode == "load_high" else 0.80
+            load_amp = 0.50 if vmode == "load_high" else 0.40
+            amb_mean = 36.0 if vmode == "amb_high" else 28.0
+            amb_amp = 14.0 if vmode == "amb_high" else 10.0
+            df, truth = generate_pump(
+                hours=hours,
+                seed=seed + (0 if vmode == "clean" else 0),
+                fault=mode,
+                onset_h=onset_h,
+                fail_h=fail_h,
+                shape=shape,
+                load_mean=load_mean,
+                load_amp=load_amp,
+                ambient_mean=amb_mean,
+                ambient_amp=amb_amp,
+            )
+            rng = np.random.default_rng(10_000 + seed)
+            if vmode in ("noise_17", "noise_24_miss"):
+                mult = 1.75 if vmode == "noise_17" else 2.40
+                for s in baseline.signals:
+                    if s in df.columns:
+                        df[s] = pd.to_numeric(df[s], errors="coerce") + rng.normal(
+                            0.0, max(baseline.sigma.get(s, 0.1), 1e-3) * mult, len(df)
+                        )
+            clean, flags = validate(df, profile)
+            resid = baseline.residuals(clean)
+            if vmode == "noise_24_miss":
+                # Drop subset of non-primary sensors matching partial telemetry rigs
+                comp_sigs = set(profile.get("components", {}).get(FAULT_TO_COMPONENT[mode], {}).get("signals", []))
+                for s in baseline.signals:
+                    if s not in comp_sigs:
+                        resid[s] = float("nan")
+                        flags[s] = "missing"
+            idx_df = degradation_index(resid, profile)
+            comp = FAULT_TO_COMPONENT[mode]
+            series = idx_df[comp].to_numpy(dtype=float)
+            if vmode == "osc_jump":
+                # Inject realistic non-monotonic burst/drop transient on validation series
+                burst = np.where((np.arange(len(series)) > 240) & ((np.arange(len(series)) % 180) < 45), 0.35, 0.0)
+                series = np.where(np.isnan(series), series, np.clip(series + burst, 0.0, 1.5))
+
+            fail_idx = int(np.argmax(truth["failed"].to_numpy())) if truth["failed"].any() else int(fail_h * 60)
+            true_fail_h = fail_idx / 60.0
+            kf_filter = KalmanDegradationFilter()
+            kf_series = kf_filter.filter_series(series, sample_seconds=sp_s)
+
+            for pos in range(120, min(len(df), fail_idx), 30):
+                prefix = series[: pos + 1]
+                valid = prefix[~np.isnan(prefix)]
+                if len(valid) < 60 or float(valid[-1]) < min_idx:
+                    continue
+                now_h = pos / 60.0
+                rem_h = max(0.0, true_fail_h - now_h)
+                tail_kf = {
+                    "level": float(kf_series["level"][pos]),
+                    "rate_per_h": float(kf_series["rate_per_h"][pos]),
+                    "level_std": float(kf_series["level_std"][pos]),
+                    "rate_std_per_h": float(kf_series["rate_std_per_h"][pos]),
+                    "kf_rul_est": float(kf_series["kf_rul_est"][pos]),
+                }
+                feats = extract_rul_features(
+                    valid[-1500:], sample_seconds=sp_s, component=comp, kf_state=tail_kf
+                )
+                sig_n, miss_f = compute_signal_noise_stats(
+                    resid.iloc[max(0, pos - 59) : pos + 1], baseline.signals, flags=flags.iloc[max(0, pos - 59) : pos + 1]
+                )
+                rough = compute_index_roughness_and_reversals(valid[-1500:], sample_seconds=sp_s)
+                load_win = pd.to_numeric(df["load"].iloc[max(0, pos - 59) : pos + 1], errors="coerce").to_numpy(dtype=float)
+                amb_win = pd.to_numeric(df["ambient_temp"].iloc[max(0, pos - 59) : pos + 1], errors="coerce").to_numpy(dtype=float)
+                rate_est = max(0.65 * float(feats[10]) + 0.35 * max(tail_kf["rate_per_h"], 0.0), 1e-4)
+                h_est = max(0.0, (1.0 - float(valid[-1])) / rate_est) if float(valid[-1]) < 1.0 else 0.0
+                e_info = compute_out_of_envelope_score(
+                    load_values=load_win,
+                    ambient_values=amb_win,
+                    signal_noise=sig_n,
+                    missing_signal_frac=miss_f,
+                    index_series=valid[-1500:],
+                    resid_std=rough["resid_std"],
+                    reversal_fraction=rough["reversal_fraction"],
+                    rate_per_h=float(feats[10]),
+                    kf_rate_std=tail_kf["rate_std_per_h"],
+                    horizon_est_h=h_est,
+                    sample_seconds=sp_s,
+                    training_envelope={**training_envelope, "train_max_horizon_h": train_max_h},
+                )
+                X_list.append(feats)
+                y_list.append(rem_h)
+                env_list.append(float(e_info["score"]))
+                rel_list.append(float(e_info["reliability_score"]))
+
+    return (
+        np.vstack(X_list),
+        np.asarray(y_list, dtype=float),
+        np.asarray(env_list, dtype=float),
+        np.asarray(rel_list, dtype=float),
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train TwinForgeAI baseline, classifier, and CQR RUL models.")
     parser.add_argument("--profile", type=Path, default=ROOT / "config" / "asset_profile.yaml")
@@ -204,12 +330,32 @@ def main() -> None:
 
     X_rul_tr, y_rul_tr = _build_rul_dataset(baseline, profile, train_rul_specs)
     X_rul_val, y_rul_val = _build_rul_dataset(baseline, profile, val_rul_specs)
+    training_envelope = {
+        "load_range": [round(float(baseline.load_range[0]), 4), round(float(baseline.load_range[1]), 4)],
+        "ambient_range": [round(float(baseline.ambient_range[0]), 2), round(float(baseline.ambient_range[1]), 2)],
+        "train_max_horizon_h": round(float(np.quantile(y_rul_tr, 0.99)), 2) if len(y_rul_tr) >= 10 else 40.0,
+        "train_index_noise_ref": round(float(np.median(X_rul_tr[:, 18])), 5) if X_rul_tr.shape[1] >= 19 else 0.0075,
+        "train_signal_sigma_ref": {k: round(float(v), 6) for k, v in baseline.sigma.items()},
+    }
+    X_val_env, y_val_env, val_env_scores, val_rel_scores = _build_validation_envelope_dataset(
+        baseline, profile, val_rul_specs, training_envelope
+    )
 
     forecaster = RULForecaster(
         confidence=0.92,
         horizon_h=float(profile["predict"]["horizon_h"]),
         random_state=model_seed,
-    ).fit(X_rul_tr, y_rul_tr, X_val=X_rul_val, y_rul_val=y_rul_val)
+    ).fit(
+        X_rul_tr,
+        y_rul_tr,
+        X_val=X_rul_val,
+        y_rul_val=y_rul_val,
+        training_envelope=training_envelope,
+        X_val_stress=X_val_env,
+        y_val_stress=y_val_env,
+        val_env_scores=val_env_scores,
+        val_reliability_scores=val_rel_scores,
+    )
     forecaster.save(args.models_dir)
     clear_forecaster_cache()
 
@@ -252,6 +398,8 @@ def main() -> None:
             "decision_rul_quantile": "p20",
             "ensemble_kf_weight": round(forecaster.ensemble_kf_weight, 4),
             "risk_calibration": "conformal",
+            "training_envelope": forecaster.training_envelope,
+            "widening_rule": forecaster.widening_rule,
         },
         "whatif": profile["whatif"],
         "maintenance": profile["maintenance"],

@@ -32,6 +32,7 @@ from twinforge import CalibrationError, Engine
 from twinforge.anomaly.failure_rules import PUMP_FAILURE_SIGNATURES
 from twinforge.evaluate import brier_score, detection, detection_lead_time, evaluate_rul
 from twinforge.ingest import load_public_dataset
+from twinforge.predict import trend as predict_trend
 from twinforge.profile import load_profile
 from twinforge.simulate import (
     OOD_REGIMES,
@@ -122,7 +123,19 @@ def _evaluate_episode_pair(
     )
     engine.reset()
     alarm_seq: list[bool] = []
-    pred_ruls, true_ruls, low_ruls, high_ruls = [], [], [], []
+    # Before = raw CQR without out-of-envelope widening/gating; After = full reliability guard
+    pred_ruls_b, true_ruls_b, low_ruls_b, high_ruls_b = [], [], [], []
+    widths_b: list[float] = []
+
+    cov_flags_a: list[float] = []
+    widths_a: list[float] = []
+    pred_ruls_a, true_ruls_a, low_ruls_a, high_ruls_a = [], [], [], []
+    n_degrading_total = 0
+    n_withheld = 0
+    n_lower_bound = 0
+    n_trend_only = 0
+    n_point_a = 0
+    ooe_scores: list[float] = []
     risk_probs, risk_outcomes = [], []
     fail_idx = int(np.argmax(truth_f["failed"].to_numpy())) if truth_f["failed"].any() else len(df_f) - 1
     fail_h = fail_idx / 60.0
@@ -133,20 +146,65 @@ def _evaluate_episode_pair(
         any_alert = any(c["alert"] for c in snap["components"].values())
         alarm_seq.extend([any_alert] * len(part))
         now_h = (i + len(part) - 1) / 60.0
-        if i % 120 == 0:
-            fc = engine.forecast(primary_comp)
-            if fc.get("rul_h") is not None and now_h < fail_h:
-                rem_h = max(0.0, fail_h - now_h)
-                pred_ruls.append(float(fc["rul_h"]))
-                low_ruls.append(float(fc["rul_low_h"]))
-                high_ruls.append(float(fc["rul_high_h"]))
-                true_ruls.append(rem_h)
-                if fc.get("risk_in_horizon") is not None:
-                    risk_probs.append(float(fc["risk_in_horizon"]))
+        if i % 120 == 0 and now_h < fail_h:
+            rem_h = max(0.0, fail_h - now_h)
+            fc_b = predict_trend.forecast(
+                engine.index[primary_comp],
+                engine.profile,
+                forecaster=engine.rul_forecaster,
+                context_info=engine._latest_context_info,
+                apply_envelope_guard=False,
+            )
+            fc_a = engine.forecast(primary_comp)
+
+            if fc_b.get("rul_h") is not None:
+                pred_ruls_b.append(float(fc_b["rul_h"]))
+                lo_b = float(fc_b["rul_low_h"])
+                hi_b = float(fc_b["rul_high_h"])
+                low_ruls_b.append(lo_b)
+                high_ruls_b.append(hi_b)
+                true_ruls_b.append(rem_h)
+                widths_b.append(max(0.0, hi_b - lo_b))
+
+            if fc_a.get("status") == "degrading":
+                n_degrading_total += 1
+                if fc_a.get("out_of_envelope_score") is not None:
+                    ooe_scores.append(float(fc_a["out_of_envelope_score"]))
+                dmode = str(fc_a.get("rul_display_mode") or "point")
+                if dmode == "withheld" or fc_a.get("rul_reliable") is False:
+                    n_withheld += 1
+                elif dmode == "trend":
+                    n_trend_only += 1
+                elif dmode == "lower_bound" and fc_a.get("rul_low_h") is not None:
+                    n_lower_bound += 1
+                    lb = float(fc_a["rul_low_h"])
+                    cov_flags_a.append(1.0 if rem_h >= lb else 0.0)
+                elif fc_a.get("rul_h") is not None:
+                    n_point_a += 1
+                    p50_a = float(fc_a["rul_h"])
+                    lo_a = float(fc_a["rul_low_h"])
+                    hi_a = float(fc_a["rul_high_h"])
+                    pred_ruls_a.append(p50_a)
+                    low_ruls_a.append(lo_a)
+                    high_ruls_a.append(hi_a)
+                    true_ruls_a.append(rem_h)
+                    widths_a.append(max(0.0, hi_a - lo_a))
+                    cov_flags_a.append(1.0 if lo_a <= rem_h <= hi_a else 0.0)
+
+                if fc_a.get("risk_in_horizon") is not None:
+                    risk_probs.append(float(fc_a["risk_in_horizon"]))
                     risk_outcomes.append(1 if rem_h <= 24.0 else 0)
 
     det = detection(alarm_seq, truth_f["damage"] > 0.05)
-    rul_stats = evaluate_rul(pred_ruls, true_ruls, low_ruls, high_ruls, split_hours=20.0)
+    rul_stats_b = evaluate_rul(pred_ruls_b, true_ruls_b, low_ruls_b, high_ruls_b, split_hours=20.0)
+    rul_stats_a = evaluate_rul(pred_ruls_a, true_ruls_a, low_ruls_a, high_ruls_a, split_hours=20.0)
+    cov_a = float(np.mean(cov_flags_a)) if cov_flags_a else None
+    cov_b = rul_stats_b.get("coverage")
+    width_b = float(np.mean(widths_b)) if widths_b else None
+    width_a = float(np.mean(widths_a)) if widths_a else None
+    withheld_share_a = float(n_withheld / n_degrading_total) if n_degrading_total > 0 else 0.0
+    lb_share_a = float((n_lower_bound + n_trend_only) / n_degrading_total) if n_degrading_total > 0 else 0.0
+
     diag = engine.diagnose()
     loc_hit = 1.0 if (diag.get("likely_source") == primary_comp and any(alarm_seq)) else 0.0
     bs = brier_score(risk_probs, risk_outcomes) if risk_probs else None
@@ -163,8 +221,18 @@ def _evaluate_episode_pair(
         "recall": det["recall"],
         "f1": det["f1"],
         "delay_min": det["delay_min"],
-        "rul_mae_h": rul_stats.get("mae"),
-        "rul_coverage": rul_stats.get("coverage"),
+        "rul_mae_h": rul_stats_a.get("mae") if rul_stats_a.get("mae") is not None else rul_stats_b.get("mae"),
+        "rul_coverage": cov_a,
+        "rul_coverage_before": cov_b,
+        "rul_interval_width_before_h": round(width_b, 2) if width_b is not None else None,
+        "rul_interval_width_after_h": round(width_a, 2) if width_a is not None else None,
+        "withheld_share_before": 0.0,
+        "withheld_share_after": round(withheld_share_a, 4),
+        "lower_bound_share_after": round(lb_share_a, 4),
+        "mean_ooe_score": round(float(np.mean(ooe_scores)), 3) if ooe_scores else 0.0,
+        "n_degrading_checkpoints": n_degrading_total,
+        "n_emitted_after": len(cov_flags_a),
+        "n_withheld_after": n_withheld,
         "brier_score": bs,
         "localized": bool(loc_hit),
     }
@@ -220,6 +288,18 @@ def _aggregate_episodes(episodes: list[dict[str, Any]]) -> tuple[dict[str, Any],
     per_regime: dict[str, Any] = {}
     for r_idx, regime in enumerate(OOD_REGIMES):
         reg_eps = [e for e in episodes if e["regime"] == regime]
+        failed_cases = [
+            {
+                "seed": e["seed"],
+                "fault": e["fault"],
+                "coverage_before": e.get("rul_coverage_before"),
+                "coverage_after": e.get("rul_coverage"),
+                "withheld_share": e.get("withheld_share_after"),
+                "mean_ooe_score": e.get("mean_ooe_score"),
+            }
+            for e in reg_eps
+            if (e.get("rul_coverage") is None or float(e["rul_coverage"]) < 0.80)
+        ]
         per_regime[regime] = {
             "precision": bootstrap_ci([e["precision"] for e in reg_eps], seed=100 + r_idx),
             "recall": bootstrap_ci([e["recall"] for e in reg_eps], seed=200 + r_idx),
@@ -228,6 +308,14 @@ def _aggregate_episodes(episodes: list[dict[str, Any]]) -> tuple[dict[str, Any],
             "delay_min": bootstrap_ci([e["delay_min"] for e in reg_eps if e["delay_min"] is not None], seed=500 + r_idx),
             "rul_mae_h": bootstrap_ci([e["rul_mae_h"] for e in reg_eps if e["rul_mae_h"] is not None], seed=600 + r_idx),
             "rul_coverage": bootstrap_ci([e["rul_coverage"] for e in reg_eps if e["rul_coverage"] is not None], seed=700 + r_idx),
+            "rul_coverage_before": bootstrap_ci([e["rul_coverage_before"] for e in reg_eps if e.get("rul_coverage_before") is not None], seed=750 + r_idx),
+            "rul_interval_width_before_h": bootstrap_ci([e["rul_interval_width_before_h"] for e in reg_eps if e.get("rul_interval_width_before_h") is not None], seed=760 + r_idx),
+            "rul_interval_width_after_h": bootstrap_ci([e["rul_interval_width_after_h"] for e in reg_eps if e.get("rul_interval_width_after_h") is not None], seed=770 + r_idx),
+            "withheld_share_before": bootstrap_ci([e.get("withheld_share_before", 0.0) for e in reg_eps], seed=780 + r_idx),
+            "withheld_share_after": bootstrap_ci([e.get("withheld_share_after", 0.0) for e in reg_eps], seed=785 + r_idx),
+            "lower_bound_share_after": bootstrap_ci([e.get("lower_bound_share_after", 0.0) for e in reg_eps], seed=790 + r_idx),
+            "failed_case_count": len(failed_cases),
+            "failed_cases": failed_cases,
             "brier_score": bootstrap_ci([e["brier_score"] for e in reg_eps if e["brier_score"] is not None], seed=800 + r_idx),
             "localization_accuracy": bootstrap_ci([1.0 if e["localized"] else 0.0 for e in reg_eps], seed=900 + r_idx),
         }
@@ -240,6 +328,12 @@ def _aggregate_episodes(episodes: list[dict[str, Any]]) -> tuple[dict[str, Any],
         "delay_min": bootstrap_ci([e["delay_min"] for e in episodes if e["delay_min"] is not None], seed=1005),
         "rul_mae_h": bootstrap_ci([e["rul_mae_h"] for e in episodes if e["rul_mae_h"] is not None], seed=1006),
         "rul_coverage": bootstrap_ci([e["rul_coverage"] for e in episodes if e["rul_coverage"] is not None], seed=1007),
+        "rul_coverage_before": bootstrap_ci([e["rul_coverage_before"] for e in episodes if e.get("rul_coverage_before") is not None], seed=1010),
+        "rul_interval_width_before_h": bootstrap_ci([e["rul_interval_width_before_h"] for e in episodes if e.get("rul_interval_width_before_h") is not None], seed=1011),
+        "rul_interval_width_after_h": bootstrap_ci([e["rul_interval_width_after_h"] for e in episodes if e.get("rul_interval_width_after_h") is not None], seed=1012),
+        "withheld_share_before": bootstrap_ci([e.get("withheld_share_before", 0.0) for e in episodes], seed=1013),
+        "withheld_share_after": bootstrap_ci([e.get("withheld_share_after", 0.0) for e in episodes], seed=1014),
+        "lower_bound_share_after": bootstrap_ci([e.get("lower_bound_share_after", 0.0) for e in episodes], seed=1015),
         "brier_score": bootstrap_ci([e["brier_score"] for e in episodes if e["brier_score"] is not None], seed=1008),
         "localization_accuracy": bootstrap_ci([1.0 if e["localized"] else 0.0 for e in episodes], seed=1009),
     }
@@ -424,10 +518,21 @@ def _run_public_nasa_ims() -> dict[str, Any]:
     start_ts = pd.to_datetime(df["timestamp"].iloc[0])
     total_hours = round((fail_ts - start_ts).total_seconds() / 3600.0, 2)
 
-    abs_errors: list[float] = []
-    cov_flags: list[float] = []
+    abs_errors_b: list[float] = []
+    cov_flags_b: list[float] = []
+    widths_b: list[float] = []
+
+    abs_errors_a: list[float] = []
+    cov_flags_a: list[float] = []
+    widths_a: list[float] = []
     late_errors: list[float] = []
     preds: list[dict[str, Any]] = []
+    failed_cases: list[dict[str, Any]] = []
+    n_degrading_pts = 0
+    n_withheld_a = 0
+    n_lower_bound_a = 0
+    n_trend_only_a = 0
+    n_point_a = 0
     first_warn_h: float | None = None
     first_warn_ts: str | None = None
 
@@ -441,25 +546,65 @@ def _run_public_nasa_ims() -> dict[str, Any]:
             first_warn_h = round(rem_h, 2)
             first_warn_ts = str(now_ts)
 
-        fc = eng.forecast("bearing")
-        if fc.get("rul_h") is not None and rem_h > 0:
-            err = abs(float(fc["rul_h"]) - rem_h)
-            in_band = 1.0 if float(fc["rul_low_h"]) <= rem_h <= float(fc["rul_high_h"]) else 0.0
-            abs_errors.append(err)
-            cov_flags.append(in_band)
-            if rem_h <= 24.0:
-                late_errors.append(err)
-            preds.append(
-                {
-                    "timestamp": str(now_ts),
-                    "true_rul_h": round(rem_h, 2),
-                    "pred_p50_h": round(float(fc["rul_h"]), 2),
-                    "pred_low_h": round(float(fc["rul_low_h"]), 2),
-                    "pred_high_h": round(float(fc["rul_high_h"]), 2),
-                    "abs_error_h": round(err, 2),
-                    "covered": bool(in_band),
-                }
-            )
+        fc_b = predict_trend.forecast(
+            eng.index["bearing"],
+            eng.profile,
+            forecaster=eng.rul_forecaster,
+            context_info=eng._latest_context_info,
+            apply_envelope_guard=False,
+        )
+        fc_a = eng.forecast("bearing")
+
+        if rem_h > 0 and (fc_b.get("rul_h") is not None or fc_a.get("status") == "degrading"):
+            n_degrading_pts += 1
+            if fc_b.get("rul_h") is not None:
+                err_b = abs(float(fc_b["rul_h"]) - rem_h)
+                lo_b, hi_b = float(fc_b["rul_low_h"]), float(fc_b["rul_high_h"])
+                cov_b = 1.0 if lo_b <= rem_h <= hi_b else 0.0
+                abs_errors_b.append(err_b)
+                cov_flags_b.append(cov_b)
+                widths_b.append(max(0.0, hi_b - lo_b))
+
+            dmode = str(fc_a.get("rul_display_mode") or "point")
+            in_band_a: float | None = None
+            err_a: float | None = None
+            if dmode == "withheld" or fc_a.get("rul_reliable") is False:
+                n_withheld_a += 1
+            elif dmode == "trend":
+                n_trend_only_a += 1
+            elif dmode == "lower_bound" and fc_a.get("rul_low_h") is not None:
+                n_lower_bound_a += 1
+                lb = float(fc_a["rul_low_h"])
+                in_band_a = 1.0 if rem_h >= lb else 0.0
+                cov_flags_a.append(in_band_a)
+            elif fc_a.get("rul_h") is not None:
+                n_point_a += 1
+                err_a = abs(float(fc_a["rul_h"]) - rem_h)
+                lo_a, hi_a = float(fc_a["rul_low_h"]), float(fc_a["rul_high_h"])
+                in_band_a = 1.0 if lo_a <= rem_h <= hi_a else 0.0
+                abs_errors_a.append(err_a)
+                cov_flags_a.append(in_band_a)
+                widths_a.append(max(0.0, hi_a - lo_a))
+                if rem_h <= 24.0:
+                    late_errors.append(err_a)
+
+            rec = {
+                "timestamp": str(now_ts),
+                "true_rul_h": round(rem_h, 2),
+                "display_mode": dmode,
+                "out_of_envelope_score": fc_a.get("out_of_envelope_score"),
+                "widening_factor": fc_a.get("widening_factor"),
+                "pred_p50_h": round(float(fc_a["rul_h"]), 2) if fc_a.get("rul_h") is not None else None,
+                "pred_low_h": round(float(fc_a["rul_low_h"]), 2) if fc_a.get("rul_low_h") is not None else None,
+                "pred_high_h": round(float(fc_a["rul_high_h"]), 2) if fc_a.get("rul_high_h") is not None else None,
+                "abs_error_h": round(err_a, 2) if err_a is not None else None,
+                "covered": bool(in_band_a) if in_band_a is not None else None,
+                "before_p50_h": round(float(fc_b["rul_h"]), 2) if fc_b.get("rul_h") is not None else None,
+                "before_covered": bool(float(fc_b["rul_low_h"]) <= rem_h <= float(fc_b["rul_high_h"])) if fc_b.get("rul_h") is not None else None,
+            }
+            preds.append(rec)
+            if in_band_a == 0.0 or dmode in ("withheld", "trend"):
+                failed_cases.append(rec)
 
     lt = detection_lead_time(
         total_hours - first_warn_h if first_warn_h is not None else None,
@@ -478,17 +623,31 @@ def _run_public_nasa_ims() -> dict[str, Any]:
         "first_warning_timestamp": first_warn_ts,
         "warning_lead_time_h": first_warn_h,
         "actionable": bool(lt.get("actionable")),
-        "n_rul_predictions": len(abs_errors),
-        "rul_mae_h": bootstrap_ci(abs_errors, seed=2025),
+        "n_degrading_checkpoints": n_degrading_pts,
+        "n_rul_predictions": n_point_a,
+        "n_emitted_after": len(cov_flags_a),
+        "n_lower_bound": n_lower_bound_a,
+        "n_trend_only": n_trend_only_a,
+        "n_withheld": n_withheld_a,
+        "withheld_share_before": 0.0,
+        "withheld_share_after": round(n_withheld_a / max(1, n_degrading_pts), 4),
+        "lower_bound_share_after": round((n_lower_bound_a + n_trend_only_a) / max(1, n_degrading_pts), 4),
+        "rul_mae_before_h": bootstrap_ci(abs_errors_b, seed=2024),
+        "rul_mae_h": bootstrap_ci(abs_errors_a, seed=2025),
         "late_horizon_mae_h": bootstrap_ci(late_errors, seed=2026),
-        "rul_coverage": bootstrap_ci(cov_flags, seed=2027),
+        "rul_coverage_before": bootstrap_ci(cov_flags_b, seed=2028),
+        "rul_coverage": bootstrap_ci(cov_flags_a, seed=2027),
+        "rul_interval_width_before_h": bootstrap_ci(widths_b, seed=2029),
+        "rul_interval_width_after_h": bootstrap_ci(widths_a, seed=2030),
         "sample_predictions": preds[-8:],
+        "all_predictions": preds,
+        "failed_cases": failed_cases,
         "limitations": (
             "NASA IMS Set 2 logs 10-minute vibration snapshots on a constant-load (6,000 lbs, 2,000 rpm) shaft bearing rig "
-            "and lacks temperature, pressure, flow, and current sensors; unobserved channels remain missing ('reduced' quality) "
-            "and stationary context uses minimal micro-jitter (0.002 pu / 0.02 °C) to satisfy continuous context checks. "
-            "Without retraining on 164-hour industrial trajectories, CQR uncertainty bounds calibrated on shorter 72h synthetic pumps "
-            "undercover long-horizon (>24h) true RUL early in wear while tightening in the final 24h."
+            "and lacks temperature, pressure, flow, and current sensors; unobserved channels remain missing ('reduced' quality). "
+            "Without retraining on 164-hour trajectories, the out-of-envelope score detects missing channels, oscillatory jumps, and long horizons (>40h): "
+            "long-horizon points emit conservative lower bounds or trend rates, moderately elevated OOD steps widen intervals via the validation rule, "
+            "and severe multi-axis OOD jumps withhold RUL as 'RUL not reliable'."
         ),
     }
 
@@ -504,19 +663,26 @@ def _write_markdown(ood: dict[str, Any], pub: dict[str, Any]) -> None:
 
     def _table_rows(per_reg: dict[str, Any], overall: dict[str, Any], label: str) -> list[str]:
         rows = [
-            "| Regime | Healthy FAR [95% CI] | Precision [95% CI] | Recall [95% CI] | Delay (min) [95% CI] | RUL MAE (h) [95% CI] | 90% Coverage [95% CI] | Loc Acc [95% CI] |",
-            "| --- | --- | --- | --- | --- | --- | --- | --- |",
+            "| Regime | Healthy FAR | Precision | Recall | RUL Cov Before | RUL Cov After [95% CI] | Width Before -> After (h) | Withheld Share | Failed Eps |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
         ]
         for reg, stats in per_reg.items():
+            wb = stats["rul_interval_width_before_h"].get("mean")
+            wa = stats["rul_interval_width_after_h"].get("mean")
+            w_txt = f"{wb:.1f} -> {wa:.1f}" if (wb is not None and wa is not None) else (f"{wb:.1f} -> –" if wb is not None else "–")
             rows.append(
                 f"| `{reg}` | {_fmt_ci(stats['healthy_false_alarm_rate'], True)} | {_fmt_ci(stats['precision'], True)} | "
-                f"{_fmt_ci(stats['recall'], True)} | {_fmt_ci(stats['delay_min'])} | "
-                f"{_fmt_ci(stats['rul_mae_h'])} | {_fmt_ci(stats['rul_coverage'], True)} | {_fmt_ci(stats['localization_accuracy'], True)} |"
+                f"{_fmt_ci(stats['recall'], True)} | {_fmt_ci(stats['rul_coverage_before'], True)} | {_fmt_ci(stats['rul_coverage'], True)} | "
+                f"{w_txt} | {_fmt_ci(stats['withheld_share_after'], True)} | {stats.get('failed_case_count', 0)} |"
             )
+        wb_o = overall["rul_interval_width_before_h"].get("mean")
+        wa_o = overall["rul_interval_width_after_h"].get("mean")
+        wo_txt = f"{wb_o:.1f} -> {wa_o:.1f}" if (wb_o is not None and wa_o is not None) else "–"
         rows.append(
             f"| **{label} ({ood['total_fault_episodes']} eps)** | **{_fmt_ci(overall['healthy_false_alarm_rate'], True)}** | "
-            f"**{_fmt_ci(overall['precision'], True)}** | **{_fmt_ci(overall['recall'], True)}** | **{_fmt_ci(overall['delay_min'])}** | "
-            f"**{_fmt_ci(overall['rul_mae_h'])}** | **{_fmt_ci(overall['rul_coverage'], True)}** | **{_fmt_ci(overall['localization_accuracy'], True)}** |"
+            f"**{_fmt_ci(overall['precision'], True)}** | **{_fmt_ci(overall['recall'], True)}** | **{_fmt_ci(overall['rul_coverage_before'], True)}** | "
+            f"**{_fmt_ci(overall['rul_coverage'], True)}** | **{wo_txt}** | **{_fmt_ci(overall['withheld_share_after'], True)}** | "
+            f"**{sum(s.get('failed_case_count', 0) for s in per_reg.values())}** |"
         )
         return rows
 
@@ -554,9 +720,12 @@ def _write_markdown(ood: dict[str, Any], pub: dict[str, Any]) -> None:
             "",
             f"- **Loader**: `{pub['loader']}` ({pub['samples']} active 10-min snapshots over {pub['duration_hours']}h)",
             f"- **Earliest Twin Warning**: `{pub['first_warning_timestamp']}` ({pub['warning_lead_time_h']}h lead before outer-race failure)",
-            f"- **Overall RUL MAE [95% CI]** (`n={pub['n_rul_predictions']}`): {_fmt_ci(pub['rul_mae_h'])} h",
-            f"- **Late-Horizon (<=24h) RUL MAE [95% CI]**: {_fmt_ci(pub['late_horizon_mae_h'])} h",
-            f"- **90% CQR Interval Coverage [95% CI]**: {_fmt_ci(pub['rul_coverage'], True)}",
+            f"- **Coverage Before -> After [95% CI]**: {_fmt_ci(pub['rul_coverage_before'], True)} -> {_fmt_ci(pub['rul_coverage'], True)}",
+            f"- **Mean Bounded Interval Width Before -> After**: {_fmt_ci(pub['rul_interval_width_before_h'])} h -> {_fmt_ci(pub['rul_interval_width_after_h'])} h",
+            f"- **Withheld Share Before -> After (`RUL not reliable`)**: {pub['withheld_share_before']*100:.1f}% -> {pub['withheld_share_after']*100:.1f}% ({pub['n_withheld']}/{pub['n_degrading_checkpoints']} checkpoints)",
+            f"- **Long-Horizon Lower-Bound / Trend Share**: {pub['lower_bound_share_after']*100:.1f}% ({pub['n_lower_bound']} lower-bound, {pub['n_trend_only']} trend-only)",
+            f"- **Overall Point RUL MAE [95% CI]** (`n={pub['n_rul_predictions']}`): {_fmt_ci(pub['rul_mae_h'])} h (late <=24h: {_fmt_ci(pub['late_horizon_mae_h'])} h)",
+            f"- **Failed / Missed / Withheld Checkpoints (`n={len(pub.get('failed_cases', []))}`)**: reported explicitly without hiding.",
             "",
             "### Limitations",
             pub["limitations"],
