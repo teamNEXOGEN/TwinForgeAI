@@ -24,7 +24,87 @@
     "point_quantile": 0.38,
     "decision_rul_quantile": "p20",
     "ensemble_kf_weight": 0.1,
-    "risk_calibration": "conformal"
+    "risk_calibration": "conformal",
+    "training_envelope": {
+      "load_range": [
+        0.2647,
+        1.3533
+      ],
+      "ambient_range": [
+        15.05,
+        40.97
+      ],
+      "train_max_horizon_h": 40.0,
+      "train_index_noise_ref": 0.00708,
+      "train_signal_sigma_ref": {
+        "vibration": 0.080387,
+        "bearing_temp": 0.449355,
+        "motor_temp": 0.744831,
+        "suction_pressure": 0.03021,
+        "discharge_pressure": 0.078132,
+        "flow_rate": 0.840589,
+        "rpm": 3.968805,
+        "motor_current": 0.263157,
+        "seal_leakage": 0.050064
+      }
+    },
+    "widening_rule": {
+      "tau": 0.1,
+      "slope": 0.8,
+      "quad": 0.0,
+      "max_widen": 3.5,
+      "unreliable_threshold": 1.45,
+      "trend_only_noise_threshold": 1.1,
+      "fitted_on": "validation",
+      "val_samples": 3094,
+      "val_bins": [
+        {
+          "bin": [
+            0.1,
+            0.45
+          ],
+          "n": 274,
+          "median_env_score": 0.2297,
+          "target_multiplier": 1.49
+        },
+        {
+          "bin": [
+            0.45,
+            0.75
+          ],
+          "n": 248,
+          "median_env_score": 0.636,
+          "target_multiplier": 1.4013
+        },
+        {
+          "bin": [
+            0.75,
+            1.1
+          ],
+          "n": 235,
+          "median_env_score": 0.8925,
+          "target_multiplier": 1.0
+        },
+        {
+          "bin": [
+            1.1,
+            1.6
+          ],
+          "n": 99,
+          "median_env_score": 1.3019,
+          "target_multiplier": 1.0033
+        },
+        {
+          "bin": [
+            1.6,
+            null
+          ],
+          "n": 486,
+          "median_env_score": 2.7233,
+          "target_multiplier": 1.4236
+        }
+      ]
+    }
   },
   "whatif": {
     "load_exponent": 3.0,

@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "asset_id": "centrifugal_pump_01",
-  "generated_at_utc": "2026-12-28T05:38:56.654170+00:00",
+  "generated_at_utc": "2026-12-29T05:12:23.449364+00:00",
   "seed": {
     "global": 100,
     "classifier": 42,
@@ -60,12 +60,12 @@
       "format": "joblib"
     },
     "rul_forecaster.joblib": {
-      "sha256": "f52c3ed09bb8e065b4511b35f521a84092876c30346e6859b3ae4ea7ab04a7f7",
-      "size_bytes": 3515639,
+      "sha256": "578fd69fa0d7f9adb5bd86c69e0f3a676f3ead8fd15a5494058a80206372fa88",
+      "size_bytes": 3516609,
       "format": "joblib"
     },
     "baseline_meta.json": {
-      "sha256": "e8a146427222313d4a8ebb43a3f6e6e064093e8c02d911a2b9855ee093e53b71",
+      "sha256": "eab6ab8bcfd7e94ca8b41cd591d56a1f29318c15806dbe0141352286bf9a2c82",
       "size_bytes": 821,
       "format": "json"
     },
@@ -75,12 +75,12 @@
       "format": "json"
     },
     "forecast_params.json": {
-      "sha256": "826144ed9aee20fee03f4096c5486eb9bef498070a794c8f9c1ddb375c62f05a",
-      "size_bytes": 850,
+      "sha256": "d57d6f638281be9187fabe73b7ce702d6f3e3fe7cb1ded078d59a4fe32cde681",
+      "size_bytes": 2607,
       "format": "json"
     },
     "training_report.json": {
-      "sha256": "7c2839fa47990d38414db8f5a48a1f93934fecce7f679311e7dbcbb165702913",
+      "sha256": "c8db829f1ced58a5b892244739453e9036f538738eb5f00541bca80e5d227fa7",
       "size_bytes": 2284,
       "format": "json"
     }
