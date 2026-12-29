@@ -21,9 +21,9 @@ DEFAULT_WIDENING_RULE: dict[str, Any] = {
     "tau": 0.18,
     "slope": 1.65,
     "quad": 1.15,
-    "max_widen": 4.2,
-    "unreliable_threshold": 1.45,
-    "trend_only_noise_threshold": 1.15,
+    "max_widen": 4.5,
+    "unreliable_threshold": 1.65,
+    "trend_only_noise_threshold": 1.35,
     "fitted_on": "default_prior",
     "val_bins": [],
 }
@@ -227,7 +227,7 @@ def compute_out_of_envelope_score(
         + 0.45 * idx_excess
         + 0.90 * rev_frac
         + 0.25 * rate_excess
-        + 0.65 * miss_frac
+        + 0.30 * miss_frac
     )
 
     h_est = float(horizon_est_h) if horizon_est_h is not None and math.isfinite(float(horizon_est_h)) else None
@@ -367,18 +367,19 @@ def fit_validation_widening_rule(
                     slope = float(s_cand)
                     quad = float(q_cand)
 
-    max_widen = float(max(3.5, min(6.0, max([b["target_multiplier"] for b in bin_stats], default=4.2) * 1.15)))
+    max_widen = float(max(3.8, min(6.0, max([b["target_multiplier"] for b in bin_stats], default=4.5) * 1.25)))
 
     # Select unreliable_threshold from validation reliability_scores where relative error
-    # breaks down severely (if supplied), bounded to practical range [1.25, 1.85].
+    # breaks down severely (if supplied), bounded to practical range [1.45, 2.20] so widening
+    # handles moderate shifts before withholding.
     unrel_thr = float(DEFAULT_WIDENING_RULE["unreliable_threshold"])
     if rel_errors is not None and reliability_scores is not None:
         rerr = np.asarray(rel_errors, dtype=float)[valid]
         rrel = np.asarray(reliability_scores, dtype=float)[valid]
-        high_grid = np.linspace(1.15, 1.85, 15)
+        high_grid = np.linspace(1.45, 2.20, 16)
         for thr in high_grid:
             m_above = rrel >= thr
-            if int(np.sum(m_above)) >= 8 and float(np.median(rerr[m_above])) >= 1.10:
+            if int(np.sum(m_above)) >= 8 and float(np.median(rerr[m_above])) >= 1.20:
                 unrel_thr = float(round(thr, 3))
                 break
 
@@ -388,7 +389,7 @@ def fit_validation_widening_rule(
         "quad": round(quad, 4),
         "max_widen": round(max_widen, 3),
         "unreliable_threshold": round(unrel_thr, 3),
-        "trend_only_noise_threshold": 1.10,
+        "trend_only_noise_threshold": 1.35,
         "fitted_on": "validation",
         "val_samples": int(len(scores)),
         "val_bins": bin_stats,
