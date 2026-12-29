@@ -974,43 +974,19 @@ input[type="range"]:focus-visible {
 
 .dashboard-first-stage {
   display: grid;
-  grid-template-columns: minmax(0, 1.32fr) minmax(320px, 1fr);
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr);
   gap: 8px;
   align-items: start;
-}
-.dashboard-first-stage .cockpit-hero-3d .twin-hero-card {
-  padding: 4px 8px;
-  gap: 3px;
-}
-.dashboard-first-stage .cockpit-hero-3d .twin-hero-top {
-  gap: 4px;
-}
-.dashboard-first-stage .cockpit-hero-3d .twin-hero-top .btn {
-  min-block-size: 22px;
-  padding: 1px 6px;
-  font-size: 0.67rem;
-}
-.dashboard-first-stage .cockpit-hero-3d .twin-stage {
-  height: clamp(165px, 21vh, 195px);
-}
-.dashboard-first-stage .cockpit-hero-3d .twin-comp-pill {
-  padding: 2px 7px;
-  font-size: 0.67rem;
-}
-.dashboard-first-stage .cockpit-hero-3d .twin-inspector-bar {
-  padding: 2px 7px;
-  gap: 5px;
-  font-size: 0.69rem;
 }
 .dashboard-side-col {
   display: grid;
   gap: 6px;
   min-inline-size: 0;
 }
-.dashboard-side-col .tile {
-  padding: 4px 7px;
+.dashboard-first-stage .tile {
+  padding: 5px 8px;
 }
-.dashboard-side-col .bar {
+.dashboard-first-stage .bar {
   height: 4px;
   margin-block-start: 3px;
 }

@@ -1,5 +1,5 @@
-export const API_URL = import.meta.env?.VITE_API_URL ?? '';
-export const WS_URL = import.meta.env?.VITE_WS_URL || '';
+export const API_URL = (import.meta.env?.VITE_API_URL ?? '').trim().replace(/\/+$/, '');
+export const WS_URL = (import.meta.env?.VITE_WS_URL || '').trim().replace(/\/+$/, '');
 export const STALE_MS = Number(import.meta.env?.VITE_STALE_MS || 5000);
 
 export const ASSET_META = {

@@ -1,6 +1,6 @@
 # Technical Explanation — TwinForgeAI (`GITACVPS002`)
 
-> **Generated deterministically** by `scripts/generate_submission_docs.py` directly from `config/*.yaml`, `models/*.json`, `src/twinforge/anomaly/failure_rules.py`, and `results/*.json` (`generated_at_utc = 2026-12-29T05:12:23.449364+00:00`). Do not edit numbers by hand.
+> **Generated deterministically** by `scripts/generate_submission_docs.py` directly from `config/*.yaml`, `models/*.json`, `src/twinforge/anomaly/failure_rules.py`, and `results/*.json` (`generated_at_utc = 2026-12-29T08:41:29.278550+00:00`). Do not edit numbers by hand.
 
 ## 1. Selected Asset & Complete Signal Ontology
 
@@ -88,7 +88,7 @@ Each `60 s` telemetry batch flows strictly causally through `src/twinforge/engin
 | --- | --- | ---: | --- |
 | `baseline_ridge.joblib` | `707c8654ba80` | 11,451 B | `joblib` |
 | `fault_classifier.joblib` | `d617548dec83` | 1,860,422 B | `joblib` |
-| `rul_forecaster.joblib` | `578fd69fa0d7` | 3,516,609 B | `joblib` |
+| `rul_forecaster.joblib` | `ce5f452a308b` | 3,516,609 B | `joblib` |
 
 - **Data split**: `train_seeds = [1, 2, 3]` (`17,280` healthy rows), `validation_seed = 101` (`2,880` healthy rows), `heldout_test_used = False`, `truth_used_in_training = False`.
 - **RUL forecaster validation**: `rul_train_samples = 6,930`, `rul_val_samples = 3,456`, `rul_val_mae_h = 2.6333 h`, `rul_val_cqr_coverage = 89.29%`.
@@ -98,21 +98,21 @@ Each `60 s` telemetry batch flows strictly causally through `src/twinforge/engin
 
 1. **Synthetic training & validation data**: All training (`seeds [1, 2, 3]`), validation (`seed 101`), and held-out benchmark runs are generated from physics-based centrifugal pump affinity and thermal equations (`src/twinforge/simulate/pump_model.py`, `generator.py`) with randomized +/-15% per-run fault parameters. Real plant SCADA telemetry contains unmodeled harmonics, fouling, valve transients, and non-Gaussian sensor noise that are noisier than synthetic runs.
 2. **Shifted-physics (OOD) generalization — zero-shot vs. healthy-window calibration** (`results/metrics_ood.json`, `120` episodes = `20` seeds/regime x 6 shifted-physics regimes across all `9` fault modes, 1,000-bootstrap 95% CIs):
-   - **Zero-shot (no asset adaptation)**: healthy false-alarm rate **`93.0%` [89.9, 95.4]**, precision **`58.9%`**, recall **`93.8%`**, delay **`40.67 min`**, RUL MAE **`6.00 h`**, 90% CQR coverage **`70.2%`**, localization accuracy **`76.7%`**. Unadapted models trigger heavy false alarms under noise scaling, sensor bias, or shifted operating regimes.
-   - **Calibrated (`Engine.calibrate` on a disjoint stationary healthy window)**: healthy FAR drops to **`0.0%` [0.0, 0.0]**, precision rises to **`97.4%`**, recall **`91.4%`**, delay **`57.24 min`**, RUL MAE drops to **`3.29 h`**, 90% CQR coverage reaches **`81.6%`**, and localization rises to **`85.8%`**.
+   - **Zero-shot (no asset adaptation)**: healthy false-alarm rate **`93.0%` [89.9, 95.4]**, precision **`58.9%`**, recall **`93.6%`**, delay **`40.67 min`**, RUL MAE **`4.75 h`**, 90% CQR coverage **`75.9%`**, localization accuracy **`79.2%`**. Unadapted models trigger heavy false alarms under noise scaling, sensor bias, or shifted operating regimes.
+   - **Calibrated (`Engine.calibrate` on a disjoint stationary healthy window)**: healthy FAR drops to **`0.0%` [0.0, 0.0]**, precision rises to **`99.0%`**, recall **`88.8%`**, delay **`141.80 min`**, RUL MAE drops to **`3.13 h`**, 90% CQR coverage reaches **`82.0%`**, and localization rises to **`85.8%`**.
    - **Calibration validator under contamination** (rejected vs. accepted windows):
 
 | Contamination Condition | Refused? | Validator Reason | If Forced: Healthy FAR | Forced Precision | Forced Recall |
 | --- | --- | --- | ---: | ---: | ---: |
-| `active_fault_bearing_wear` | YES | Calibration refused: non-stationary or faulty calibration window (vibration shifted 1.58σ across window; bearing_temp shifted 1.59σ across window; drift on vibration (trend_z=25.59); drift on bearing_temp (trend_z=23.74)). | 100.0% | 47.1% | 51.7% |
-| `sensor_drift_bearing_temp` | YES | Calibration refused: non-stationary or faulty calibration window (bearing_temp shifted 1.59σ across window; drift on bearing_temp (trend_z=21.87)). | 40.6% | 74.1% | 56.1% |
-| `sensor_stuck_vibration` | YES | Calibration refused: sensor quality problems detected in vibration ({'stuck': 1593}). | 0.0% | 98.0% | 100.0% |
-| `sensor_dropout_flow_rate` | YES | Calibration refused: sensor quality problems detected in flow_rate ({'missing': 1000}). | 0.0% | 98.0% | 100.0% |
-| `static_sensor_bias_ood` | NO | Accepted stationary window | 0.0% | 95.5% | 100.0% |
-| `insufficient_load_span` | NO | Accepted stationary window | 60.4% | 75.9% | 100.0% |
+| `active_fault_bearing_wear` | YES | Calibration refused: non-stationary or faulty calibration window (vibration shifted 0.88σ across window; bearing_temp shifted 0.89σ across window; drift on vibration (trend_z=31.68); drift on bearing_temp (trend_z=28.28)). | 0.0% | N/A | 0.0% |
+| `sensor_drift_bearing_temp` | YES | Calibration refused: non-stationary or faulty calibration window (bearing_temp shifted 0.90σ across window; drift on bearing_temp (trend_z=25.86)). | 0.0% | N/A | 0.0% |
+| `sensor_stuck_vibration` | YES | Calibration refused: sensor quality problems detected in vibration ({'stuck': 1593}). | 0.0% | 98.9% | 98.8% |
+| `sensor_dropout_flow_rate` | YES | Calibration refused: sensor quality problems detected in flow_rate ({'missing': 1000}). | 0.0% | 98.9% | 98.8% |
+| `static_sensor_bias_ood` | NO | Accepted stationary window | 0.0% | 97.7% | 100.0% |
+| `insufficient_load_span` | NO | Accepted stationary window | 20.8% | 84.4% | 100.0% |
 
-   Note: `insufficient_load_span` is currently **not refused** by the validator and produces `60.4%` healthy FAR if calibrated on a narrow-load window.
-3. **Public run-to-failure dataset coverage — NASA IMS Bearing Set 2 (Bearing 1)** (`results/metrics_public_bearing.json`, `982` snapshots at `10 min` intervals over `163.5 h`, **no retraining**): earliest warning at `2004-02-16 14:22:39` (`63.67 h` before failure), overall RUL MAE **`12.36 h [8.79, 16.03]`** (`n = 35`), late-horizon (`<= 24 h`) MAE **`7.27 h [4.39, 10.36]`**, **90% CQR interval coverage `62.9% [45.7, 77.1]`** (`35` predictions). Limitations: NASA IMS Set 2 logs 10-minute vibration snapshots on a constant-load (6,000 lbs, 2,000 rpm) shaft bearing rig and lacks temperature, pressure, flow, and current sensors; unobserved channels remain missing ('reduced' quality) and stationary context uses minimal micro-jitter (0.002 pu / 0.02 °C) to satisfy continuous context checks. Without retraining on 164-hour industrial trajectories, CQR uncertainty bounds calibrated on shorter 72h synthetic pumps undercover long-horizon (>24h) true RUL early in wear while tightening in the final 24h.
+   Note: `insufficient_load_span` guard status: `NOT REFUSED` (`20.8%` healthy FAR if forced on a narrow-load window).
+3. **Public run-to-failure dataset coverage — NASA IMS Bearing Set 2 (Bearing 1)** (`results/metrics_public_bearing.json`, `982` snapshots at `10 min` intervals over `163.5 h`, **no retraining**): earliest warning at `2004-02-16 13:22:39` (`64.67 h` before failure), overall RUL MAE **`7.74 h [3.05, 12.92]`** (`n = 9`), late-horizon (`<= 24 h`) MAE **`5.56 h [2.51, 9.03]`**, **90% interval coverage `62.9% [45.7, 80.0]` -> `94.4% [83.3, 100.0]`** (`48.6%` withheld as `RUL not reliable`; `25.7%` lower-bound/trend beyond training horizon). Limitations: NASA IMS Set 2 logs 10-minute vibration snapshots on a constant-load (6,000 lbs, 2,000 rpm) shaft bearing rig and lacks temperature, pressure, flow, and current sensors; unobserved channels remain missing ('reduced' quality). Without retraining on 164-hour trajectories, the out-of-envelope score detects missing channels, oscillatory jumps, and long horizons (>40h): long-horizon points emit conservative lower bounds or trend rates, moderately elevated OOD steps widen intervals via the validation rule, and severe multi-axis OOD jumps withhold RUL as 'RUL not reliable'.
 4. **Assumed what-if laws & dimensionless cost/limit weights**: What-if acceleration parameters (`load_factor^3.0`, `2%/degC` ambient delta), functional deviation limit `D = 1.0`, and maintenance cost units (`inspect = 1`, `repair = 5`, `failure = 50`) are **explicit engineering assumptions**, not learned causal laws or currency amounts. They must be recalibrated on real plant failure logs before deployment.
 5. **Known runtime caveats**: See `results/final_verification.md` and `docs/performance_evidence.md` for honest reporting of pre-suppression `sensor_drift` alarms during slow initial drift buildup, `bearing_wear` / `overheating` live-vs-offline RUL MAE gap, and `shaft_misalignment` detection latency on `seed=42`.
 6. **Abrupt step shocks & safety scope**: Data-driven causal trend extrapolation cannot predict sudden unheralded mechanical shocks before onset; all recommendations require human engineer review (`pending_engineer_review`).

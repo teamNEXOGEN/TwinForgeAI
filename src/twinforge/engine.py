@@ -473,7 +473,7 @@ class Engine:
                 )
                 if sub_in_comp:
                     masked_set.update(sub_in_comp)
-                elif not any(
+                elif not sub_cand["corroborated_signals"] and not any(
                     abs(float(raw_signed_z.get(s) or 0.0)) >= 1.5 for s in comp_sigs
                 ):
                     dom_sig = max(

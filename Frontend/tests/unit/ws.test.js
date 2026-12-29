@@ -31,4 +31,18 @@ describe('createStateSocket', () => {
     vi.advanceTimersByTime(20000);
     expect(FakeWS.instances).toHaveLength(2);
   });
+
+  it('derives wss v2 URL from VITE_API_URL when VITE_WS_URL is unset', async () => {
+    vi.resetModules();
+    vi.stubEnv('VITE_API_URL', 'https://twinforge-backend.onrender.com/');
+    vi.stubEnv('VITE_WS_URL', '');
+    try {
+      const { createStateSocket: createFresh } = await import('../../src/ws.js');
+      const sock = createFresh({ version: '2', onMessage: vi.fn(), WebSocketImpl: FakeWS });
+      expect(FakeWS.instances[0].url).toMatch(/^wss:\/\/twinforge-backend\.onrender\.com\/ws\/v2\/state\?session_id=/);
+      sock.close();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

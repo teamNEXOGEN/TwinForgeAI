@@ -42,7 +42,7 @@ export function useTwinState() {
       lastModeSig.current = modeSig;
       refreshHealth();
     }
-    const sig = `${modeSig}|${v2.speed ?? ''}|${v2.playing ?? ''}`;
+    const sig = `${modeSig}|${v2.speed ?? ''}|${v2.playing ?? ''}|${v2.scenario ?? ''}|${v2.episode ?? ''}|${v2.status ?? ''}`;
     if (v2.tick === lastTick.current) {
       if (sig !== lastControlSig.current) {
         lastControlSig.current = sig;
@@ -65,7 +65,7 @@ export function useTwinState() {
       lastModeSig.current = modeSig;
       refreshHealth();
     }
-    const sig = `${modeSig}|${s.speed ?? ''}|${s.playing ?? ''}`;
+    const sig = `${modeSig}|${s.speed ?? ''}|${s.playing ?? ''}|${s.scenario ?? ''}|${s.episode ?? ''}|${s.status ?? ''}`;
     if (s.tick === lastTick.current) {
       if (sig !== lastControlSig.current) {
         lastControlSig.current = sig;

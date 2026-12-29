@@ -71,7 +71,7 @@ class ReplayService:
                 await self.manager.broadcast(
                     {"type": "state", "data": state},
                     {"type": "state_v2", "data": state_v2},
-                    session_id=self.session_id if self.session_id != "default" else None,
+                    session_id=self.session_id,
                 )
                 if hasattr(self.engine, "record_ws_latency"):
                     self.engine.record_ws_latency((time.perf_counter() - t0) * 1000.0)
@@ -104,7 +104,7 @@ class ReplayService:
         await self.manager.broadcast(
             {"type": "state", "data": state},
             {"type": "state_v2", "data": state_v2},
-            session_id=self.session_id if self.session_id != "default" else None,
+            session_id=self.session_id,
         )
         return self.status()
 
@@ -125,7 +125,7 @@ class ReplayService:
         await self.manager.broadcast(
             {"type": "state", "data": state},
             {"type": "state_v2", "data": state_v2},
-            session_id=self.session_id if self.session_id != "default" else None,
+            session_id=self.session_id,
         )
         if hasattr(self.engine, "record_ws_latency"):
             self.engine.record_ws_latency((time.perf_counter() - last_step_t0) * 1000.0)
@@ -138,5 +138,5 @@ class ReplayService:
         await self.manager.broadcast(
             {"type": "state", "data": cur},
             {"type": "state_v2", "data": cur_v2},
-            session_id=self.session_id if self.session_id != "default" else None,
+            session_id=self.session_id,
         )

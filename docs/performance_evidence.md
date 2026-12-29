@@ -1,6 +1,6 @@
 # Performance & Verification Evidence — TwinForgeAI (`GITACVPS002`)
 
-> **Generated deterministically** by `scripts/generate_submission_docs.py` from current `models/*.json` and `results/*.json` (`manifest generated_at_utc = 2026-12-29T05:12:23.449364+00:00`). Every number maps directly to a tracked JSON or report file in this repository.
+> **Generated deterministically** by `scripts/generate_submission_docs.py` from current `models/*.json` and `results/*.json` (`manifest generated_at_utc = 2026-12-29T08:41:29.278550+00:00`). Every number maps directly to a tracked JSON or report file in this repository.
 
 ## 1. Verification Gate Summary
 
@@ -80,12 +80,12 @@ Mean MAE `0.5767`, Mean Norm. MAE (`% limit_delta`) `2.48%`, Mean Norm. MAE (`x 
 
 ## 4. Challenge A2 — Prognostics & RUL (`results/metrics_a2_prediction.json`)
 
-Runtime forecaster (`RULForecaster` Kalman + GBDT CQR ensemble): mean MAE across 10 fault scenarios = **`2.55 h`**, mean 90% CQR interval coverage = **`92.6%`**.
+Runtime forecaster (`RULForecaster` Kalman + GBDT CQR ensemble): mean MAE across 10 fault scenarios = **`2.55 h`**, mean 90% CQR interval coverage = **`92.3%`**.
 
 | Scenario | Lead Time (h) | RUL MAE (h) | Early MAE (h) | Late MAE (h) | Coverage | Brier | ECE | Missed Rate |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `bearing_wear` | 29.77 | 1.33 | 2.07 | 1.04 | 100.00% | 0.0523 | 0.0945 | 0.0% |
-| `cavitation` | 31.77 | 2.31 | 1.36 | 2.83 | 100.00% | 0.0257 | 0.0943 | 0.0% |
+| `cavitation` | 31.77 | 2.31 | 1.36 | 2.83 | 96.77% | 0.0257 | 0.0943 | 0.0% |
 | `overheating` | 33.77 | 1.98 | 1.78 | 2.11 | 100.00% | 0.0853 | 0.1559 | 0.0% |
 | `seal_leakage` | 27.77 | 1.85 | 1.10 | 2.07 | 100.00% | 0.0143 | 0.0566 | 0.0% |
 | `suction_blockage` | 36.77 | 6.02 | 6.88 | 5.29 | 51.35% | 0.1576 | 0.2030 | 0.0% |
@@ -208,45 +208,47 @@ Savings vs. `fixed_interval`: cost `15.0%` (`1.83 [-1.59, 5.17]` / ep), downtime
 
 | Regime | Healthy FAR [95% CI] | Precision [95% CI] | Recall [95% CI] | Delay (min) [95% CI] | RUL MAE (h) [95% CI] | 90% Coverage [95% CI] | Loc Acc [95% CI] |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `noise_x15` | 100.0% [100.0, 100.0] | 57.5% [56.2, 58.8] | 100.0% [100.0, 100.0] | 0.00 [0.00, 0.00] | 5.30 [4.07, 6.70] | 80.1% [72.4, 87.6] | 85.0% [70.0, 100.0] |
-| `noise_x20` | 100.0% [100.0, 100.0] | 57.1% [56.1, 58.3] | 100.0% [100.0, 100.0] | 0.00 [0.00, 0.00] | 6.10 [4.41, 8.07] | 70.5% [57.4, 83.0] | 75.0% [55.0, 90.0] |
-| `sensor_bias` | 100.0% [100.0, 100.0] | 58.6% [57.3, 59.6] | 100.0% [100.0, 100.0] | 0.00 [0.00, 0.00] | 6.88 [5.38, 8.26] | 68.9% [60.4, 77.6] | 60.0% [40.0, 80.0] |
-| `load_ood_high` | 57.9% [57.4, 58.4] | 67.3% [67.0, 67.7] | 62.9% [62.3, 63.4] | 244.05 [238.05, 250.05] | 13.20 [11.86, 14.78] | 51.8% [50.0, 54.5] | 90.0% [75.0, 100.0] |
-| `severity_ramp` | 100.0% [100.0, 100.0] | 55.5% [55.5, 55.5] | 100.0% [100.0, 100.0] | 0.00 [0.00, 0.00] | 3.81 [2.88, 4.97] | 73.8% [60.5, 85.9] | 90.0% [75.0, 100.0] |
-| `mixed_faults` | 100.0% [100.0, 100.0] | 57.5% [56.3, 58.7] | 100.0% [100.0, 100.0] | 0.00 [0.00, 0.00] | 5.05 [4.08, 5.97] | 65.0% [54.3, 76.0] | 60.0% [40.0, 80.0] |
-| **Overall (120 eps)** | **93.0% [89.9, 95.4]** | **58.9% [58.2, 59.7]** | **93.8% [91.2, 96.3]** | **40.67 [25.88, 57.13]** | **6.00 [5.27, 6.73]** | **70.2% [65.6, 74.7]** | **76.7% [69.2, 84.2]** |
+| `noise_x15` | 100.0% [100.0, 100.0] | 57.4% [56.2, 58.7] | 99.8% [99.4, 100.0] | 0.00 [0.00, 0.00] | 3.90 [3.18, 4.75] | 84.4% [78.7, 89.9] -> 87.9% [82.1, 93.1] (w=13.8h [12.7, 14.9], withh=0.0% [0.0, 0.0]) | 85.0% [70.0, 100.0] |
+| `noise_x20` | 100.0% [100.0, 100.0] | 57.1% [55.9, 58.3] | 99.7% [99.3, 100.0] | 0.00 [0.00, 0.00] | 4.55 [3.35, 5.92] | 72.5% [59.2, 84.8] -> 82.7% [72.3, 91.4] (w=15.0h [13.4, 16.6], withh=0.4% [0.0, 1.2]) | 75.0% [55.0, 90.0] |
+| `sensor_bias` | 100.0% [100.0, 100.0] | 58.6% [57.3, 59.6] | 100.0% [100.0, 100.0] | 0.00 [0.00, 0.00] | 4.01 [3.22, 4.78] | 77.4% [70.1, 84.2] -> 80.3% [71.3, 88.4] (w=12.2h [11.4, 13.1], withh=0.0% [0.0, 0.0]) | 65.0% [45.0, 85.0] |
+| `load_ood_high` | 57.9% [57.4, 58.4] | 67.3% [67.0, 67.7] | 62.9% [62.3, 63.4] | 244.05 [238.05, 250.05] | 14.52 [12.29, 17.17] | 51.8% [50.0, 54.5] -> 51.8% [50.0, 54.5] (w=26.6h [22.8, 31.0], withh=0.0% [0.0, 0.0]) | 90.0% [75.0, 100.0] |
+| `severity_ramp` | 100.0% [100.0, 100.0] | 55.2% [54.9, 55.5] | 99.2% [97.9, 100.0] | 0.00 [0.00, 0.00] | 2.81 [2.27, 3.43] | 71.5% [58.0, 83.2] -> 71.8% [58.2, 84.5] (w=11.4h [10.3, 12.5], withh=0.0% [0.0, 0.0]) | 90.0% [75.0, 100.0] |
+| `mixed_faults` | 100.0% [100.0, 100.0] | 57.5% [56.3, 58.7] | 100.0% [100.0, 100.0] | 0.00 [0.00, 0.00] | 4.54 [3.53, 5.54] | 66.3% [54.4, 77.8] -> 66.2% [55.1, 78.0] (w=11.3h [10.1, 12.6], withh=0.0% [0.0, 0.0]) | 70.0% [50.0, 90.0] |
+| **Overall (120 eps)** | **93.0% [89.9, 95.4]** | **58.9% [58.1, 59.7]** | **93.6% [91.0, 95.9]** | **40.67 [25.88, 57.13]** | **4.75 [4.09, 5.49]** | **72.7% [67.8, 77.2] -> 75.9% [71.5, 80.2] (w=13.8h [12.9, 14.7], withh=0.1% [0.0, 0.2])** | **79.2% [71.7, 86.7]** |
 
 ### 9.2 Shifted-Physics OOD — Healthy-Window Calibrated (`Engine.calibrate`, Disjoint Seeds)
 
 | Regime | Healthy FAR [95% CI] | Precision [95% CI] | Recall [95% CI] | Delay (min) [95% CI] | RUL MAE (h) [95% CI] | 90% Coverage [95% CI] | Loc Acc [95% CI] |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `noise_x15` | 0.0% [0.0, 0.0] | 98.3% [97.5, 99.0] | 96.0% [92.4, 98.9] | 16.90 [4.04, 35.10] | 2.55 [2.24, 2.87] | 92.2% [84.2, 97.8] | 95.0% [85.0, 100.0] |
-| `noise_x20` | 0.0% [0.0, 0.0] | 99.2% [98.7, 99.7] | 94.1% [90.4, 96.9] | 54.35 [30.00, 81.21] | 2.62 [2.20, 3.07] | 89.1% [77.2, 97.0] | 80.0% [60.0, 95.0] |
-| `sensor_bias` | 0.0% [0.0, 0.0] | 96.9% [96.1, 97.7] | 97.9% [95.8, 99.6] | 12.25 [0.00, 30.01] | 2.49 [2.11, 2.95] | 90.8% [84.0, 96.5] | 90.0% [75.0, 100.0] |
-| `load_ood_high` | 0.0% [0.0, 0.0] | 100.0% [100.0, 100.0] | 62.9% [62.3, 63.4] | 244.05 [238.05, 250.05] | N/A | N/A | 100.0% [100.0, 100.0] |
-| `severity_ramp` | 0.0% [0.0, 0.0] | 96.0% [95.0, 96.9] | 97.4% [94.8, 99.6] | 15.90 [0.00, 36.10] | 2.90 [2.57, 3.32] | 77.8% [66.6, 87.8] | 95.0% [85.0, 100.0] |
-| `mixed_faults` | 0.0% [0.0, 0.0] | 94.1% [93.0, 95.1] | 100.0% [100.0, 100.0] | 0.00 [0.00, 0.00] | 5.91 [4.40, 7.46] | 58.2% [44.4, 72.9] | 55.0% [30.0, 75.0] |
-| **Overall (120 eps)** | **0.0% [0.0, 0.0]** | **97.4% [96.9, 97.9]** | **91.4% [88.8, 93.7]** | **57.24 [42.05, 73.94]** | **3.29 [2.89, 3.73]** | **81.6% [76.1, 86.4]** | **85.8% [79.2, 91.7]** |
+| `noise_x15` | 0.0% [0.0, 0.0] | 99.5% [99.0, 99.9] | 91.3% [86.9, 94.8] | 194.30 [116.57, 282.37] | 2.43 [2.12, 2.77] | 92.2% [85.2, 97.7] -> 93.7% [88.1, 98.1] (w=13.9h [12.5, 15.4], withh=0.0% [0.0, 0.0]) | 95.0% [85.0, 100.0] |
+| `noise_x20` | 0.0% [0.0, 0.0] | 100.0% [100.0, 100.0] | 87.9% [83.2, 91.9] | 236.10 [164.52, 315.60] | 2.37 [1.94, 2.82] | 89.0% [76.6, 96.8] -> 91.5% [81.6, 98.5] (w=14.7h [13.3, 16.2], withh=0.3% [0.0, 0.9]) | 80.0% [60.0, 95.0] |
+| `sensor_bias` | 0.0% [0.0, 0.0] | 99.0% [98.4, 99.5] | 96.0% [93.3, 98.2] | 83.75 [29.18, 139.60] | 2.43 [2.04, 2.89] | 90.8% [84.7, 96.5] -> 90.3% [83.4, 96.3] (w=13.6h [12.5, 14.8], withh=0.4% [0.0, 1.1]) | 90.0% [75.0, 100.0] |
+| `load_ood_high` | 0.0% [0.0, 0.0] | 100.0% [100.0, 100.0] | 62.9% [62.3, 63.4] | 244.05 [238.05, 250.05] | N/A | N/A -> N/A (w=N/A, withh=0.0% [0.0, 0.0]) | 100.0% [100.0, 100.0] |
+| `severity_ramp` | 0.0% [0.0, 0.0] | 98.8% [97.9, 99.5] | 95.2% [91.7, 98.0] | 86.30 [28.59, 159.21] | 2.57 [2.23, 2.99] | 77.8% [66.8, 87.4] -> 75.6% [64.3, 85.3] (w=11.9h [10.9, 12.8], withh=0.0% [0.0, 0.0]) | 95.0% [85.0, 100.0] |
+| `mixed_faults` | 0.0% [0.0, 0.0] | 96.9% [96.1, 97.7] | 99.8% [99.5, 100.0] | 6.30 [0.30, 13.15] | 5.86 [4.33, 7.43] | 58.2% [43.8, 72.4] -> 58.9% [45.1, 73.4] (w=11.9h [10.7, 13.4], withh=0.0% [0.0, 0.0]) | 55.0% [30.0, 75.0] |
+| **Overall (120 eps)** | **0.0% [0.0, 0.0]** | **99.0% [98.7, 99.3]** | **88.8% [86.1, 91.2]** | **141.80 [115.18, 168.76]** | **3.13 [2.73, 3.58]** | **81.6% [76.4, 86.5] -> 82.0% [76.9, 86.6] (w=13.2h [12.6, 13.9], withh=0.1% [0.0, 0.3])** | **85.8% [79.2, 91.7]** |
 
 ### 9.3 Calibration Guard Under Fault / Sensor Contamination
 
 | Condition in Calibration Window | Guard Refused? | Reason / Explanation | Forced FAR | Forced Prec | Forced Rec |
 | --- | --- | --- | ---: | ---: | ---: |
-| `active_fault_bearing_wear` | YES | Calibration refused: non-stationary or faulty calibration window (vibration shifted 1.58σ across window; bearing_temp shifted 1.59σ across window; drift on vibration (trend_z=25.59); drift on bearing_temp (trend_z=23.74)). | 100.0% | 47.1% | 51.7% |
-| `sensor_drift_bearing_temp` | YES | Calibration refused: non-stationary or faulty calibration window (bearing_temp shifted 1.59σ across window; drift on bearing_temp (trend_z=21.87)). | 40.6% | 74.1% | 56.1% |
-| `sensor_stuck_vibration` | YES | Calibration refused: sensor quality problems detected in vibration ({'stuck': 1593}). | 0.0% | 98.0% | 100.0% |
-| `sensor_dropout_flow_rate` | YES | Calibration refused: sensor quality problems detected in flow_rate ({'missing': 1000}). | 0.0% | 98.0% | 100.0% |
-| `static_sensor_bias_ood` | NO | Accepted stationary window | 0.0% | 95.5% | 100.0% |
-| `insufficient_load_span` | NO | Accepted stationary window | 60.4% | 75.9% | 100.0% |
+| `active_fault_bearing_wear` | YES | Calibration refused: non-stationary or faulty calibration window (vibration shifted 0.88σ across window; bearing_temp shifted 0.89σ across window; drift on vibration (trend_z=31.68); drift on bearing_temp (trend_z=28.28)). | 0.0% | N/A | 0.0% |
+| `sensor_drift_bearing_temp` | YES | Calibration refused: non-stationary or faulty calibration window (bearing_temp shifted 0.90σ across window; drift on bearing_temp (trend_z=25.86)). | 0.0% | N/A | 0.0% |
+| `sensor_stuck_vibration` | YES | Calibration refused: sensor quality problems detected in vibration ({'stuck': 1593}). | 0.0% | 98.9% | 98.8% |
+| `sensor_dropout_flow_rate` | YES | Calibration refused: sensor quality problems detected in flow_rate ({'missing': 1000}). | 0.0% | 98.9% | 98.8% |
+| `static_sensor_bias_ood` | NO | Accepted stationary window | 0.0% | 97.7% | 100.0% |
+| `insufficient_load_span` | NO | Accepted stationary window | 20.8% | 84.4% | 100.0% |
 
 ### 9.4 Public Run-to-Failure Coverage — NASA IMS Bearing Set 2 (`results/metrics_public_bearing.json`)
 
 - **Dataset**: NASA IMS Bearing Run-to-Failure (Set 2, Bearing 1) (`982` snapshots, `10 min` interval, `163.5 h`, **zero retraining**)
-- **Earliest Twin Warning**: `2004-02-16 14:22:39` (**`63.67 h`** before failure; `actionable = True`)
-- **Overall RUL MAE [95% CI]** (`n = 35`): **`12.36 h [8.79, 16.03]`**
-- **Late-Horizon (`<= 24 h`) RUL MAE [95% CI]** (`n = 18`): **`7.27 h [4.39, 10.36]`**
-- **90% CQR Interval Coverage [95% CI]**: **`62.9% [45.7, 77.1]`**
-- **Scope Note**: NASA IMS Set 2 logs 10-minute vibration snapshots on a constant-load (6,000 lbs, 2,000 rpm) shaft bearing rig and lacks temperature, pressure, flow, and current sensors; unobserved channels remain missing ('reduced' quality) and stationary context uses minimal micro-jitter (0.002 pu / 0.02 °C) to satisfy continuous context checks. Without retraining on 164-hour industrial trajectories, CQR uncertainty bounds calibrated on shorter 72h synthetic pumps undercover long-horizon (>24h) true RUL early in wear while tightening in the final 24h.
+- **Earliest Twin Warning**: `2004-02-16 13:22:39` (**`64.67 h`** before failure; `actionable = True`)
+- **Overall RUL MAE [95% CI]** (`n = 9`): **`7.74 h [3.05, 12.92]`**
+- **Late-Horizon (`<= 24 h`) RUL MAE [95% CI]** (`n = 8`): **`5.56 h [2.51, 9.03]`**
+- **90% Interval Coverage Before -> After [95% CI]**: **`62.9% [45.7, 80.0]`** -> **`94.4% [83.3, 100.0]`**
+- **Bounded Interval Width Before -> After**: **`23.21 h [18.29, 28.45]`** -> **`17.64 h [13.26, 20.89]`**
+- **Withheld Share (`RUL not reliable`)**: **`0.0%`** -> **`48.6%`** (`17/35`) | **Lower-Bound / Trend Share**: **`25.7%`** (`9 LB / 0 trend`)
+- **Scope Note**: NASA IMS Set 2 logs 10-minute vibration snapshots on a constant-load (6,000 lbs, 2,000 rpm) shaft bearing rig and lacks temperature, pressure, flow, and current sensors; unobserved channels remain missing ('reduced' quality). Without retraining on 164-hour trajectories, the out-of-envelope score detects missing channels, oscillatory jumps, and long horizons (>40h): long-horizon points emit conservative lower bounds or trend rates, moderately elevated OOD steps widen intervals via the validation rule, and severe multi-axis OOD jumps withhold RUL as 'RUL not reliable'.
 
 ### 9.5 Synthetic Data & Assumed What-If Laws
 

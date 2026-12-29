@@ -314,6 +314,45 @@ class TestSessionsAuthWal(unittest.TestCase):
 
             asyncio.run(_check())
 
+    def test_default_session_ticks_do_not_leak_into_isolated_ws_session(self) -> None:
+        settings = Settings(
+            engine="twinforge",
+            db_path=":memory:",
+            autostart=True,
+            tick_seconds=0.05,
+            operator_token="op-tok",
+        )
+        app = create_app(settings)
+
+        async def _check() -> None:
+            async with app.router.lifespan_context(app):
+                ws_iso = _SessionFakeWS(app, "browser_iso")
+                await app.state.sessions.get_or_create("browser_iso")
+                await app.state.manager.connect(ws_iso, version="2", session_id="browser_iso")
+
+                st, _, _ = await _run_asgi(
+                    app,
+                    "POST",
+                    "/api/scenarios/inject",
+                    {"scenario": "cavitation"},
+                    headers={"Authorization": "Bearer op-tok", "X-Session-Id": "browser_iso"},
+                )
+                self.assertEqual(st, 200)
+
+                # Ignore any pre-inject startup ticks from browser_iso itself; verify no subsequent
+                # default-session normal_operation ticks leak into browser_iso's WebSocket stream.
+                ws_iso.sent.clear()
+                await asyncio.sleep(0.35)
+                scenarios_seen = [
+                    msg["data"]["scenario"]
+                    for msg in ws_iso.sent
+                    if msg.get("type") == "state_v2"
+                ]
+                self.assertGreaterEqual(len(scenarios_seen), 1)
+                self.assertEqual(set(scenarios_seen), {"cavitation"})
+
+        asyncio.run(_check())
+
 
 if __name__ == "__main__":
     unittest.main()

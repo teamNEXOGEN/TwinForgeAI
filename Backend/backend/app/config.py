@@ -135,6 +135,13 @@ def load_settings(path: str | os.PathLike | None = None, env: dict[str, str] | N
                     data[f"{r_clean}_token"] = t_v.strip()
 
     settings = Settings(**data)
+    if settings.cors_origins:
+        cleaned_origins = [
+            o.strip().rstrip("/") if o.strip() != "*" else "*"
+            for o in settings.cors_origins
+            if o.strip()
+        ]
+        settings = settings.model_copy(update={"cors_origins": cleaned_origins})
     if settings.lan_host:
         lan = settings.lan_host.strip().rstrip("/")
         origins = list(settings.cors_origins)

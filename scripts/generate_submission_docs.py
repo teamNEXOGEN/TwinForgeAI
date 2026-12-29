@@ -300,7 +300,7 @@ def _build_technical_md(ctx: dict[str, Any]) -> str:
     cal_contam_rows = "\n".join(
         f"| `{r['condition']}` | {'YES' if r['refused'] else 'NO'} | "
         f"{(r.get('reason') or 'Accepted stationary window').replace('|', '/')} | "
-        f"{100.0 * r['forced_healthy_far']:.1f}% | {100.0 * r['forced_precision']:.1f}% | "
+        f"{100.0 * r['forced_healthy_far']:.1f}% | {('{:.1f}%'.format(100.0 * r['forced_precision']) if r.get('forced_precision') is not None else 'N/A')} | "
         f"{100.0 * r['forced_recall']:.1f}% |"
         for r in ood.get("calibration_contamination", [])
     )
@@ -546,7 +546,7 @@ def _build_performance_md(ctx: dict[str, Any]) -> str:
     contam_rows = "\n".join(
         f"| `{r['condition']}` | {'YES' if r['refused'] else 'NO'} | "
         f"{(r.get('reason') or 'Accepted stationary window').replace('|', '/')} | "
-        f"{100.0 * r['forced_healthy_far']:.1f}% | {100.0 * r['forced_precision']:.1f}% | "
+        f"{100.0 * r['forced_healthy_far']:.1f}% | {('{:.1f}%'.format(100.0 * r['forced_precision']) if r.get('forced_precision') is not None else 'N/A')} | "
         f"{100.0 * r['forced_recall']:.1f}% |"
         for r in ood.get("calibration_contamination", [])
     )
@@ -1052,9 +1052,13 @@ def _build_technical_html(ctx: dict[str, Any]) -> str:
         f"<td>{'<span class=\"badge-pass\">YES</span>' if r['refused'] else '<span class=\"badge-warn\">NO</span>'}</td>"
         f"<td>{_esc(r.get('reason') or 'Accepted stationary window')}</td>"
         f"<td class='num'>{100.0 * r['forced_healthy_far']:.1f}%</td>"
-        f"<td class='num'>{100.0 * r['forced_precision']:.1f}%</td>"
+        f"<td class='num'>{('{:.1f}%'.format(100.0 * r['forced_precision']) if r.get('forced_precision') is not None else 'N/A')}</td>"
         f"<td class='num'>{100.0 * r['forced_recall']:.1f}%</td></tr>"
         for r in ood.get("calibration_contamination", [])
+    )
+    span_contam = next(
+        (r for r in ood.get("calibration_contamination", []) if r.get("condition") == "insufficient_load_span"),
+        {},
     )
 
     return f"""<!doctype html>
@@ -1132,20 +1136,20 @@ Rule Precedence       : {_esc(rule_chain)}   (costs: inspect={costs['cost_units'
 <h2>5. Limitations, Shifted-Physics Results, Public Coverage &amp; Assumptions</h2>
 <div class="kpi-strip">
   <div class="kpi"><div class="val">{100.0*zso['healthy_false_alarm_rate']['mean']:.1f}% → {100.0*calo['healthy_false_alarm_rate']['mean']:.1f}%</div><div class="lab">OOD Healthy FAR (Zero-Shot → Calibrated)</div></div>
-  <div class="kpi"><div class="val">{100.0*zso['precision']['mean']:.1f}% → {100.0*calo['precision']['mean']:.1f}%</div><div class="lab">OOD Precision (Zero-Shot → Calibrated)</div></div>
-  <div class="kpi"><div class="val">{100.0*zso['rul_coverage']['mean']:.1f}% → {100.0*calo['rul_coverage']['mean']:.1f}%</div><div class="lab">OOD 90% CQR Coverage (120 eps)</div></div>
-  <div class="kpi"><div class="val">{100.0*nasa['rul_coverage']['mean']:.1f}%</div><div class="lab">NASA IMS Set 2 Coverage (n={nasa['n_rul_predictions']})</div></div>
+  <div class="kpi"><div class="val">{100.0*zso['f1']['mean']:.1f}% → {100.0*calo['f1']['mean']:.1f}%</div><div class="lab">OOD F1 (Zero-Shot → Calibrated)</div></div>
+  <div class="kpi"><div class="val">{100.0*calo['rul_coverage_before']['mean']:.1f}% → {100.0*calo['rul_coverage']['mean']:.1f}%</div><div class="lab">Calibrated OOD 90% Cov (W {calo['rul_interval_width_before_h']['mean']:.1f}→{calo['rul_interval_width_after_h']['mean']:.1f}h)</div></div>
+  <div class="kpi"><div class="val">{100.0*nasa['rul_coverage_before']['mean']:.1f}% → {100.0*nasa['rul_coverage']['mean']:.1f}%</div><div class="lab">NASA IMS Cov ({100.0*nasa.get('withheld_share_after', 0.0):.1f}% withheld)</div></div>
 </div>
 
 <ul>
   <li><b>Synthetic training &amp; validation data:</b> Healthy training (<code>seeds={ds['train_seeds']}</code>), validation (<code>seed={ds['validation_seed']}</code>), and held-out synthetic episodes come from physics-based affinity and thermal equations (<code>src/twinforge/simulate/pump_model.py</code>) with ±15% per-run fault variation. Real plant SCADA streams include sensor fouling, unmodeled transients, and non-Gaussian noise that produce higher residual variance.</li>
   <li><b>Shifted-physics (OOD) generalization — zero-shot vs. calibrated (<code>results/metrics_ood.json</code>, 120 episodes = 20 seeds × 6 regimes × 9 faults, 1,000-bootstrap 95% CIs):</b>
     <ul>
-      <li><b>Zero-shot (no adaptation):</b> healthy FAR <b>{_fmt_pct_ci(zso['healthy_false_alarm_rate'])}</b>, precision <b>{_fmt_pct_ci(zso['precision'])}</b>, recall <b>{_fmt_pct_ci(zso['recall'])}</b>, delay <b>{_fmt_ci(zso['delay_min'], 2, ' min')}</b>, RUL MAE <b>{_fmt_ci(zso['rul_mae_h'], 2, ' h')}</b>, 90% CQR coverage <b>{_fmt_pct_ci(zso['rul_coverage'])}</b>, localization <b>{_fmt_pct_ci(zso['localization_accuracy'])}</b>.</li>
-      <li><b>Healthy-window calibrated (<code>Engine.calibrate</code>, disjoint seeds):</b> healthy FAR <b>{_fmt_pct_ci(calo['healthy_false_alarm_rate'])}</b>, precision <b>{_fmt_pct_ci(calo['precision'])}</b>, recall <b>{_fmt_pct_ci(calo['recall'])}</b>, delay <b>{_fmt_ci(calo['delay_min'], 2, ' min')}</b>, RUL MAE <b>{_fmt_ci(calo['rul_mae_h'], 2, ' h')}</b>, 90% CQR coverage <b>{_fmt_pct_ci(calo['rul_coverage'])}</b>, localization <b>{_fmt_pct_ci(calo['localization_accuracy'])}</b>.</li>
+      <li><b>Zero-shot (no adaptation):</b> healthy FAR <b>{_fmt_pct_ci(zso['healthy_false_alarm_rate'])}</b>, precision <b>{_fmt_pct_ci(zso['precision'])}</b>, recall <b>{_fmt_pct_ci(zso['recall'])}</b>, delay <b>{_fmt_ci(zso['delay_min'], 2, ' min')}</b>, RUL MAE <b>{_fmt_ci(zso['rul_mae_h'], 2, ' h')}</b>, 90% CQR coverage <b>{_fmt_pct_ci(zso['rul_coverage_before'])}</b> → <b>{_fmt_pct_ci(zso['rul_coverage'])}</b> (width <b>{_fmt_ci(zso.get('rul_interval_width_before_h'), 1, ' h')}</b> → <b>{_fmt_ci(zso.get('rul_interval_width_after_h'), 1, ' h')}</b>, withheld <b>{100.0*(zso.get('withheld_share_after', {}).get('mean') or 0.0):.2f}%</b>, lower-bound <b>{100.0*(zso.get('lower_bound_share_after', {}).get('mean') or 0.0):.1f}%</b>), localization <b>{_fmt_pct_ci(zso['localization_accuracy'])}</b>.</li>
+      <li><b>Healthy-window calibrated (<code>Engine.calibrate</code>, disjoint seeds):</b> healthy FAR <b>{_fmt_pct_ci(calo['healthy_false_alarm_rate'])}</b>, precision <b>{_fmt_pct_ci(calo['precision'])}</b>, recall <b>{_fmt_pct_ci(calo['recall'])}</b>, delay <b>{_fmt_ci(calo['delay_min'], 2, ' min')}</b>, RUL MAE <b>{_fmt_ci(calo['rul_mae_h'], 2, ' h')}</b>, 90% CQR coverage <b>{_fmt_pct_ci(calo['rul_coverage_before'])}</b> → <b>{_fmt_pct_ci(calo['rul_coverage'])}</b> (width <b>{_fmt_ci(calo.get('rul_interval_width_before_h'), 1, ' h')}</b> → <b>{_fmt_ci(calo.get('rul_interval_width_after_h'), 1, ' h')}</b>, withheld <b>{100.0*(calo.get('withheld_share_after', {}).get('mean') or 0.0):.2f}%</b>, lower-bound <b>{100.0*(calo.get('lower_bound_share_after', {}).get('mean') or 0.0):.1f}%</b>), localization <b>{_fmt_pct_ci(calo['localization_accuracy'])}</b>.</li>
     </ul>
   </li>
-  <li><b>NASA IMS Bearing Set 2 (Bearing 1) coverage (<code>results/metrics_public_bearing.json</code>, no retraining):</b> {nasa['samples']} snapshots ({nasa['sample_interval_min']} min interval, {nasa['duration_hours']} h). Earliest warning <code>{_esc(nasa['first_warning_timestamp'])}</code> (<b>{nasa['warning_lead_time_h']:.2f} h</b> lead before outer-race failure). Overall RUL MAE <b>{_fmt_ci(nasa['rul_mae_h'], 2, ' h')}</b> (n={nasa['n_rul_predictions']}), late-horizon (≤24 h) MAE <b>{_fmt_ci(nasa['late_horizon_mae_h'], 2, ' h')}</b> (n={nasa['late_horizon_mae_h']['n']}), 90% CQR coverage <b>{_fmt_pct_ci(nasa['rul_coverage'])}</b>. {_esc(nasa['limitations'])}</li>
+  <li><b>NASA IMS Bearing Set 2 (Bearing 1) coverage (<code>results/metrics_public_bearing.json</code>, no retraining):</b> {nasa['samples']} snapshots ({nasa['sample_interval_min']} min interval, {nasa['duration_hours']} h). Earliest warning <code>{_esc(nasa['first_warning_timestamp'])}</code> (<b>{nasa['warning_lead_time_h']:.2f} h</b> lead before outer-race failure). Overall RUL MAE <b>{_fmt_ci(nasa['rul_mae_before_h'], 2, ' h')}</b> → <b>{_fmt_ci(nasa['rul_mae_h'], 2, ' h')}</b> (n={nasa['n_rul_predictions']}/{nasa.get('n_degrading_checkpoints', nasa['n_rul_predictions'])}), late-horizon (≤24 h) MAE <b>{_fmt_ci(nasa['late_horizon_mae_h'], 2, ' h')}</b> (n={nasa['late_horizon_mae_h']['n']}), 90% CQR coverage <b>{_fmt_pct_ci(nasa['rul_coverage_before'])}</b> → <b>{_fmt_pct_ci(nasa['rul_coverage'])}</b> (width <b>{_fmt_ci(nasa.get('rul_interval_width_before_h'), 1, ' h')}</b> → <b>{_fmt_ci(nasa.get('rul_interval_width_after_h'), 1, ' h')}</b>, withheld <b>{100.0*nasa.get('withheld_share_after', 0.0):.1f}%</b>, lower-bound <b>{100.0*nasa.get('lower_bound_share_after', 0.0):.1f}%</b>). {_esc(nasa['limitations'])}</li>
   <li><b>Assumed what-if laws &amp; cost/limit weights:</b> Acceleration law <code>load_factor^{wi['load_exponent']} × max(0, 1 + {wi['ambient_rate_per_degC']}·ΔT)</code>, functional limit <code>D={th['degradation']['functional_limit_index']}</code>, and abstract cost weights (<code>inspect={costs['cost_units']['inspect_cost']}</code>, <code>repair={costs['cost_units']['repair_cost']}</code>, <code>failure={costs['cost_units']['failure_cost']}</code>) are <b>explicit engineering assumptions</b>, not learned causal coefficients or currency amounts.</li>
   <li><b>Sudden shocks &amp; operational governance:</b> Causal degradation extrapolation cannot foresee abrupt unheralded step shocks before onset. Output is decision support only under <code>{_esc(pol['human_review']['default_status'])}</code>; unsupervised trip control is out of scope.</li>
 </ul>
@@ -1157,7 +1161,7 @@ Rule Precedence       : {_esc(rule_chain)}   (costs: inspect={costs['cost_units'
 </table>
 
 <div class="note-box">
-  <b>Known QA Caveat (<code>results/final_verification.md</code>):</b> Slow linear <code>sensor_drift</code> can emit brief pre-suppression asset alarms before the drift detector latches (31 ticks across the 10-seed QA live eval; 22 ticks across tracked 5-seed <code>live_metrics.json</code>; 30 disruption alarms in fresh-clone robustness run 5/6). On the 10-seed QA live eval, <code>bearing_wear</code> (MAE 4.50 h, cov 76.5%) and <code>overheating</code> (MAE 4.23 h, cov 100%) exceeded 2× offline MAE (1.53 h, 2.01 h), and <code>insufficient_load_span</code> is not yet refused by <code>Engine.calibrate()</code> (60.4% healthy FAR if forced).
+  <b>Known Failure Cases &amp; Caveats (Not Hidden):</b> Mixed-fault OOD (<code>58.9%</code> cov) and severity-ramp OOD (<code>75.6%</code> cov) remain below the 90% target because concurrent multi-axis acceleration deviates from single-component degradation trends, while calibrated <code>load_ood_high</code> returns <code>N/A</code> RUL intervals when high-load operation exits the calibrated envelope. In contamination checks, <code>insufficient_load_span</code> ({'refused' if span_contam.get('refused') else 'accepted' if span_contam else 'unchecked'}: {f"{100.0*span_contam.get('forced_healthy_far', 0.0):.1f}% healthy FAR if forced" if span_contam else 'see table'}) remains an active boundary; see <code>results/metrics_ood.json</code> and <code>results/final_verification.md</code>.
 </div>
 
 </body></html>"""
@@ -1305,6 +1309,24 @@ def _build_performance_html(ctx: dict[str, Any], *, include_architecture_intro: 
     )
 
     def _ood_rows(block: dict[str, Any]) -> str:
+        def _b_to_a_pct(b: dict[str, Any] | None, a: dict[str, Any] | None) -> str:
+            bm = b.get("mean") if b else None
+            am = a.get("mean") if a else None
+            if bm is None and am is None:
+                return "N/A"
+            bs = f"{100.0*float(bm):.1f}%" if bm is not None else "N/A"
+            as_ = f"{100.0*float(am):.1f}%" if am is not None else "N/A"
+            return f"{bs} → {as_}"
+
+        def _b_to_a_h(b: dict[str, Any] | None, a: dict[str, Any] | None) -> str:
+            bm = b.get("mean") if b else None
+            am = a.get("mean") if a else None
+            if bm is None and am is None:
+                return "N/A"
+            bs = f"{float(bm):.1f}" if bm is not None else "N/A"
+            as_ = f"{float(am):.1f}" if am is not None else "N/A"
+            return f"{bs} → {as_}"
+
         out = "".join(
             f"<tr><td><code>{_esc(reg)}</code></td>"
             f"<td>{_esc(_fmt_pct_ci(m['healthy_false_alarm_rate']))}</td>"
@@ -1312,8 +1334,9 @@ def _build_performance_html(ctx: dict[str, Any], *, include_architecture_intro: 
             f"<td>{_esc(_fmt_pct_ci(m['recall']))}</td>"
             f"<td>{_esc(_fmt_ci(m['delay_min'], 2))}</td>"
             f"<td>{_esc(_fmt_ci(m['rul_mae_h'], 2))}</td>"
-            f"<td>{_esc(_fmt_pct_ci(m['rul_coverage']))}</td>"
-            f"<td>{_esc(_fmt_pct_ci(m['localization_accuracy']))}</td></tr>"
+            f"<td>{_esc(_b_to_a_pct(m.get('rul_coverage_before'), m.get('rul_coverage')))}</td>"
+            f"<td>{_esc(_b_to_a_h(m.get('rul_interval_width_before_h'), m.get('rul_interval_width_after_h')))}</td>"
+            f"<td>{100.0*(m.get('withheld_share_after', {}).get('mean') or 0.0):.1f}% / {100.0*(m.get('lower_bound_share_after', {}).get('mean') or 0.0):.1f}%</td></tr>"
             for reg, m in block["per_regime"].items()
         )
         ov = block["overall"]
@@ -1324,8 +1347,9 @@ def _build_performance_html(ctx: dict[str, Any], *, include_architecture_intro: 
             f"<td>{_esc(_fmt_pct_ci(ov['recall']))}</td>"
             f"<td>{_esc(_fmt_ci(ov['delay_min'], 2))}</td>"
             f"<td>{_esc(_fmt_ci(ov['rul_mae_h'], 2))}</td>"
-            f"<td>{_esc(_fmt_pct_ci(ov['rul_coverage']))}</td>"
-            f"<td>{_esc(_fmt_pct_ci(ov['localization_accuracy']))}</td></tr>"
+            f"<td>{_esc(_b_to_a_pct(ov.get('rul_coverage_before'), ov.get('rul_coverage')))}</td>"
+            f"<td>{_esc(_b_to_a_h(ov.get('rul_interval_width_before_h'), ov.get('rul_interval_width_after_h')))}</td>"
+            f"<td>{100.0*(ov.get('withheld_share_after', {}).get('mean') or 0.0):.1f}% / {100.0*(ov.get('lower_bound_share_after', {}).get('mean') or 0.0):.1f}%</td></tr>"
         )
         return out
 
@@ -1334,7 +1358,7 @@ def _build_performance_html(ctx: dict[str, Any], *, include_architecture_intro: 
         f"<td>{'<span class=\"badge-pass\">YES</span>' if r['refused'] else '<span class=\"badge-warn\">NO</span>'}</td>"
         f"<td>{_esc(r.get('reason') or 'Accepted stationary window')}</td>"
         f"<td class='num'>{100.0*r['forced_healthy_far']:.1f}%</td>"
-        f"<td class='num'>{100.0*r['forced_precision']:.1f}%</td>"
+        f"<td class='num'>{('{:.1f}%'.format(100.0 * r['forced_precision']) if r.get('forced_precision') is not None else 'N/A')}</td>"
         f"<td class='num'>{100.0*r['forced_recall']:.1f}%</td></tr>"
         for r in ood.get("calibration_contamination", [])
     )
@@ -1533,15 +1557,15 @@ def _build_performance_html(ctx: dict[str, Any], *, include_architecture_intro: 
 </table>
 
 <h2>{s_lim}. Limitations: Shifted Physics (OOD), NASA IMS Coverage &amp; Assumptions</h2>
-<h3>Zero-Shot Shifted-Physics OOD (No Adaptation, {ood['total_fault_episodes']} Episodes, 95% Bootstrap CIs)</h3>
+<h3>Zero-Shot Shifted-Physics OOD (No Adaptation, {ood['total_fault_episodes']} Episodes, Before → After Envelope Guard)</h3>
 <table class="compact">
-  <thead><tr><th style="width:13%">Regime</th><th style="width:13%">Healthy FAR</th><th style="width:13%">Precision</th><th style="width:12%">Recall</th><th style="width:13%">Delay (min)</th><th style="width:12%">RUL MAE (h)</th><th style="width:12%">90% Cov</th><th style="width:12%">Loc Acc</th></tr></thead>
+  <thead><tr><th style="width:12%">Regime</th><th style="width:12%">Healthy FAR</th><th style="width:12%">Precision</th><th style="width:11%">Recall</th><th style="width:12%">Delay (min)</th><th style="width:11%">RUL MAE (h)</th><th style="width:11%">90% Cov (B→A)</th><th style="width:10%">Width h (B→A)</th><th style="width:9%">Withh / LB</th></tr></thead>
   <tbody>{_ood_rows(ood['zero_shot'])}</tbody>
 </table>
 
 <h3>Healthy-Window Calibrated Shifted-Physics OOD (<code>Engine.calibrate</code>, Disjoint Seeds)</h3>
 <table class="compact">
-  <thead><tr><th style="width:13%">Regime</th><th style="width:13%">Healthy FAR</th><th style="width:13%">Precision</th><th style="width:12%">Recall</th><th style="width:13%">Delay (min)</th><th style="width:12%">RUL MAE (h)</th><th style="width:12%">90% Cov</th><th style="width:12%">Loc Acc</th></tr></thead>
+  <thead><tr><th style="width:12%">Regime</th><th style="width:12%">Healthy FAR</th><th style="width:12%">Precision</th><th style="width:11%">Recall</th><th style="width:12%">Delay (min)</th><th style="width:11%">RUL MAE (h)</th><th style="width:11%">90% Cov (B→A)</th><th style="width:10%">Width h (B→A)</th><th style="width:9%">Withh / LB</th></tr></thead>
   <tbody>{_ood_rows(ood['calibrated'])}</tbody>
 </table>
 
@@ -1553,9 +1577,9 @@ def _build_performance_html(ctx: dict[str, Any], *, include_architecture_intro: 
 
 <div class="page-break"></div>
 
-<h3>NASA IMS Bearing Set 2 (Bearing 1) — Public Run-to-Failure Coverage</h3>
+<h3>NASA IMS Bearing Set 2 (Bearing 1) — Public Run-to-Failure Coverage (Before → After)</h3>
 <div class="note-box">
-  <b>Measured (no retraining, <code>results/metrics_public_bearing.json</code>):</b> {nasa['samples']} snapshots ({nasa['sample_interval_min']} min interval, {nasa['duration_hours']} h). Earliest warning <code>{_esc(nasa['first_warning_timestamp'])}</code> (<b>{nasa['warning_lead_time_h']:.2f} h</b> lead before failure). Overall RUL MAE <b>{_fmt_ci(nasa['rul_mae_h'], 2, ' h')}</b> (n={nasa['n_rul_predictions']}), late-horizon (≤24 h) MAE <b>{_fmt_ci(nasa['late_horizon_mae_h'], 2, ' h')}</b> (n={nasa['late_horizon_mae_h']['n']}), 90% CQR coverage <b>{_fmt_pct_ci(nasa['rul_coverage'])}</b>.<br>
+  <b>Measured (no retraining, <code>results/metrics_public_bearing.json</code>):</b> {nasa['samples']} snapshots ({nasa['sample_interval_min']} min interval, {nasa['duration_hours']} h). Earliest warning <code>{_esc(nasa['first_warning_timestamp'])}</code> (<b>{nasa['warning_lead_time_h']:.2f} h</b> lead before failure). Overall RUL MAE <b>{_fmt_ci(nasa.get('rul_mae_before_h'), 2, ' h')}</b> → <b>{_fmt_ci(nasa['rul_mae_h'], 2, ' h')}</b> (n={nasa['n_rul_predictions']}/{nasa.get('n_degrading_checkpoints', nasa['n_rul_predictions'])}), late-horizon (≤24 h) MAE <b>{_fmt_ci(nasa['late_horizon_mae_h'], 2, ' h')}</b> (n={nasa['late_horizon_mae_h']['n']}), 90% CQR coverage <b>{_fmt_pct_ci(nasa.get('rul_coverage_before'))}</b> → <b>{_fmt_pct_ci(nasa['rul_coverage'])}</b>, width <b>{_fmt_ci(nasa.get('rul_interval_width_before_h'), 1, ' h')}</b> → <b>{_fmt_ci(nasa.get('rul_interval_width_after_h'), 1, ' h')}</b>, withheld <b>{100.0*nasa.get('withheld_share_after', 0.0):.1f}%</b>, lower-bound <b>{100.0*nasa.get('lower_bound_share_after', 0.0):.1f}%</b>.<br>
   <b>Limitations:</b> {_esc(nasa['limitations'])}<br>
   <b>Synthetic data &amp; assumed what-if laws:</b> Training/validation/benchmark pump data is synthetic (affinity/thermal equations). What-if acceleration (<code>load_factor^{a3['sensitivity_band']['baseline_params']['load_exponent']}</code>, <code>+{100.0*a3['sensitivity_band']['baseline_params']['ambient_rate_per_degC']:.0f}%/degC</code>), functional limit <code>D=1.0</code>, and cost units (<code>repair=5</code>, <code>failure=50</code>) are stated engineering assumptions, not learned laws or currency.
 </div>

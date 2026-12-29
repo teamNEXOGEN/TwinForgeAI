@@ -1,10 +1,20 @@
-import { WS_URL } from './constants.js';
+import { API_URL, WS_URL } from './constants.js';
 import { getClientSessionId } from './api.js';
 
 function resolveUrl(version = '1') {
-  const base = WS_URL
-    ? WS_URL
-    : `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}${String(version).replace(/^v/i, '') === '2' ? '/ws/v2/state' : '/ws/state'}`;
+  const path = String(version).replace(/^v/i, '') === '2' ? '/ws/v2/state' : '/ws/state';
+  let base;
+  if (WS_URL) {
+    if (/\/ws(\/v2)?\/state$/i.test(WS_URL)) {
+      base = WS_URL.replace(/\/ws(\/v2)?\/state$/i, path);
+    } else {
+      base = `${WS_URL}${path}`;
+    }
+  } else if (API_URL && /^https?:\/\//i.test(API_URL)) {
+    base = `${API_URL.replace(/^http/i, 'ws')}${path}`;
+  } else {
+    base = `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}${path}`;
+  }
   const sid = getClientSessionId();
   const sep = base.includes('?') ? '&' : '?';
   return `${base}${sep}session_id=${encodeURIComponent(sid)}`;

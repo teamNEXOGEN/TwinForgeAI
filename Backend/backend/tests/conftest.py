@@ -19,7 +19,8 @@ def settings():
 
 @pytest.fixture
 def client(settings):
-    with TestClient(create_app(settings)) as c:
+    headers = {"Authorization": f"Bearer {settings.operator_token}"}
+    with TestClient(create_app(settings), headers=headers) as c:
         yield c
 
 

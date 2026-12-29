@@ -68,8 +68,13 @@ class TestNullRulPropagation(unittest.TestCase):
             RulVsTruth(**rvt)
             self.assertIsNone(rvt["summary"]["mae_h"])
 
-            # Advance into real bearing wear degradation -> numeric CQR quantiles appear
+            # Early degradation at long horizon may report lower-bound ('beyond_training_range');
+            # advancing inside the training horizon yields numeric CQR quantiles ('degrading').
             for _ in range(30):
+                deg = svc.step()
+            TwinState(**deg)
+            self.assertIn(deg["rul_reason"], ("beyond_training_range", "degrading"))
+            for _ in range(8):
                 deg = svc.step()
             TwinState(**deg)
             self.assertEqual(deg["rul_reason"], "degrading")

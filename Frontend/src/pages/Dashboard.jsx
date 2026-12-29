@@ -316,39 +316,40 @@ export function Dashboard({ presentationMode = false } = {}) {
         </article>
       </section>
 
-      {/* 3. First-Screen Main Stage (Fits 1366x768): Lazy 3D Pump View + Component/Action Context */}
+      {/* 3. Full-Width 3D Pump Digital Twin Hero */}
+      <div className="cockpit-hero-3d" data-testid="cockpit-hero-3d">
+        <Suspense
+          fallback={
+            <div className="card tf-compact-card" style={{ minHeight: 420, display: 'grid', placeItems: 'center' }} data-testid="schematic-loading">
+              <div className="muted">Loading lazy 3D pump schematic…</div>
+            </div>
+          }
+        >
+          <PumpSchematic
+            components={schematicComponents}
+            telemetry={t}
+            history={history}
+            status={state.status}
+            rootCause={schematicRootCause}
+            selectedId={schematicSelectedId}
+            rulHours={selectedObj?.rul || state.rul_hours}
+            rulReason={selectedObj?.rul?.reason || state.rul_reason}
+            tripped={state.pump_state === 'tripped'}
+            tripKind={state.trip?.kind}
+            onSelect={handleSelectSchematic}
+          />
+        </Suspense>
+      </div>
+
+      {/* 4. Component Health & Action Rationale Row */}
       <section className="dashboard-first-stage" data-testid="dashboard-first-stage">
-        <div className="cockpit-hero-3d" data-testid="cockpit-hero-3d">
-          <Suspense
-            fallback={
-              <div className="card tf-compact-card" style={{ minHeight: 330, display: 'grid', placeItems: 'center' }} data-testid="schematic-loading">
-                <div className="muted">Loading lazy 3D pump schematic…</div>
-              </div>
-            }
-          >
-            <PumpSchematic
-              components={schematicComponents}
-              telemetry={t}
-              history={history}
-              status={state.status}
-              rootCause={schematicRootCause}
-              selectedId={schematicSelectedId}
-              rulHours={selectedObj?.rul || state.rul_hours}
-              rulReason={selectedObj?.rul?.reason || state.rul_reason}
-              tripped={state.pump_state === 'tripped'}
-              tripKind={state.trip?.kind}
-              onSelect={handleSelectSchematic}
-            />
-          </Suspense>
-        </div>
+        <ComponentTiles
+          components={componentsV2}
+          selectedId={selectedComponent}
+          onSelect={setSelectedComponent}
+        />
 
         <div className="dashboard-side-col">
-          <ComponentTiles
-            components={componentsV2}
-            selectedId={selectedComponent}
-            onSelect={setSelectedComponent}
-          />
-
           <div className="card tf-compact-card" data-testid="triage-rationale-card">
             <h2>
               <span>Rationale &amp; Work Order</span>

@@ -34,3 +34,15 @@ it('reflects engine fallback and speed changes immediately even within the same 
   expect(result.current.state.is_fallback).toBe(true);
   expect(result.current.state.speed).toBe(2);
 });
+
+it('updates state immediately when scenario changes even on the same tick', async () => {
+  const { result } = renderHook(() => useTwinState());
+  await act(async () => {
+    socketCb({ type: 'state', data: { tick: 1, episode: 0, scenario: 'normal_operation', status: 'normal', engine_mode: 'twinforge', is_fallback: false, speed: 1, playing: true } });
+  });
+  await act(async () => {
+    socketCb({ type: 'state', data: { tick: 1, episode: 1, scenario: 'cavitation', status: 'warning', engine_mode: 'twinforge', is_fallback: false, speed: 1, playing: true } });
+  });
+  expect(result.current.state.scenario).toBe('cavitation');
+  expect(result.current.state.status).toBe('warning');
+});
