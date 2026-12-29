@@ -125,17 +125,9 @@ export function Header({
 
   let modelsTotal = null;
   let modelsLoaded = null;
-  let modelHoverTitle = '';
   if (healthModels.length > 0) {
     modelsTotal = healthModels.length;
     modelsLoaded = healthModels.filter((m) => m.loaded).length;
-    modelHoverTitle = healthModels
-      .map((m) => {
-        const ver = m.version || 'unversioned';
-        const hash = m.sha256 ? ` sha256:${m.sha256.slice(0, 12)}` : '';
-        return `${m.name}: ${m.loaded ? 'loaded' : 'missing'} (${ver}${hash})`;
-      })
-      .join('\n');
   } else if (modelEntries.length > 0) {
     modelsTotal = modelEntries.length;
     if (forecasterLoaded === true && !isFallback) {
@@ -143,8 +135,11 @@ export function Header({
     } else if (forecasterLoaded === false) {
       modelsLoaded = modelEntries.filter(([k]) => k !== 'forecaster').length;
     }
-    modelHoverTitle = modelEntries.map(([k, v]) => `${k}: ${v}`).join('\n');
   }
+
+  const syncCycleMs = state?.cycle_ms !== undefined && state?.cycle_ms !== null ? Number(state.cycle_ms) : null;
+  const syncTargetMs = 1000;
+  const syncWithinTarget = syncCycleMs !== null && Number.isFinite(syncCycleMs) ? syncCycleMs <= syncTargetMs : true;
 
   const twinClockLabel = formatTwinClock(state?.twin_clock ?? healthMeta?.twin_clock, state?.tick);
   const speed = state?.speed ?? healthMeta?.speed ?? null;
@@ -277,18 +272,12 @@ export function Header({
           <span
             className={`status-chip ${modelsLoaded === modelsTotal ? 'ok' : 'critical'}`}
             data-testid="models-loaded-badge"
-            title={modelHoverTitle || undefined}
+            title="Inspect model versions and SHA-256 hashes in Diagnostics"
           >
             <StatusIcon kind="models" />
             <span>
               Models loaded: <strong>{modelsLoaded !== null ? `${modelsLoaded}/${modelsTotal}` : `–/${modelsTotal}`}</strong>
             </span>
-          </span>
-        )}
-
-        {modelEntries.length > 0 && (
-          <span className="muted mono dev-only" style={{ fontSize: '14px' }} data-testid="model-versions-badge" title={modelHoverTitle || undefined}>
-            {modelEntries.map(([k, v]) => `${k}:${v}`).join(' · ')}
           </span>
         )}
 
@@ -335,9 +324,16 @@ export function Header({
           </span>
         )}
 
-        {state && state.cycle_ms !== undefined && state.cycle_ms !== null && (
-          <span className="muted mono dev-only" style={{ fontSize: '14px' }} title="Backend inference cycle time">
-            {Number(state.cycle_ms).toFixed(1)} ms
+        {syncCycleMs !== null && Number.isFinite(syncCycleMs) && (
+          <span
+            className={`status-chip ${syncWithinTarget ? 'ok' : 'critical'} mono`}
+            data-testid="sync-cycle-badge"
+            title={`Backend ingest + inference sync cycle time (${syncCycleMs.toFixed(1)} ms) checked against the ${syncTargetMs} ms NFR sync target`}
+          >
+            <StatusIcon kind={syncWithinTarget ? 'ok' : 'critical'} />
+            <span>
+              Sync cycle: <strong>{syncCycleMs.toFixed(1)} ms</strong> / {syncTargetMs} ms target ({syncWithinTarget ? 'OK' : 'OVER'})
+            </span>
           </span>
         )}
 

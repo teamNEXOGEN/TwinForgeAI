@@ -13,7 +13,7 @@ import {
 import SignalSelector from './SignalSelector.jsx';
 import SensorQualityBadge from './SensorQualityBadge.jsx';
 import { SIGNALS } from '../constants.js';
-import { formatNumber } from '../utils/format.js';
+import { formatNumber, historyElapsedHours } from '../utils/format.js';
 import { signalResidual } from '../utils/pumpMetrics.js';
 import { COMPONENT_META_V2, SIGNAL_META_BY_ID } from '../utils/v2Adapter.js';
 
@@ -57,11 +57,12 @@ export default function TelemetryChart({
   const mergedQuality = { ...quality, ...qualityExtra };
 
   const getExpected = (h) => h?.expected?.[signal] ?? h?.expected_extra?.[signal];
-  const data = history.map((h) => {
+  const elapsedHours = historyElapsedHours(history);
+  const data = history.map((h, idx) => {
     const a = h.telemetry?.[signal];
     const e = getExpected(h);
     return {
-      t: h.tick,
+      t_h: elapsedHours[idx],
       actual: typeof a === 'number' && Number.isFinite(a) ? a : null,
       expected: typeof e === 'number' && Number.isFinite(e) ? e : null,
     };
@@ -100,12 +101,23 @@ export default function TelemetryChart({
         </div>
       )}
       {hasChartSeries ? (
-        <ResponsiveContainer width="100%" height={signalsV2.length ? 76 : 210}>
-          <LineChart data={data} margin={{ top: 4, right: 10, left: -10, bottom: 0 }}>
+        <ResponsiveContainer width="100%" height={signalsV2.length ? 92 : 210}>
+          <LineChart data={data} margin={{ top: 4, right: 12, left: -10, bottom: 16 }}>
             <CartesianGrid stroke="#263041" strokeDasharray="3 3" />
-            <XAxis dataKey="t" stroke="#8a94a6" tick={{ fontSize: 10 }} />
+            <XAxis
+              dataKey="t_h"
+              type="number"
+              domain={['dataMin', 'dataMax']}
+              stroke="#8a94a6"
+              tick={{ fontSize: 10 }}
+              tickFormatter={(v) => `${Number(v).toFixed(1)} h`}
+              label={{ value: 'Elapsed Twin Time (h)', position: 'insideBottom', offset: -10, fill: '#8a94a6', fontSize: 10 }}
+            />
             <YAxis stroke="#8a94a6" tick={{ fontSize: 10 }} domain={paddedDomain} unit={` ${meta.unit}`} width={68} />
-            <Tooltip contentStyle={{ background: '#151b24', border: '1px solid #263041' }} />
+            <Tooltip
+              contentStyle={{ background: '#151b24', border: '1px solid #263041' }}
+              labelFormatter={(v) => `Elapsed time: ${Number(v).toFixed(2)} h`}
+            />
             <Legend wrapperStyle={{ fontSize: 11 }} />
             {isVib && (
               <ReferenceLine y={1.4} stroke="#22e5a8" strokeDasharray="2 4" label={{ value: 'Zone A/B 1.4', fill: '#22e5a8', fontSize: 9, position: 'insideTopLeft' }} />

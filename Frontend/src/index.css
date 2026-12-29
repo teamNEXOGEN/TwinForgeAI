@@ -861,3 +861,145 @@ input[type="range"]:focus-visible {
   font-size: 0.9rem;
 }
 
+/* Redesigned 1366x768 4-Question Operational Triage Dashboard */
+.dashboard-triage {
+  max-inline-size: 1600px;
+  padding: 6px 14px 16px;
+  gap: 8px;
+}
+.status-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  border-inline-start: 4px solid var(--ok);
+  background: rgba(8, 25, 48, 0.9);
+}
+.status-banner.normal {
+  border-inline-start-color: var(--ok);
+}
+.status-banner.warning {
+  border-inline-start-color: var(--warn);
+  background: rgba(68, 44, 12, 0.55);
+}
+.status-banner.critical {
+  border-inline-start-color: var(--crit);
+  background: rgba(88, 16, 32, 0.65);
+}
+.status-banner-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-inline-size: 0;
+}
+.status-banner-text {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text);
+}
+.status-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.status-banner-actions .btn {
+  min-block-size: 28px;
+  padding: 3px 10px;
+  font-size: 0.76rem;
+}
+
+.triage-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  align-items: stretch;
+}
+@media (max-width: 1120px) {
+  .triage-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 680px) {
+  .triage-strip { grid-template-columns: 1fr; }
+}
+.triage-card {
+  padding: 8px 11px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+}
+.triage-card.tone-ok { border-top: 2px solid var(--ok); }
+.triage-card.tone-warn { border-top: 2px solid var(--warn); }
+.triage-card.tone-crit { border-top: 2px solid var(--crit); }
+.triage-step {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-dim);
+  font-weight: 700;
+}
+.triage-value {
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.25;
+}
+.triage-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.73rem;
+  color: var(--text-dim);
+}
+.triage-card .btn-row .btn {
+  min-block-size: 26px;
+  padding: 2px 9px;
+  font-size: 0.74rem;
+}
+
+.dashboard-first-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1.32fr) minmax(320px, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+.dashboard-first-stage .cockpit-hero-3d .twin-hero-card {
+  padding: 8px 10px;
+  gap: 6px;
+}
+.dashboard-first-stage .cockpit-hero-3d .twin-stage {
+  height: clamp(265px, 38vh, 345px);
+}
+.dashboard-first-stage .cockpit-hero-3d .twin-comp-pill {
+  padding: 3px 9px;
+  font-size: 0.72rem;
+}
+.dashboard-first-stage .cockpit-hero-3d .twin-inspector-bar {
+  padding: 5px 10px;
+  gap: 8px;
+  font-size: 0.76rem;
+}
+.dashboard-side-col {
+  display: grid;
+  gap: 8px;
+  min-inline-size: 0;
+}
+.dashboard-below-fold {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+@media (max-width: 1080px) {
+  .dashboard-first-stage,
+  .dashboard-below-fold {
+    grid-template-columns: 1fr;
+  }
+}
+
