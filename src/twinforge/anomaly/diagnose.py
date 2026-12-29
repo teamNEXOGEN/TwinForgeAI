@@ -49,6 +49,7 @@ class DiagnosisHysteresis:
         self.locked_mode: str | None = None
         self.locked_source: str | None = None
         self.locked_candidate: dict[str, Any] | None = None
+        self.locked_faulty_sensors: list[str] = []
         self.pending_mode: str | None = None
         self.pending_count: int = 0
         self.sensor_streak: int = 0
@@ -64,10 +65,21 @@ class DiagnosisHysteresis:
         if raw_status == "sensor_fault":
             self.sensor_streak += 1
             self.clear_streak = 0
-            if raw.get("_explicit_sensor_issue") or self.locked_mode == "sensor_fault" or self.sensor_streak >= self.sensor_confirm_ticks:
+            hard_sensor = bool(raw.get("_hard_sensor_issue"))
+            can_immediate_sensor = hard_sensor or self.locked_mode in (None, "sensor_fault")
+            if (
+                (raw.get("_explicit_sensor_issue") and can_immediate_sensor)
+                or self.locked_mode == "sensor_fault"
+                or self.sensor_streak >= self.sensor_confirm_ticks
+            ):
                 self.locked_mode = "sensor_fault"
                 self.locked_source = None
                 self.locked_candidate = None
+                self.locked_faulty_sensors = sorted(
+                    set(self.locked_faulty_sensors) | set(raw.get("faulty_sensors") or [])
+                )
+                if not out.get("faulty_sensors") and self.locked_faulty_sensors:
+                    out["faulty_sensors"] = list(self.locked_faulty_sensors)
                 self.pending_mode = None
                 self.pending_count = 0
                 out["hysteresis_locked"] = True
@@ -168,14 +180,16 @@ class DiagnosisHysteresis:
             and ml_raw >= self.strong_posterior
             and self.pending_count >= 3
         )
+        needed_switch = 2 if self.locked_mode == "sensor_fault" else self.switch_ticks
         streak_override = self.pending_count >= (
-            self.unknown_confirm_ticks if raw_mode == "unknown_fault" else self.switch_ticks
+            self.unknown_confirm_ticks if raw_mode == "unknown_fault" else needed_switch
         )
 
         if streak_override or margin_override:
             self.locked_mode = str(raw_mode)
             self.locked_source = raw.get("likely_source")
             self.locked_candidate = cands[0] if cands else None
+            self.locked_faulty_sensors = []
             out["hysteresis_locked"] = True
             return out
 
@@ -183,12 +197,52 @@ class DiagnosisHysteresis:
         out["likely_failure_mode"] = self.locked_mode
         out["likely_source"] = self.locked_source
         out["hysteresis_held"] = True
+        if self.locked_mode == "sensor_fault":
+            out["status"] = "sensor_fault"
+            out["likely_source"] = None
+            out["primary_components"] = []
+            out["secondary_components"] = []
+            out["primary_faults"] = []
+            if not out.get("faulty_sensors") and self.locked_faulty_sensors:
+                out["faulty_sensors"] = list(self.locked_faulty_sensors)
+            return out
         reordered = [c for c in cands if c["failure_mode"] == self.locked_mode]
         if not reordered and self.locked_candidate is not None:
             reordered = [dict(self.locked_candidate)]
         reordered.extend(c for c in cands if c["failure_mode"] != self.locked_mode)
         out["failure_candidates"] = reordered[:3]
         out["top3_candidates"] = reordered[:3]
+        if self.locked_source:
+            c_roles = dict(out.get("component_roles") or {})
+            r_reasons = dict(out.get("role_reasons") or {})
+            prim = list(out.get("primary_components") or [])
+            sec = list(out.get("secondary_components") or [])
+            if self.locked_source not in prim:
+                # Re-anchor the locked root as primary; any former primary sharing its signal becomes secondary unless independent
+                old_prim = prim
+                prim = [self.locked_source]
+                for p in old_prim:
+                    if p != self.locked_source and p not in sec:
+                        sec.append(p)
+                        c_roles[p] = "secondary"
+                        r_reasons[p] = f"Possibly affected: correlated with locked primary '{self.locked_source}'"
+                if self.locked_source in sec:
+                    sec.remove(self.locked_source)
+                c_roles[self.locked_source] = "primary"
+                r_reasons[self.locked_source] = f"Primary fault source ({str(self.locked_mode).replace('_', ' ')})"
+                out["primary_components"] = prim
+                out["secondary_components"] = sec
+                out["component_roles"] = c_roles
+                out["role_reasons"] = r_reasons
+                top_conf = float(reordered[0].get("confidence", 0.0)) if reordered else 0.0
+                out["primary_faults"] = [
+                    {
+                        "mode": self.locked_mode,
+                        "component": self.locked_source,
+                        "confidence": round(max(0.0, min(1.0, top_conf)), 4),
+                        "explained_signals": [],
+                    }
+                ]
         return out
 
 
@@ -431,15 +485,17 @@ def diagnose_fault(
     z_std: Mapping[str, float] | None = None,
     drift_signals: Sequence[str] | None = None,
     hysteresis: DiagnosisHysteresis | None = None,
+    pre_faulty_sensors: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Produce an explainable fault diagnosis with calibrated top-3 candidates, open-set check, and optional hysteresis."""
     sensor_check = classify_sensor_vs_asset(
         signed_z=signed_z,
         quality_flags=quality_flags,
         spike_flags=spike_flags,
-        z_threshold=2.4 if active_components else 3.0,
+        z_threshold=2.2 if active_components else 2.5,
         z_std=z_std,
         drift_signals=drift_signals,
+        pre_faulty_sensors=pre_faulty_sensors,
     )
     causal = trace_causal_fault(active_components, profile=profile)
     faulty_list = list(sensor_check["faulty_sensors"])
@@ -453,6 +509,7 @@ def diagnose_fault(
     explicit_sensor = bool(
         sensor_check.get("quality_issues")
         or sensor_check.get("spike_signals")
+        or (sensor_check["is_sensor_fault"] and faulty_set)
     )
 
     if sensor_check["is_sensor_fault"]:
@@ -479,6 +536,7 @@ def diagnose_fault(
                 "check or replace affected sensors before acting on asset alerts",
             ],
             "_explicit_sensor_issue": explicit_sensor,
+            "_hard_sensor_issue": bool(sensor_check.get("quality_issues") or sensor_check.get("spike_signals")),
         }
         return hysteresis.apply(raw_res) if hysteresis is not None else raw_res
 

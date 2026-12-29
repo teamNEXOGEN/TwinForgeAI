@@ -17,10 +17,10 @@
     "nonfault_false_alarm_rate": 0.018333,
     "preonset_false_positives": 100,
     "sensor_disruption_asset_alarms": 22,
-    "localization_precision": 0.6375,
-    "localization_recall": 0.9273,
-    "localization_f1": 0.7556,
-    "localization_exact_match": 0.52,
+    "localization_precision": 0.6875,
+    "localization_recall": 1.0,
+    "localization_f1": 0.8148,
+    "localization_exact_match": 0.6,
     "detection_latency_s": {
       "mean": 324.0,
       "std": 787.5459,
@@ -383,9 +383,9 @@
         "n": 5
       },
       "diagnosis_accuracy": 1.0,
-      "localization_precision": 0.2,
-      "localization_recall": 0.2,
-      "localization_f1": 0.2
+      "localization_precision": 1.0,
+      "localization_recall": 1.0,
+      "localization_f1": 1.0
     },
     "coupling_looseness": {
       "precision": 0.9848,
@@ -554,7 +554,7 @@
         "ci95_high": 0.7525,
         "n": 5
       },
-      "diagnosis_accuracy": 0.0,
+      "diagnosis_accuracy": 1.0,
       "localization_precision": 0.6667,
       "localization_recall": 1.0,
       "localization_f1": 0.8

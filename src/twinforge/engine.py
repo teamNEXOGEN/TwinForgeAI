@@ -440,11 +440,50 @@ class Engine:
             signed_z=raw_signed_z,
             quality_flags=raw_flags,
             spike_flags=latest_spikes,
-            z_threshold=1.25 if pre_active else 3.0,
+            z_threshold=1.5 if pre_active else 3.0,
             z_std=z_std_raw,
             drift_signals=drift_signals,
         )
         masked_sensors = sorted(set(pre_sensor["faulty_sensors"]))
+        # Catch sub-threshold persistent single-channel drift (e.g. CUSUM buildup at |z|=0.7..1.5)
+        # per active component when no physical peer shows corroboration.
+        if pre_active and not pre_sensor["corroborated_signals"]:
+            masked_set = set(masked_sensors)
+            for comp in pre_active:
+                comp_sigs = {
+                    s
+                    for s in self.profile.get("components", {}).get(comp, {}).get("signals", [])
+                    if raw_flags.get(s, "ok") == "ok"
+                }
+                if not comp_sigs or (comp_sigs & masked_set):
+                    continue
+                sub_cand = classify_sensor_vs_asset(
+                    signed_z={s: raw_signed_z.get(s, float("nan")) for s in self.baseline.signals},
+                    quality_flags=raw_flags,
+                    spike_flags=latest_spikes,
+                    z_threshold=0.70,
+                    z_std=z_std_raw,
+                    drift_signals=sorted(set(drift_signals) | comp_sigs),
+                )
+                sub_in_comp = (
+                    [s for s in sub_cand["faulty_sensors"] if s in comp_sigs]
+                    if sub_cand["is_sensor_fault"]
+                    else []
+                )
+                if sub_in_comp:
+                    masked_set.update(sub_in_comp)
+                elif not any(
+                    abs(float(raw_signed_z.get(s) or 0.0)) >= 1.5 for s in comp_sigs
+                ):
+                    dom_sig = max(
+                        comp_sigs,
+                        key=lambda s: abs(
+                            float(resid[s].iloc[-15:].mean())
+                            / max(float(self.baseline.sigma.get(s, 1.0) or 1.0), 1e-6)
+                        ),
+                    )
+                    masked_set.add(dom_sig)
+            masked_sensors = sorted(masked_set)
 
         resid_eff = detector.mask_residuals(resid, masked_sensors) if masked_sensors else resid
         scores = (
@@ -495,6 +534,7 @@ class Engine:
             z_std=z_std_raw,
             drift_signals=drift_signals,
             hysteresis=self.diagnosis_hysteresis,
+            pre_faulty_sensors=masked_sensors,
         )
 
         # Suppress false asset alerts and hold health when diagnosis isolates a pure sensor fault.

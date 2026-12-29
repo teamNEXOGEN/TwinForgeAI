@@ -21,6 +21,47 @@ DEFAULT_COUPLED_GROUPS: tuple[tuple[str, ...], ...] = (
 )
 
 
+# Expected physical sign alignment (+1 = same direction, -1 = opposite direction)
+# for coupled sensor pairs when a real asset fault develops.
+DEFAULT_COUPLED_PAIR_SIGNS: dict[frozenset[str], int] = {
+    frozenset(("vibration", "bearing_temp")): 1,
+    frozenset(("motor_temp", "motor_current")): 1,
+    frozenset(("suction_pressure", "flow_rate")): 1,
+    frozenset(("discharge_pressure", "flow_rate")): 1,
+    frozenset(("suction_pressure", "discharge_pressure")): 1,
+    frozenset(("suction_pressure", "vibration")): -1,
+    frozenset(("discharge_pressure", "vibration")): -1,
+    frozenset(("flow_rate", "vibration")): -1,
+    frozenset(("seal_leakage", "discharge_pressure")): -1,
+    frozenset(("seal_leakage", "flow_rate")): -1,
+    frozenset(("a_temp", "a_vib")): 1,
+    frozenset(("b_pressure", "b_temp")): -1,
+}
+
+
+def _aligned_peer_strength(sig: str, z_val: float, peer: str, p_val: float) -> float:
+    """Return physical corroboration magnitude (>= 0) respecting expected directional coupling."""
+    if p_val is None or np.isnan(p_val):
+        return 0.0
+    pair = frozenset((sig, peer))
+    expected_sign = DEFAULT_COUPLED_PAIR_SIGNS.get(pair)
+    if expected_sign is not None:
+        if z_val == 0.0:
+            return 0.0
+        same_sign = (z_val * p_val) > 0
+        if (expected_sign == 1 and not same_sign) or (expected_sign == -1 and same_sign):
+            return 0.0
+        return abs(float(p_val))
+    if pair == frozenset(("vibration", "rpm")):
+        # Misalignment raises vibration (+) and lowers rpm (-)
+        if sig == "vibration" and z_val >= 1.25 and p_val <= -1.0:
+            return abs(float(p_val))
+        if sig == "rpm" and z_val <= -1.0 and p_val >= 1.25:
+            return abs(float(p_val))
+        return 0.0
+    return abs(float(p_val))
+
+
 def classify_sensor_vs_asset(
     signed_z: Mapping[str, float],
     quality_flags: Mapping[str, str] | None = None,
@@ -29,11 +70,13 @@ def classify_sensor_vs_asset(
     coupled_groups: tuple[tuple[str, ...], ...] = DEFAULT_COUPLED_GROUPS,
     z_std: Mapping[str, float] | None = None,
     drift_signals: Sequence[str] | None = None,
+    pre_faulty_sensors: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Separate likely sensor malfunction from physically consistent asset degradation.
 
-    Preserves corroborated asset faults detected by healthy-quality sensors even when
-    an unrelated channel is stuck, missing, spiking, or drifting.
+    Uses cross-signal signed consistency and peer volatility to isolate single-channel
+    drifting/faulty sensors while preserving corroborated faults and real single-signal-led
+    coupling looseness (vibration + RPM variance) or early hydraulic/thermal faults.
     """
     quality_flags = dict(quality_flags or {})
     spike_flags = dict(spike_flags or {})
@@ -44,7 +87,8 @@ def classify_sensor_vs_asset(
         if flag not in ("ok", None, "")
     }
     spiking = [sig for sig, is_spike in spike_flags.items() if bool(is_spike)]
-    suspect_bad = set(bad_quality) | set(spiking)
+    pre_faulty = {s for s in (pre_faulty_sensors or ()) if s in signed_z}
+    suspect_bad = set(bad_quality) | set(spiking) | pre_faulty
     drift_set = set(drift_signals or ())
 
     deviating = {
@@ -55,7 +99,7 @@ def classify_sensor_vs_asset(
         and not np.isnan(val)
         and (
             abs(float(val)) >= z_threshold
-            or (sig in drift_set and abs(float(val)) >= 1.5)
+            or (sig in drift_set and abs(float(val)) >= 1.1)
         )
     }
 
@@ -77,36 +121,51 @@ def classify_sensor_vs_asset(
                 corroborated.add(sig)
             continue
 
-        peer_z_abs = [
-            abs(float(signed_z[p]))
+        peer_aligned = [
+            _aligned_peer_strength(sig, z_val, p, float(signed_z[p]))
             for p in peers
             if signed_z[p] is not None and not np.isnan(signed_z[p])
         ]
+        # Volatility corroboration requires genuine non-noise elevation on peer
+        # (e.g., coupling_looseness couples strong +vibration with elevated rpm jitter).
         peer_vol_moved = bool(
             z_std is not None
             and any(
                 z_std.get(p) is not None
                 and not np.isnan(float(z_std[p]))
                 and (
-                    float(z_std[p]) >= 1.65
-                    or (
-                        float(z_std.get(sig, 0.0) or 0.0) >= 1.6
-                        and float(z_std[p]) >= 1.40
+                    (
+                        float(z_std[p]) >= 1.75
+                        and abs(z_val) >= 2.0
+                        and (
+                            frozenset((sig, p)) not in DEFAULT_COUPLED_PAIR_SIGNS
+                            or _aligned_peer_strength(sig, z_val, p, float(signed_z[p])) >= 0.9
+                        )
                     )
-                    or (sig == "vibration" and p == "rpm" and float(z_std[p]) >= 1.25)
+                    or (
+                        sig == "vibration"
+                        and z_val >= 1.65
+                        and p == "rpm"
+                        and float(z_std[p]) >= 1.25
+                    )
                 )
                 for p in peers
+                if signed_z.get(p) is not None and not np.isnan(float(signed_z[p]))
             )
         )
+        strong_aligned = [v for v in peer_aligned if v >= 0.85]
         peer_moved = (
-            any(v >= 1.8 for v in peer_z_abs)
-            or (abs(z_val) < 2.2 and any(v >= 1.0 for v in peer_z_abs))
-            or (len(peer_z_abs) >= 2 and sum(peer_z_abs) >= 2.2)
+            any(v >= 1.55 for v in peer_aligned)
+            or (abs(z_val) < 2.2 and any(v >= 1.15 for v in peer_aligned))
+            or (len(strong_aligned) >= 2 and sum(strong_aligned) >= 2.0)
             or peer_vol_moved
             or (
                 sig == "vibration"
+                and z_val >= 1.25
                 and "rpm" in peers
-                and abs(float(signed_z.get("rpm") or 0.0)) >= 1.1
+                and signed_z.get("rpm") is not None
+                and not np.isnan(float(signed_z["rpm"]))
+                and float(signed_z["rpm"]) <= -1.0
             )
         )
         if peer_moved:

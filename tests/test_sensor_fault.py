@@ -192,6 +192,55 @@ class TestSensorFault(unittest.TestCase):
         masked_alerts = alerts(masked_scores, profile)
         self.assertFalse(bool(masked_alerts["bearing"].iloc[-1]))
 
+    def test_opposite_sign_peer_does_not_corroborate_drift(self) -> None:
+        res = classify_sensor_vs_asset(
+            {"bearing_temp": 2.4, "vibration": -1.4},
+            quality_flags={"bearing_temp": "ok", "vibration": "ok"},
+            z_threshold=2.0,
+        )
+        self.assertEqual(res["classification"], "sensor_fault")
+        self.assertEqual(res["faulty_sensors"], ["bearing_temp"])
+
+    def test_drift_on_every_sensor_produces_zero_asset_alarms(self) -> None:
+        from twinforge import Engine
+        from twinforge.profile import load_profile
+        from twinforge.simulate import generate_pump, inject_sensor_disruption
+
+        prof = load_profile()
+        eng = Engine(profile=prof)
+        for sig in prof["signals"]:
+            if sig in prof["context"]:
+                continue
+            df, _ = generate_pump(hours=30.0, seed=201, fault=None)
+            mag = 14.0 if ("temp" in sig or "flow" in sig or "rpm" in sig) else (6.0 if ("pressure" in sig or "current" in sig or "vibration" in sig) else 10.0)
+            df_d, _ = inject_sensor_disruption(df, "drift", sig, start_idx=240, drift_total=mag)
+            eng.reset()
+            for i in range(0, len(df_d), 30):
+                snap = eng.ingest(df_d.iloc[i : i + 30].to_dict("records"))
+                dx = eng.diagnose()
+                self.assertFalse(
+                    any(c["alert"] for c in snap["components"].values()),
+                    f"False component alert under drift on {sig}",
+                )
+                self.assertNotEqual(dx.get("status"), "alert", f"False asset diagnosis under drift on {sig}")
+
+    def test_real_single_signal_led_coupling_looseness_is_not_suppressed(self) -> None:
+        from twinforge import Engine
+        from twinforge.profile import load_profile
+        from twinforge.simulate import generate_pump
+        from twinforge.evaluate import detection
+
+        prof = load_profile()
+        eng = Engine(profile=prof)
+        df, truth = generate_pump(hours=72.0, seed=208, fault="coupling_looseness", onset_h=24.0, fail_h=66.0)
+        seq = []
+        for i in range(0, len(df), 15):
+            snap = eng.ingest(df.iloc[i : i + 15].to_dict("records"))
+            seq.extend([snap["components"]["coupling"]["alert"]] * 15)
+        det = detection(seq, truth["damage"] > 0.05)
+        self.assertGreaterEqual(det["recall"], 0.80)
+        self.assertEqual(eng.diagnose().get("likely_failure_mode"), "coupling_looseness")
+
 
 if __name__ == "__main__":
     unittest.main()

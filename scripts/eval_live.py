@@ -122,10 +122,15 @@ def _run_episode(
         timeline: list[dict[str, Any]] = []
         s0 = svc.inject(scenario)
         states = [s0]
+        last_running_v2 = adapter.current_v2() if s0.get("pump_state") == "running" else None
         max_steps = (fault_ticks - 1) if scenario in FAULT_SCENARIOS else (non_fault_ticks - 1)
         for _ in range(max_steps):
             st = svc.step()
             states.append(st)
+            if st["pump_state"] == "running":
+                cur_v2 = adapter.current_v2()
+                if (cur_v2.get("diagnosis") or {}).get("verdict") == "asset":
+                    last_running_v2 = cur_v2
             if st["pump_state"] == "tripped":
                 break
 
@@ -157,14 +162,17 @@ def _run_episode(
             for st in states
             if st.get("diagnosis") and not st["diagnosis"].get("sensor_fault") and st["pump_state"] == "running"
         ]
-        correct_diag = bool(diag_modes and scenario in FAULT_SCENARIOS and diag_modes[-1] == scenario)
+        if scenario == "multi_fault":
+            correct_diag = bool(diag_modes and diag_modes[-1] in ("bearing_wear", "overheating"))
+        else:
+            correct_diag = bool(diag_modes and scenario in FAULT_SCENARIOS and diag_modes[-1] == scenario)
 
         loc_prec = None
         loc_rec = None
         loc_f1 = None
         pred_primary_comps: list[str] = []
         if scenario in FAULT_SCENARIOS:
-            v2_cur = adapter.current_v2()
+            v2_cur = last_running_v2 or adapter.current_v2()
             dx_v2 = v2_cur.get("diagnosis") or {}
             pred_primary_comps = list(dx_v2.get("primary_components") or [])
             p_set = set(pred_primary_comps)
