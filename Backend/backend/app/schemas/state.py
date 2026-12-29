@@ -69,6 +69,12 @@ class TwinState(BaseModel):
     rul_hours: RulBand
     rul_p25_h: Optional[float] = None
     rul_reason: Optional[str] = None
+    rul_display_mode: Optional[str] = None
+    rul_reliable: Optional[bool] = None
+    out_of_envelope_score: Optional[float] = None
+    rul_widening_factor: Optional[float] = None
+    rul_rate_per_h: Optional[float] = None
+    rul_envelope_breakdown: Optional[dict[str, object]] = None
     prior_rul: Optional[float] = None
     telemetry: dict[str, Optional[float]]
     expected: dict[str, float]

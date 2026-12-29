@@ -10,11 +10,17 @@ class RulV2(BaseModel):
     p10: Optional[float] = Field(None, description="10th-percentile lower RUL bound in hours (null when not estimable)")
     p50: Optional[float] = Field(None, description="Median (50th-percentile) RUL estimate in hours (null when not estimable)")
     p90: Optional[float] = Field(None, description="90th-percentile upper RUL bound in hours (null when not estimable)")
-    reason: Optional[str] = Field(None, description="Reason code: 'healthy', 'no_trend', 'degrading', or 'tripped'")
+    reason: Optional[str] = Field(None, description="Reason code: 'healthy', 'no_trend', 'degrading', 'not_reliable', 'beyond_training_range', or 'tripped'")
+    display_mode: Optional[str] = Field(None, description="'no_trend', 'point', 'lower_bound', 'trend', or 'withheld'")
+    reliable: Optional[bool] = Field(None, description="False when out-of-envelope score withholds unreliable RUL")
+    out_of_envelope_score: Optional[float] = Field(None, description="Composite 4-axis OOD score (load, ambient, residual noise, horizon)")
+    widening_factor: Optional[float] = Field(None, description="Validation-fitted interval widening multiplier (>= 1.0)")
+    rate_per_h: Optional[float] = Field(None, description="Degradation index trend rate per hour")
+    envelope_breakdown: Optional[dict[str, Any]] = Field(None, description="Per-axis out-of-envelope breakdown and driving factors")
 
     model_config = {
         "json_schema_extra": {
-            "example": {"p10": 18.4, "p50": 24.5, "p90": 31.2, "reason": "degrading"}
+            "example": {"p10": 18.4, "p50": 24.5, "p90": 31.2, "reason": "degrading", "display_mode": "point", "reliable": True, "out_of_envelope_score": 0.08, "widening_factor": 1.0}
         }
     }
 

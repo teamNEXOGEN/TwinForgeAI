@@ -1125,6 +1125,12 @@ class TwinForgeAdapter:
         r24 = v2["risk_24h"]
         risk_24h: Optional[float] = r24["p"] if r24["calibrated"] else None
         rul_raw = (comp_map.get(target_aiml) or {}).get("rul") or {"p10": None, "p50": None, "p90": None, "reason": "no_trend"}
+        rul_display_mode = str(rul_raw.get("display_mode") or fc_aiml.get("rul_display_mode") or ("point" if rul_raw.get("p50") is not None else "no_trend"))
+        rul_reliable = rul_raw.get("reliable") if rul_raw.get("reliable") is not None else fc_aiml.get("rul_reliable", True)
+        rul_ooe = rul_raw.get("out_of_envelope_score") if rul_raw.get("out_of_envelope_score") is not None else fc_aiml.get("out_of_envelope_score")
+        rul_widen = rul_raw.get("widening_factor") if rul_raw.get("widening_factor") is not None else fc_aiml.get("widening_factor")
+        rul_rate = rul_raw.get("rate_per_h") if rul_raw.get("rate_per_h") is not None else fc_aiml.get("rate_per_h")
+        rul_env_bd = rul_raw.get("envelope_breakdown") or fc_aiml.get("envelope_breakdown")
         if rul_raw["p50"] is not None:
             p50 = round(float(rul_raw["p50"]), 1)
             p10 = round(float(rul_raw["p10"]) if rul_raw["p10"] is not None else p50 * 0.75, 1)
@@ -1136,6 +1142,10 @@ class TwinForgeAdapter:
             rul_reason = str(rul_raw.get("reason") or "degrading")
             if r24["p"] is not None:
                 risk = _clamp(max(risk, float(r24["p"])), 0.0, 1.0)
+        elif rul_display_mode == "lower_bound" and rul_raw.get("p10") is not None:
+            rul_hours = {"p10": round(float(rul_raw["p10"]), 1), "p50": None, "p90": None}
+            rul_p25_h = None
+            rul_reason = str(rul_raw.get("reason") or "beyond_training_range")
         else:
             rul_hours = {"p10": None, "p50": None, "p90": None}
             rul_p25_h = None
@@ -1218,6 +1228,12 @@ class TwinForgeAdapter:
             "rul_hours": rul_hours,
             "rul_p25_h": rul_p25_h,
             "rul_reason": rul_reason,
+            "rul_display_mode": rul_display_mode,
+            "rul_reliable": bool(rul_reliable) if rul_reliable is not None else None,
+            "out_of_envelope_score": round(float(rul_ooe), 3) if rul_ooe is not None else None,
+            "rul_widening_factor": round(float(rul_widen), 3) if rul_widen is not None else None,
+            "rul_rate_per_h": round(float(rul_rate), 5) if rul_rate is not None else None,
+            "rul_envelope_breakdown": rul_env_bd,
             "prior_rul": prior_rul,
             "telemetry": {
                 **measured,
@@ -1339,6 +1355,12 @@ class TwinForgeAdapter:
                     "p50": fc_c.get("rul_h"),
                     "p90": fc_c.get("rul_high_h"),
                     "reason": fc_c.get("reason"),
+                    "display_mode": fc_c.get("rul_display_mode"),
+                    "reliable": fc_c.get("rul_reliable"),
+                    "out_of_envelope_score": fc_c.get("out_of_envelope_score"),
+                    "widening_factor": fc_c.get("widening_factor"),
+                    "rate_per_h": fc_c.get("rate_per_h"),
+                    "envelope_breakdown": fc_c.get("envelope_breakdown"),
                 },
             })
 
@@ -1543,11 +1565,18 @@ class TwinForgeAdapter:
         action = resolved["action"]
         act_by_h = resolved["deadline_hours"]
 
-        rul_line = (
-            f"Estimated RUL {rul_p50} h (P10 {rul_p10}, P90 {s['rul_hours']['p90']})"
-            if rul_p50 is not None
-            else f"RUL unavailable ({s.get('rul_reason') or 'no_trend'}: no valid degradation trend)"
-        )
+        rul_reason = s.get("rul_reason") or "no_trend"
+        if rul_p50 is not None:
+            rul_line = f"Estimated RUL {rul_p50} h (P10 {rul_p10}, P90 {s['rul_hours']['p90']})"
+        elif rul_reason == "not_reliable":
+            ooe_s = s.get("out_of_envelope_score")
+            rul_line = f"RUL not reliable (out-of-envelope score {ooe_s})" if ooe_s is not None else "RUL not reliable"
+        elif s.get("rul_display_mode") == "lower_bound" and rul_p10 is not None:
+            rul_line = f"RUL >= {rul_p10} h (lower bound; horizon beyond training range)"
+        elif s.get("rul_display_mode") == "trend":
+            rul_line = f"Horizon beyond training range (trend +{round(float(s.get('rul_rate_per_h') or 0.0)*100, 2)}%/h)"
+        else:
+            rul_line = f"RUL unavailable ({rul_reason}: no valid degradation trend)"
         expl = (
             [
                 f"Diagnosis: {dx['label']}",

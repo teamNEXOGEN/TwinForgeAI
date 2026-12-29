@@ -19,6 +19,11 @@ class ForecastPoint(BaseModel):
 class Forecast(BaseModel):
     rul_hours: RulBand
     rul_reason: Optional[str] = None
+    rul_display_mode: Optional[str] = None
+    rul_reliable: Optional[bool] = None
+    out_of_envelope_score: Optional[float] = None
+    rul_widening_factor: Optional[float] = None
+    rul_rate_per_h: Optional[float] = None
     prior_rul: Optional[float] = None
     risk: float
     series: list[ForecastPoint]
