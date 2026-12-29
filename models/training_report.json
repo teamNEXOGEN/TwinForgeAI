@@ -1,7 +1,7 @@
 {
   "asset_id": "centrifugal_pump_01",
   "model_type": "Physics-Informed RidgeCV + LedoitWolf + HistGB 9-Mode Classifier + CQR RULForecaster",
-  "generated_at_utc": "2026-12-29T05:12:23.439439+00:00",
+  "generated_at_utc": "2026-12-29T08:41:29.268607+00:00",
   "data_split": {
     "train_seeds": [
       1,

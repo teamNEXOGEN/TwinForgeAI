@@ -50,11 +50,11 @@
     },
     "widening_rule": {
       "tau": 0.1,
-      "slope": 0.8,
+      "slope": 0.7,
       "quad": 0.0,
-      "max_widen": 3.5,
-      "unreliable_threshold": 1.45,
-      "trend_only_noise_threshold": 1.1,
+      "max_widen": 3.8,
+      "unreliable_threshold": 1.65,
+      "trend_only_noise_threshold": 1.35,
       "fitted_on": "validation",
       "val_samples": 3094,
       "val_bins": [
@@ -81,8 +81,8 @@
             0.75,
             1.1
           ],
-          "n": 235,
-          "median_env_score": 0.8925,
+          "n": 240,
+          "median_env_score": 0.8952,
           "target_multiplier": 1.0
         },
         {
@@ -90,18 +90,18 @@
             1.1,
             1.6
           ],
-          "n": 99,
-          "median_env_score": 1.3019,
-          "target_multiplier": 1.0033
+          "n": 174,
+          "median_env_score": 1.3569,
+          "target_multiplier": 1.0
         },
         {
           "bin": [
             1.6,
             null
           ],
-          "n": 486,
-          "median_env_score": 2.7233,
-          "target_multiplier": 1.4236
+          "n": 406,
+          "median_env_score": 5.291,
+          "target_multiplier": 1.5302
         }
       ]
     }
