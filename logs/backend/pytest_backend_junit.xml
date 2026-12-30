@@ -1,2 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<testsuite name="twinforge-backend" tests="0" skipped="1" failures="0" errors="0"><properties><property name="note" value="backend/ package is intentionally omitted in this repository layout; mock/mock_server.js validated instead."/></properties></testsuite>
