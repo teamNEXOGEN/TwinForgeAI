@@ -1,0 +1,225 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "TwinForgeAI Digital Twin API",
+    "version": "0.1.0",
+    "description": "REST and WebSocket API for the Centrifugal Water Pump Digital Twin & Failure Prediction system (PS GITACVPS002)."
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:8000",
+      "description": "Local server"
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Health check",
+        "responses": {
+          "200": { "description": "Service is healthy" }
+        }
+      }
+    },
+    "/api/state": {
+      "get": {
+        "summary": "Get latest twin state snapshot",
+        "responses": {
+          "200": { "description": "Latest TwinState snapshot" }
+        }
+      }
+    },
+    "/api/components": {
+      "get": {
+        "summary": "List pump components, states, and dependency graph",
+        "responses": {
+          "200": { "description": "Components and dependency graph" }
+        }
+      }
+    },
+    "/api/telemetry": {
+      "post": {
+        "summary": "Ingest telemetry sample batch",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": { "$ref": "#/components/schemas/Sample" }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Updated TwinState snapshot" },
+          "409": { "description": "Non-newer timestamp rejected" },
+          "422": { "description": "Empty or invalid telemetry batch" }
+        }
+      }
+    },
+    "/api/components/{component}/forecast": {
+      "get": {
+        "summary": "Get RUL and horizon risk forecast for a component",
+        "parameters": [
+          { "name": "component", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Forecast payload" },
+          "404": { "description": "Unknown component" }
+        }
+      }
+    },
+    "/api/components/{component}/recommendation": {
+      "get": {
+        "summary": "Get explainable maintenance recommendation for a component",
+        "parameters": [
+          { "name": "component", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Recommendation payload" },
+          "404": { "description": "Unknown component" }
+        }
+      }
+    },
+    "/api/whatif": {
+      "post": {
+        "summary": "Run baseline vs. modified what-if simulation on a copy of the twin",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ScenarioRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Baseline and modified projections" },
+          "404": { "description": "Unknown component" },
+          "422": { "description": "Lever outside allowed bounds" }
+        }
+      }
+    },
+    "/api/maintenance": {
+      "post": {
+        "summary": "Record a maintenance action",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/MaintenanceRecord" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Stored maintenance record" },
+          "422": { "description": "Invalid maintenance record" }
+        }
+      }
+    },
+    "/api/events": {
+      "get": {
+        "summary": "List latest 50 twin events",
+        "responses": {
+          "200": { "description": "Newest events first" }
+        }
+      }
+    },
+    "/api/approval": {
+      "post": {
+        "summary": "Approve, reject, or modify an AI maintenance recommendation",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ApprovalRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Updated recommendation status" },
+          "404": { "description": "Unknown component" }
+        }
+      }
+    },
+    "/api/scenarios/inject": {
+      "post": {
+        "summary": "Inject a pump fault or sensor scenario for demonstration",
+        "responses": {
+          "200": { "description": "Updated TwinState snapshot" },
+          "404": { "description": "Unknown scenario" }
+        }
+      }
+    },
+    "/api/metrics": {
+      "get": {
+        "summary": "Get A1/A2/A3 evaluation metrics (display-only)",
+        "responses": { "200": { "description": "Metrics summary" } }
+      }
+    },
+    "/api/evaluation": {
+      "get": {
+        "summary": "Get predicted vs. ground-truth evaluation overlay (display-only)",
+        "responses": { "200": { "description": "Evaluation data" } }
+      }
+    },
+    "/api/reset": {
+      "post": {
+        "summary": "Reset live twin state and buffer",
+        "responses": { "200": { "description": "Reset confirmation" } }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Sample": {
+        "type": "object",
+        "required": ["timestamp"],
+        "properties": {
+          "timestamp": { "type": "string", "format": "date-time" },
+          "load": { "type": ["number", "null"] },
+          "ambient_temp": { "type": ["number", "null"] },
+          "vibration": { "type": ["number", "null"] },
+          "bearing_temp": { "type": ["number", "null"] },
+          "motor_temp": { "type": ["number", "null"] },
+          "suction_pressure": { "type": ["number", "null"] },
+          "discharge_pressure": { "type": ["number", "null"] },
+          "flow_rate": { "type": ["number", "null"] },
+          "rpm": { "type": ["number", "null"] },
+          "motor_current": { "type": ["number", "null"] },
+          "seal_leakage": { "type": ["number", "null"] }
+        }
+      },
+      "ScenarioRequest": {
+        "type": "object",
+        "required": ["component"],
+        "properties": {
+          "component": { "type": "string" },
+          "load_factor": { "type": "number", "minimum": 0.3, "maximum": 1.5, "default": 1.0 },
+          "ambient_delta": { "type": "number", "minimum": -15, "maximum": 20, "default": 0.0 },
+          "extra_damage": { "type": "number", "minimum": 0.0, "maximum": 0.8, "default": 0.0 },
+          "repair_at_h": { "type": ["integer", "null"], "minimum": 0, "maximum": 48, "default": null }
+        }
+      },
+      "MaintenanceRecord": {
+        "type": "object",
+        "required": ["ts", "component", "work"],
+        "properties": {
+          "ts": { "type": "string", "format": "date-time" },
+          "component": { "type": "string" },
+          "work": { "type": "string", "minLength": 3, "maxLength": 200 }
+        }
+      },
+      "ApprovalRequest": {
+        "type": "object",
+        "required": ["component", "decision", "reviewer"],
+        "properties": {
+          "component": { "type": "string" },
+          "decision": { "type": "string", "enum": ["approve", "reject", "modify"] },
+          "reviewer": { "type": "string" },
+          "new_action": { "type": ["string", "null"] },
+          "notes": { "type": "string" }
+        }
+      }
+    }
+  }
+}

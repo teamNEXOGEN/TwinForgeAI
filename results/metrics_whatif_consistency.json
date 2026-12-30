@@ -1,0 +1,244 @@
+{
+  "anchor": {
+    "seed": 202,
+    "component": "bearing",
+    "fault": "bearing_wear",
+    "split_h": 50.0,
+    "current_index": 0.6896,
+    "twin_baseline_rul_h": 13.33,
+    "twin_rate_per_h": 0.019
+  },
+  "disclosure": "Both the what-if twin model and the synthetic simulator use the same assumed degradation laws (wear rate proportional to load_factor^3.0 and +2% per +1 degC ambient rise); therefore, agreement between twin predictions and simulator failure times demonstrates internal mathematical consistency under those assumed laws, NOT empirical real-world validity.",
+  "cases": [
+    {
+      "case": "baseline",
+      "label": "Baseline (no change)",
+      "levers": {
+        "load_delta_pct": 0.0,
+        "ambient_delta_c": 0.0,
+        "repair_at_h": null,
+        "extra_damage_pct": 0.0
+      },
+      "twin_rul_h": 13.3,
+      "twin_fail_h": 63.3,
+      "twin_hours_to_limit": 17,
+      "twin_risk": 0.984,
+      "simulator_rul_h": 9.78,
+      "simulator_fail_h": 59.78,
+      "abs_rul_error_h": 3.52,
+      "abs_fail_time_error_h": 3.52,
+      "sensitivity_band": {
+        "load_exponents": [
+          2.0,
+          3.0,
+          4.0
+        ],
+        "ambient_rates_per_degC": [
+          0.01,
+          0.02,
+          0.03
+        ],
+        "rul_hours": {
+          "min": 13.4,
+          "baseline": 13.4,
+          "max": 13.4
+        },
+        "hours_to_limit": {
+          "min": 17,
+          "baseline": 17,
+          "max": 17
+        },
+        "risk": {
+          "min": 0.984,
+          "baseline": 0.984,
+          "max": 0.984
+        }
+      }
+    },
+    {
+      "case": "load_plus_30pct",
+      "label": "Load +30%",
+      "levers": {
+        "load_delta_pct": 30.0,
+        "ambient_delta_c": 0.0,
+        "repair_at_h": null,
+        "extra_damage_pct": 0.0
+      },
+      "twin_rul_h": 6.1,
+      "twin_fail_h": 56.1,
+      "twin_hours_to_limit": 8,
+      "twin_risk": 1.0,
+      "simulator_rul_h": 4.3,
+      "simulator_fail_h": 54.3,
+      "abs_rul_error_h": 1.8,
+      "abs_fail_time_error_h": 1.8,
+      "sensitivity_band": {
+        "load_exponents": [
+          2.0,
+          3.0,
+          4.0
+        ],
+        "ambient_rates_per_degC": [
+          0.01,
+          0.02,
+          0.03
+        ],
+        "rul_hours": {
+          "min": 4.7,
+          "baseline": 6.1,
+          "max": 7.9
+        },
+        "hours_to_limit": {
+          "min": 6,
+          "baseline": 8,
+          "max": 10
+        },
+        "risk": {
+          "min": 1.0,
+          "baseline": 1.0,
+          "max": 1.0
+        }
+      }
+    },
+    {
+      "case": "ambient_plus_8c",
+      "label": "Ambient +8 \u00b0C",
+      "levers": {
+        "load_delta_pct": 0.0,
+        "ambient_delta_c": 8.0,
+        "repair_at_h": null,
+        "extra_damage_pct": 0.0
+      },
+      "twin_rul_h": 11.5,
+      "twin_fail_h": 61.5,
+      "twin_hours_to_limit": 15,
+      "twin_risk": 0.995,
+      "simulator_rul_h": 8.1,
+      "simulator_fail_h": 58.1,
+      "abs_rul_error_h": 3.4,
+      "abs_fail_time_error_h": 3.4,
+      "sensitivity_band": {
+        "load_exponents": [
+          2.0,
+          3.0,
+          4.0
+        ],
+        "ambient_rates_per_degC": [
+          0.01,
+          0.02,
+          0.03
+        ],
+        "rul_hours": {
+          "min": 10.8,
+          "baseline": 11.5,
+          "max": 12.4
+        },
+        "hours_to_limit": {
+          "min": 14,
+          "baseline": 15,
+          "max": 16
+        },
+        "risk": {
+          "min": 0.991,
+          "baseline": 0.995,
+          "max": 0.998
+        }
+      }
+    },
+    {
+      "case": "delayed_repair",
+      "label": "Delayed repair (@ +24 h)",
+      "levers": {
+        "load_delta_pct": 0.0,
+        "ambient_delta_c": 0.0,
+        "repair_at_h": 24.0,
+        "extra_damage_pct": 0.0
+      },
+      "twin_rul_h": 13.4,
+      "twin_fail_h": 63.4,
+      "twin_hours_to_limit": 17,
+      "twin_risk": 0.984,
+      "simulator_rul_h": 9.78,
+      "simulator_fail_h": 59.78,
+      "abs_rul_error_h": 3.62,
+      "abs_fail_time_error_h": 3.62,
+      "sensitivity_band": {
+        "load_exponents": [
+          2.0,
+          3.0,
+          4.0
+        ],
+        "ambient_rates_per_degC": [
+          0.01,
+          0.02,
+          0.03
+        ],
+        "rul_hours": {
+          "min": 13.4,
+          "baseline": 13.4,
+          "max": 13.4
+        },
+        "hours_to_limit": {
+          "min": 17,
+          "baseline": 17,
+          "max": 17
+        },
+        "risk": {
+          "min": 0.984,
+          "baseline": 0.984,
+          "max": 0.984
+        }
+      }
+    },
+    {
+      "case": "extra_damage",
+      "label": "Extra damage (+20%)",
+      "levers": {
+        "load_delta_pct": 0.0,
+        "ambient_delta_c": 0.0,
+        "repair_at_h": null,
+        "extra_damage_pct": 20.0
+      },
+      "twin_rul_h": 4.8,
+      "twin_fail_h": 54.8,
+      "twin_hours_to_limit": 6,
+      "twin_risk": 1.0,
+      "simulator_rul_h": 3.83,
+      "simulator_fail_h": 53.83,
+      "abs_rul_error_h": 0.97,
+      "abs_fail_time_error_h": 0.97,
+      "sensitivity_band": {
+        "load_exponents": [
+          2.0,
+          3.0,
+          4.0
+        ],
+        "ambient_rates_per_degC": [
+          0.01,
+          0.02,
+          0.03
+        ],
+        "rul_hours": {
+          "min": 4.8,
+          "baseline": 4.8,
+          "max": 4.8
+        },
+        "hours_to_limit": {
+          "min": 6,
+          "baseline": 6,
+          "max": 6
+        },
+        "risk": {
+          "min": 1.0,
+          "baseline": 1.0,
+          "max": 1.0
+        }
+      }
+    }
+  ],
+  "summary": {
+    "mean_abs_rul_error_h": 2.66,
+    "max_abs_rul_error_h": 3.62,
+    "n_comparable_cases": 5
+  }
+}

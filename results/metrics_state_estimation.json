@@ -1,0 +1,124 @@
+{
+  "seeds": [
+    201,
+    212,
+    213
+  ],
+  "hours_per_seed": 72.0,
+  "n_samples": 12960,
+  "heldout_only": true,
+  "normalization_definitions": {
+    "nmae_limit_pct": "100 * MAE / limit_delta (percentage of stated functional deviation limit)",
+    "nmae_sigma": "MAE / residual_sigma (multiples of validation residual standard deviation)",
+    "nmae_range_pct": "100 * MAE / (max - min) across held-out healthy samples"
+  },
+  "summary": {
+    "mean_mae": 0.5767,
+    "mean_nmae_limit_pct": 2.483,
+    "max_nmae_limit_pct": 3.448,
+    "mean_nmae_sigma": 0.7907,
+    "mean_nmae_range_pct": 4.127,
+    "mean_r2": 0.8049
+  },
+  "per_signal": {
+    "vibration": {
+      "unit": "mm/s",
+      "limit_delta": 3.0,
+      "residual_sigma": 0.0804,
+      "mae": 0.0636,
+      "rmse": 0.0799,
+      "nmae_limit_pct": 2.121,
+      "nmae_sigma": 0.7915,
+      "nmae_range_pct": 5.61,
+      "r2": 0.8544
+    },
+    "bearing_temp": {
+      "unit": "degC",
+      "limit_delta": 15.0,
+      "residual_sigma": 0.4494,
+      "mae": 0.3615,
+      "rmse": 0.4534,
+      "nmae_limit_pct": 2.41,
+      "nmae_sigma": 0.8045,
+      "nmae_range_pct": 1.107,
+      "r2": 0.9978
+    },
+    "motor_temp": {
+      "unit": "degC",
+      "limit_delta": 20.0,
+      "residual_sigma": 0.7448,
+      "mae": 0.577,
+      "rmse": 0.7275,
+      "nmae_limit_pct": 2.885,
+      "nmae_sigma": 0.7746,
+      "nmae_range_pct": 1.477,
+      "r2": 0.9956
+    },
+    "suction_pressure": {
+      "unit": "bar",
+      "limit_delta": 1.0,
+      "residual_sigma": 0.0302,
+      "mae": 0.0237,
+      "rmse": 0.0296,
+      "nmae_limit_pct": 2.369,
+      "nmae_sigma": 0.7843,
+      "nmae_range_pct": 7.803,
+      "r2": 0.3347
+    },
+    "discharge_pressure": {
+      "unit": "bar",
+      "limit_delta": 1.8,
+      "residual_sigma": 0.0781,
+      "mae": 0.0621,
+      "rmse": 0.0779,
+      "nmae_limit_pct": 3.448,
+      "nmae_sigma": 0.7945,
+      "nmae_range_pct": 6.261,
+      "r2": 0.8013
+    },
+    "flow_rate": {
+      "unit": "m3/h",
+      "limit_delta": 20.0,
+      "residual_sigma": 0.8406,
+      "mae": 0.6641,
+      "rmse": 0.8314,
+      "nmae_limit_pct": 3.321,
+      "nmae_sigma": 0.7901,
+      "nmae_range_pct": 0.795,
+      "r2": 0.9986
+    },
+    "rpm": {
+      "unit": "rev/min",
+      "limit_delta": 150.0,
+      "residual_sigma": 3.9688,
+      "mae": 3.1952,
+      "rmse": 4.0137,
+      "nmae_limit_pct": 2.13,
+      "nmae_sigma": 0.8051,
+      "nmae_range_pct": 3.07,
+      "r2": 0.9756
+    },
+    "motor_current": {
+      "unit": "A",
+      "limit_delta": 6.0,
+      "residual_sigma": 0.2632,
+      "mae": 0.2035,
+      "rmse": 0.2555,
+      "nmae_limit_pct": 3.392,
+      "nmae_sigma": 0.7733,
+      "nmae_range_pct": 1.557,
+      "r2": 0.9943
+    },
+    "seal_leakage": {
+      "unit": "mL/min",
+      "limit_delta": 15.0,
+      "residual_sigma": 0.0501,
+      "mae": 0.04,
+      "rmse": 0.0502,
+      "nmae_limit_pct": 0.267,
+      "nmae_sigma": 0.7986,
+      "nmae_range_pct": 9.462,
+      "r2": 0.2918
+    }
+  }
+}

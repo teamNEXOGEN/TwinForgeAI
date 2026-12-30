@@ -1,0 +1,45 @@
+{
+  "alpha": 0.001,
+  "auto_tune": true,
+  "signals": [
+    "vibration",
+    "bearing_temp",
+    "motor_temp",
+    "suction_pressure",
+    "discharge_pressure",
+    "flow_rate",
+    "rpm",
+    "motor_current",
+    "seal_leakage"
+  ],
+  "feature_names": [
+    "load",
+    "load2",
+    "load3",
+    "load_pow13",
+    "load_hinge_07",
+    "load_hinge_09",
+    "ambient_temp",
+    "load_x_ambient"
+  ],
+  "load_range": [
+    0.26470763449372264,
+    1.3532614462678973
+  ],
+  "ambient_range": [
+    15.050857404228186,
+    40.96718043066392
+  ],
+  "asset_id": "centrifugal_pump_01",
+  "asset_type": "centrifugal_water_pump",
+  "sample_seconds": 60,
+  "train_seeds": [
+    1,
+    2,
+    3
+  ],
+  "validation_seed": 101,
+  "train_rows": 17280,
+  "validation_rows": 2880,
+  "trained_at_utc": "2026-12-29T08:41:29.261410+00:00"
+}

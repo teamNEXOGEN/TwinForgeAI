@@ -1,0 +1,70 @@
+/* Team footer: colours come from the NeXOGeN logo (navy + red #e8283c).
+   The logo sits on a white tile so its navy stays readable on the dark theme. */
+.tf-footer {
+  position: relative;
+  margin-block-start: auto;
+  padding: 5px 16px;
+  border-top: 1px solid var(--border-hud);
+  background: linear-gradient(180deg, rgba(5, 16, 32, 0.4), rgba(3, 10, 20, 0.96));
+  overflow: hidden;
+}
+.tf-footer-glow {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: -1px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #5b7bb8 30%, #e8283c 70%, transparent);
+  box-shadow: 0 0 18px rgba(91, 123, 184, 0.5), 0 0 18px rgba(232, 40, 60, 0.45);
+  animation: tf-footer-shimmer 6s ease-in-out infinite alternate;
+}
+@keyframes tf-footer-shimmer { from { opacity: 0.55; } to { opacity: 1; } }
+
+.tf-footer-inner {
+  max-inline-size: 1280px;
+  margin-inline: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 28px;
+}
+.tf-footer-brand { display: flex; align-items: center; gap: 14px; }
+.tf-footer-logo {
+  height: 24px;
+  width: auto;
+  display: block;
+  padding: 2px;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25), 0 0 16px rgba(232, 40, 60, 0.35), 0 0 14px rgba(91, 123, 184, 0.35);
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+.tf-footer-brand:hover .tf-footer-logo {
+  transform: scale(1.07);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.4), 0 0 22px rgba(232, 40, 60, 0.55), 0 0 18px rgba(91, 123, 184, 0.5);
+}
+.tf-footer-team { font-weight: 800; font-size: 1.12rem; letter-spacing: 0.05em; color: var(--text); }
+.tf-light { color: #f1f5f9; }
+.tf-red { color: #ff4458; }
+.tf-footer-sub { font-size: 0.72rem; color: var(--text-dim); margin-block-start: 2px; }
+
+.tf-footer-copy {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding-block-start: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 0.78rem;
+  color: var(--text-dim);
+}
+.tf-footer-note { font-size: 0.72rem; opacity: 0.75; }
+
+@media (max-width: 760px) {
+  .tf-footer-inner { flex-direction: column; align-items: flex-start; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tf-footer-glow { animation: none; }
+  .tf-footer-logo { transition: none; }
+}

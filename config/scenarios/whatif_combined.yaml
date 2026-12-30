@@ -1,0 +1,14 @@
+name: whatif_combined
+challenge: A3
+description: "A3 combined levers: increased load (1.3x), elevated ambient (+10 degC), and extra damage (+0.20)."
+component: bearing
+hours: 48
+levers:
+  load_factor: 1.3
+  ambient_delta: 10.0
+  extra_damage: 0.20
+  repair_at_h: null
+assumptions:
+  - "degradation rate scales with load^3.0"
+  - "+2% rate per +1 degC"
+  - "no new fault mode appears"

@@ -1,0 +1,19 @@
+name: shaft_misalignment
+challenge: A2_extended
+description: "Pump shaft misalignment raising vibration and disturbing shaft RPM."
+hours: 72
+seed: 206
+fault: shaft_misalignment
+fault_type: shaft_misalignment
+target_component: shaft
+expected_component: shaft
+expected_lead_time_h: 18.0
+shape: power
+onset_h: 20
+fail_h: 64
+expected_signals:
+  vibration: rise
+  rpm: fall
+expected_outcome:
+  likely_source: shaft
+  likely_failure_mode: shaft_misalignment
