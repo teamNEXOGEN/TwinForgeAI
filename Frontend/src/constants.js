@@ -1,5 +1,13 @@
-export const API_URL = (import.meta.env?.VITE_API_URL ?? '').trim().replace(/\/+$/, '');
-export const WS_URL = (import.meta.env?.VITE_WS_URL || '').trim().replace(/\/+$/, '');
+function normalizeBaseUrl(raw, kind = 'http') {
+  const val = (raw ?? '').trim().replace(/\/+$/, '');
+  if (!val || val.startsWith('/') || /^(https?|wss?):\/\//i.test(val)) return val;
+  const isLocal = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(val);
+  const proto = kind === 'ws' ? (isLocal ? 'ws' : 'wss') : (isLocal ? 'http' : 'https');
+  return `${proto}://${val}`;
+}
+
+export const API_URL = normalizeBaseUrl(import.meta.env?.VITE_API_URL, 'http');
+export const WS_URL = normalizeBaseUrl(import.meta.env?.VITE_WS_URL, 'ws');
 export const STALE_MS = Number(import.meta.env?.VITE_STALE_MS || 5000);
 
 export const ASSET_META = {

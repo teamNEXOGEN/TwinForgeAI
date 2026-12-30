@@ -28,6 +28,7 @@ jobs:
 
       - name: Run unit and integration tests
         run: |
+          set -o pipefail
           mkdir -p logs/aiml
           if command -v pytest >/dev/null 2>&1; then
             PYTHONPATH=.:src pytest tests/ -v --junitxml=logs/aiml/pytest_junit.xml | tee logs/aiml/pytest_report.txt

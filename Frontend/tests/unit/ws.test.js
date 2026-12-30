@@ -45,4 +45,20 @@ describe('createStateSocket', () => {
       vi.unstubAllEnvs();
     }
   });
+
+  it('normalizes bare Render hostname in VITE_API_URL to https/wss', async () => {
+    vi.resetModules();
+    vi.stubEnv('VITE_API_URL', 'twinforge-backend.onrender.com');
+    vi.stubEnv('VITE_WS_URL', '');
+    try {
+      const { API_URL } = await import('../../src/constants.js');
+      const { createStateSocket: createFresh } = await import('../../src/ws.js');
+      expect(API_URL).toBe('https://twinforge-backend.onrender.com');
+      const sock = createFresh({ version: '2', onMessage: vi.fn(), WebSocketImpl: FakeWS });
+      expect(FakeWS.instances[0].url).toMatch(/^wss:\/\/twinforge-backend\.onrender\.com\/ws\/v2\/state\?session_id=/);
+      sock.close();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

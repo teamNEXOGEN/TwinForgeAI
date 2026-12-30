@@ -136,11 +136,17 @@ def load_settings(path: str | os.PathLike | None = None, env: dict[str, str] | N
 
     settings = Settings(**data)
     if settings.cors_origins:
-        cleaned_origins = [
-            o.strip().rstrip("/") if o.strip() != "*" else "*"
-            for o in settings.cors_origins
-            if o.strip()
-        ]
+        cleaned_origins: list[str] = []
+        for raw_o in settings.cors_origins:
+            o = raw_o.strip()
+            if not o:
+                continue
+            if o != "*":
+                o = o.rstrip("/")
+                if "://" not in o:
+                    scheme = "http" if is_localhost_host(o) else "https"
+                    o = f"{scheme}://{o}"
+            cleaned_origins.append(o)
         settings = settings.model_copy(update={"cors_origins": cleaned_origins})
     if settings.lan_host:
         lan = settings.lan_host.strip().rstrip("/")

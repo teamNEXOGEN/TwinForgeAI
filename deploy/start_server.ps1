@@ -16,7 +16,7 @@ Set-Location $RootDir
 
 $VenvPython = Join-Path $RootDir ".venv\Scripts\python.exe"
 $PythonBin = if (Test-Path $VenvPython) { $VenvPython } else { "python" }
-$BackendEntry = Join-Path $RootDir "backend\app\main.py"
+$BackendEntry = Join-Path $RootDir "Backend\backend\app\main.py"
 
 if ($Mock -or -not (Test-Path $BackendEntry) -or ((Get-Item $BackendEntry).Length -eq 0)) {
     if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
@@ -29,6 +29,7 @@ if ($Mock -or -not (Test-Path $BackendEntry) -or ((Get-Item $BackendEntry).Lengt
     exit $LASTEXITCODE
 }
 
+$env:PYTHONPATH = "${RootDir}\Backend;${RootDir}\src;${env:PYTHONPATH}"
 Write-Host "Starting TwinForgeAI backend (single worker) on http://${HostAddress}:${Port}"
-& $PythonBin -m uvicorn backend.app.main:app --host $HostAddress --port $Port --workers 1
+& $PythonBin -m uvicorn backend.app.main:app --app-dir Backend --host $HostAddress --port $Port --workers 1
 exit $LASTEXITCODE

@@ -25,11 +25,12 @@ jobs:
 
       - name: Build and test frontend if present
         run: |
-          if [ -s frontend/package.json ]; then
-            cd frontend
+          if [ -s Frontend/package.json ]; then
+            cd Frontend
             npm ci
+            npm run lint
             npm test -- --run
             npm run build
           else
-            echo "frontend/ not present in this layout; mock API validated."
+            echo "Frontend/ not present in this layout; mock API validated."
           fi
