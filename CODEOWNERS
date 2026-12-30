@@ -1,8 +1,0 @@
-# Default owners for TwinForgeAI repository paths
-* @team-nexogen
-/src/twinforge/ @team-nexogen-aiml
-/config/ @team-nexogen-aiml
-/tests/ @team-nexogen-aiml
-/scripts/ @team-nexogen-aiml
-/docs/ @team-nexogen-docs
-/submission/ @team-nexogen
