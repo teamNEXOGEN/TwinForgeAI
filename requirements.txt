@@ -1,0 +1,9 @@
+# Pinned runtime dependencies matching requirements.lock and models/manifest.json
+-c requirements.lock
+numpy==1.26.4
+pandas==2.2.2
+scipy==1.17.1
+scikit-learn==1.5.1
+PyYAML==6.0.1
+joblib==1.4.2
+Pillow==10.2.0
